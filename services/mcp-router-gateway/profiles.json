@@ -35,12 +35,12 @@
   },
   "profiles": {
     "chatgpt_compact": {
-      "description": "ChatGPT compact — primary backend AMD (.5), Intel (.4) fallback",
+      "description": "ChatGPT compact — Intel (.4) primary for OAuth/Mongo; AMD (.5) execution fallback",
       "backends": [
-        "inneros_compact_amd",
-        "inneros_compact"
+        "inneros_compact",
+        "inneros_compact_amd"
       ],
-      "default_backend": "inneros_compact_amd",
+      "default_backend": "inneros_compact",
       "allow_all": false,
       "prefixes": [
         "device_fabric_",
