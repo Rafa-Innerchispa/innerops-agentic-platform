@@ -36,14 +36,19 @@ def main() -> int:
         from_agent="ops_ha_certification",
         repo="Rafa-Innerchispa/innerops-agentic-platform",
         preferred_provider="antigravity",
-        execution_lane="antigravity_interactive",
+        execution_lane="canary",
         do_not_auto_dispatch=True,
+        task_class="canary",
         payload={
+            "provider_canary": "antigravity",
             "synthetic_canary": True,
             "synthetic_canary_issuer": "inneros_ops_provider_bounded_canary",
             "execution_mode": "SYNTHETIC_CANARY",
             "owner_execution_node": "intel",
             "interaction_mode": "autonomous",
+            "headless_spawn_suppressed": True,
+            "fleet_canary_direct_bounded": True,
+            "verify_tests": "platform/tests/test_provider_ops_canary_receipt.py",
         },
     )
     tid = str(created.get("task_id") or "")
@@ -57,8 +62,23 @@ def main() -> int:
         print(json.dumps(report, indent=2, default=str))
         return 1
 
+    mongo_store.get_db()[OPS_TASKS_COL].update_one(
+        {"task_id": tid},
+        {
+            "$set": {
+                "owner_authorized_at": datetime.now(timezone.utc).isoformat(),
+                "owner_authorization_channel": "synthetic_canary",
+                "owner_approved": True,
+                "owner_authorized_by": "SYSTEM_HA_CERT",
+            }
+        },
+    )
     exec_out = ioo.owner_order_execute("antigravity", task_id=tid, owner_actor="SYSTEM_HA_CERT", channel="ha_certification")
     report["owner_execute"] = exec_out
+    if exec_out.get("ok") and exec_out.get("stage") == "claimed":
+        from inneros_core_runtime import interactive_provider_bounded_executor as ipb
+
+        report["bounded"] = ipb.execute_claimed_task(tid, "antigravity")
     task = mongo_store.get_db()[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or {}
     st = str(task.get("status") or "")
     report["terminal_status"] = st
