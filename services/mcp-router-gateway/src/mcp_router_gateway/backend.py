@@ -60,11 +60,24 @@ class JsonRpcBackendClient:
                 raw = response.read()
                 backend_session_id = response.headers.get("Mcp-Session-Id", "")
                 content_type = response.headers.get("Content-Type", "application/json")
+                status = response.status
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", "replace")[:1000]
             raise BackendError(f"backend HTTP {exc.code}", data={"detail": detail}) from exc
         except OSError as exc:
             raise BackendError(f"backend connection failed: {type(exc).__name__}") from exc
+
+        # Streamable HTTP accepts notifications with 202 and an empty body.
+        # Requests with an id must still supply a JSON-RPC response.
+        if (
+            status == 202
+            and not raw.strip()
+            and isinstance(payload, dict)
+            and "id" not in payload
+            and isinstance(payload.get("method"), str)
+            and payload["method"].startswith("notifications/")
+        ):
+            return BackendResponse(payload={}, session_id=backend_session_id, content_type=content_type)
 
         try:
             return BackendResponse(
