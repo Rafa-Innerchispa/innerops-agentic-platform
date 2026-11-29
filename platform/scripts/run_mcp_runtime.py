@@ -16,6 +16,12 @@ PLATFORM_ROOT = Path(__file__).resolve().parents[1]
 if str(PLATFORM_ROOT) not in sys.path:
     sys.path.insert(0, str(PLATFORM_ROOT))
 
+# Installed capabilities must survive profile unit reinstallation and fleet sync.
+# Validate/load the durable release before importing the public MCP server.
+if __name__ == "__main__":
+    from inneros_core_runtime.mcp_profile_extensions import load_profile_extensions
+    load_profile_extensions(os.getenv("MCP_TOOL_PROFILE", "").strip().lower(), PLATFORM_ROOT)
+
 from inneros_core_runtime import mcp_server as server
 from inneros_core_runtime.mcp_tool_annotation_transform import ToolAnnotationTransform
 

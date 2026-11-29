@@ -47,10 +47,9 @@ else
   "$PLATFORM/scripts/ensure_systemd_user_units.sh" >/dev/null
   "$PLATFORM/scripts/apply_canonical_temporal_worker.sh" >/dev/null
   systemctl --user enable --now inneros-telegram-ops-poll.service 2>/dev/null || true
-  systemctl --user restart ralfia-mcp-profile@chatgpt_compact.service 2>/dev/null \
-    || systemctl --user restart ralfia-mcp.service 2>/dev/null || true
+  "$PLATFORM/venv/bin/python3" "$PLATFORM/scripts/refresh_mcp_profile.py"
   if ssh -o BatchMode=yes -o ConnectTimeout=8 "$AMD" "exit 0" 2>/dev/null; then
-    ssh -o BatchMode=yes "$AMD" "export INNEROS_NODE_ROLE=amd; cd '$PLATFORM' && ./scripts/ensure_systemd_user_units.sh && ./scripts/apply_canonical_temporal_worker.sh && systemctl --user restart ralfia-mcp-profile@chatgpt_compact.service 2>/dev/null || systemctl --user restart ralfia-mcp.service 2>/dev/null || true"
+    ssh -o BatchMode=yes "$AMD" "export INNEROS_NODE_ROLE=amd; cd '$PLATFORM' && ./scripts/ensure_systemd_user_units.sh && ./scripts/apply_canonical_temporal_worker.sh && '$PLATFORM/venv/bin/python3' '$PLATFORM/scripts/refresh_mcp_profile.py'"
   fi
 fi
 
