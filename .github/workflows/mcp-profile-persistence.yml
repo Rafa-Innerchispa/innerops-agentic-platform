@@ -1,0 +1,36 @@
+name: MCP Profile Persistence
+on:
+  pull_request:
+    paths:
+      - 'platform/inneros_core_runtime/mcp_profile_extensions.py'
+      - 'platform/scripts/run_mcp_runtime.py'
+      - 'platform/scripts/refresh_mcp_profile.py'
+      - 'platform/scripts/sync_platform_fleet_from_main.sh'
+      - 'platform/tests/test_mcp_profile_persistence.py'
+      - '.github/workflows/mcp-profile-persistence.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'platform/inneros_core_runtime/mcp_profile_extensions.py'
+      - 'platform/scripts/run_mcp_runtime.py'
+      - 'platform/scripts/refresh_mcp_profile.py'
+      - 'platform/scripts/sync_platform_fleet_from_main.sh'
+      - 'platform/tests/test_mcp_profile_persistence.py'
+      - '.github/workflows/mcp-profile-persistence.yml'
+permissions:
+  contents: read
+jobs:
+  persistence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pytest
+      - run: python -m pytest --noconftest --import-mode=importlib -q "$GITHUB_WORKSPACE/platform/tests/test_mcp_profile_persistence.py"
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ github.workspace }}/platform
+      - run: bash -n platform/scripts/sync_platform_fleet_from_main.sh
