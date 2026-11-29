@@ -33,6 +33,8 @@ def lighting_installation(platform: Path) -> dict | None:
     base = platform.parent / "var/atlas-lighting-mcp"
     receipt = base / "installation.json"
     if not receipt.exists() and not receipt.is_symlink():
+        if any((base / "releases").glob("*/capability_gateway_lighting.py")):
+            raise RuntimeError("Installed MCP lighting receipt is missing; refusing silent capability loss")
         return None
     record = json.loads(_private_file(receipt))
     if set(record) != {"schema_version", "profile", "module", "sha256", "owner_usernames", "peer_mcp_url"}:

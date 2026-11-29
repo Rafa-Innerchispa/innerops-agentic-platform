@@ -45,7 +45,8 @@ def ready(port: int, timeout: float = 30) -> None:
     while time.monotonic() < deadline:
         try:
             request = urllib.request.Request(f"http://127.0.0.1:{port}/mcp", headers={"Accept": "application/json, text/event-stream"})
-            with urllib.request.urlopen(request, timeout=2) as response:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(request, timeout=2) as response:
                 if response.status == 200:
                     return
         except urllib.error.HTTPError as exc:

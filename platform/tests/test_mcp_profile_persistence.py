@@ -80,6 +80,13 @@ def test_not_installed_nodes_keep_existing_behavior(tmp_path):
     assert lighting_installation(tmp_path / "platform") is None
 
 
+def test_missing_receipt_cannot_silently_remove_existing_lighting(installed):
+    platform, receipt, _, _, gateway = installed
+    receipt.unlink()
+    with pytest.raises(RuntimeError, match="receipt is missing"):
+        load_profile_extensions("chatgpt_compact", platform, gateway)
+
+
 @pytest.mark.parametrize("change", ["checksum", "foreign_path", "peer", "owner", "schema", "mode", "symlink"])
 def test_invalid_installation_fails_before_loading(installed, tmp_path, change):
     platform, receipt, module, record, gateway = installed
