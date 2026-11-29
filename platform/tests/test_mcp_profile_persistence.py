@@ -219,3 +219,42 @@ def test_hung_mcp_recovered_once_without_false_sync_success(installed, systemd):
     assert refresh_module.refresh(platform, control=systemd, probe=hung_once)["restarted"]
     assert len(attempts) == 2
     assert len(systemd.restarts) == 2
+
+
+def test_real_canonical_entrypoint_registers_lighting_before_serving(installed, monkeypatch):
+    """Catch future launcher edits that leave the loader unused but unit tests green."""
+    import runpy
+    import sys
+    import inneros_core_runtime
+    from inneros_core_runtime import mcp_profile_extensions as extensions
+    platform, _, _, _, gateway = installed
+    events = []
+    real_loader = extensions.load_profile_extensions
+
+    def load(profile, actual_root):
+        assert actual_root == SCRIPTS.parent
+        events.append('load')
+        return real_loader(profile, platform, gateway)
+
+    def profile_applied(profile):
+        assert CAPABILITIES.issubset(gateway._CAPABILITY_REGISTRY)
+        events.append('profile')
+        return {}
+
+    fake_server = types.ModuleType('inneros_core_runtime.mcp_server')
+    fake_server._apply_runtime_tool_profile = profile_applied
+    fake_server.MCP_HOST, fake_server.MCP_PORT = '127.0.0.1', 8112
+    fake_server.mongo_store = types.SimpleNamespace(log_sync=lambda *args, **kwargs: None)
+    fake_server.mcp = types.SimpleNamespace(add_transform=lambda *args: None,
+                                          run=lambda **kwargs: events.append('serve'))
+    fake_server.StarletteMiddleware = lambda *args: None
+    fake_server.McpSmallOAuthDiscoveryMiddleware = object()
+    transform = types.ModuleType('inneros_core_runtime.mcp_tool_annotation_transform')
+    transform.ToolAnnotationTransform = object
+    monkeypatch.setattr(extensions, 'load_profile_extensions', load)
+    monkeypatch.setattr(inneros_core_runtime, 'mcp_server', fake_server, raising=False)
+    monkeypatch.setitem(sys.modules, 'inneros_core_runtime.mcp_server', fake_server)
+    monkeypatch.setitem(sys.modules, transform.__name__, transform)
+    monkeypatch.setenv('MCP_TOOL_PROFILE', 'chatgpt_compact')
+    runpy.run_path(str(SCRIPTS / 'run_mcp_runtime.py'), run_name='__main__')
+    assert events == ['load', 'profile', 'serve']
