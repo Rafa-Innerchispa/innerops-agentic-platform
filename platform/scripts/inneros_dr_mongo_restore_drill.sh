@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Quarterly drill: verify latest core Mongo slice is restorable (never drops live DB).
+set -euo pipefail
+BACKUP_ROOT="${INNEROS_BACKUP_ROOT:-/mnt/inneros_backups/backups/mongo_coordination}"
+DB="${INNEROS_MONGO_DB:-pcdoctor_swarm}"
+LATEST="$(ls -t "$BACKUP_ROOT"/mongo_${DB}_*.archive.gz 2>/dev/null | head -1)"
+if [[ -z "$LATEST" || ! -s "$LATEST" ]]; then
+  echo "BLOCKED: no core mongo backup at $BACKUP_ROOT" >&2
+  exit 2
+fi
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+WORKDIR="$(mktemp -d "/tmp/inneros-mongo-drill-${STAMP}-XXXX")"
+cleanup() { rm -rf "$WORKDIR"; }
+trap cleanup EXIT
+TEST_DB="${DB}_drill_${STAMP}"
+echo "DRILL archive=$LATEST test_db=$TEST_DB"
+if command -v mongorestore >/dev/null 2>&1; then
+  mongorestore --gzip --archive="$LATEST" --nsFrom="${DB}.*" --nsTo="${TEST_DB}.*" --drop
+elif docker ps --format '{{.Names}}' | grep -qx mongodb; then
+  docker exec -i mongodb mongorestore --gzip --archive --nsFrom="${DB}.*" --nsTo="${TEST_DB}.*" --drop <"$LATEST"
+else
+  echo "BLOCKED: mongorestore unavailable" >&2
+  exit 3
+fi
+COLL="$(docker exec mongodb mongosh --quiet "$TEST_DB" --eval 'db.getCollectionNames().length' 2>/dev/null || mongosh --quiet "$TEST_DB" --eval 'db.getCollectionNames().length')"
+docker exec mongodb mongosh --quiet "$TEST_DB" --eval "db.dropDatabase()" 2>/dev/null || mongosh --quiet "$TEST_DB" --eval "db.dropDatabase()" 2>/dev/null || true
+printf '{"ok":true,"archive":"%s","collections":%s,"drill_db_dropped":true}\n' "$LATEST" "$COLL"

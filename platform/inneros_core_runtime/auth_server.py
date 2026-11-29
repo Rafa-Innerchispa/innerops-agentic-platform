@@ -116,14 +116,21 @@ async def health(request: Request) -> dict[str, Any]:
     }
 
 
+def _effective_host_header(request: Request) -> str | None:
+    forwarded = (request.headers.get("x-forwarded-host") or "").split(",")[0].strip()
+    if forwarded:
+        return forwarded
+    return request.headers.get("host")
+
+
 @app.get("/.well-known/oauth-authorization-server")
 async def oauth_authorization_server(request: Request) -> dict[str, Any]:
-    return authorization_server_metadata(request.headers.get("host"))
+    return authorization_server_metadata(_effective_host_header(request))
 
 
 @app.get("/.well-known/openid-configuration")
 async def openid_configuration(request: Request) -> dict[str, Any]:
-    meta = authorization_server_metadata(request.headers.get("host"))
+    meta = authorization_server_metadata(_effective_host_header(request))
     meta["id_token_signing_alg_values_supported"] = ["none", "RS256"]
     meta["subject_types_supported"] = ["public"]
     return meta

@@ -39,8 +39,24 @@ def is_private_host(host_header: str | None) -> bool:
         return False
 
 
+_PUBLIC_AUTH_HOSTS = frozenset({"auth.pcdoctor.ai", "mcp.pcdoctor.ai", "pcdoctor.ai"})
+_PUBLIC_AUTH_SUFFIX = ".pcdoctor.ai"
+
+
+def _public_auth_surface(host_header: str | None) -> bool:
+    name = _hostname(host_header)
+    if not name:
+        return False
+    if name in _PUBLIC_AUTH_HOSTS or name.endswith(_PUBLIC_AUTH_SUFFIX):
+        return True
+    return False
+
+
 def resolve_oauth_urls(host_header: str | None = None, request_path: str | None = None) -> tuple[str, str]:
-    if is_private_host(host_header):
+    if _public_auth_surface(host_header):
+        issuer = (OAUTH_ISSUER if str(OAUTH_ISSUER).startswith("https://") else "https://auth.pcdoctor.ai").rstrip("/")
+        resource = OAUTH_MCP_RESOURCE or "https://mcp.pcdoctor.ai/router/mcp"
+    elif is_private_host(host_header):
         issuer = OAUTH_ISSUER_LAN
         resource = OAUTH_MCP_RESOURCE_LAN
     else:
