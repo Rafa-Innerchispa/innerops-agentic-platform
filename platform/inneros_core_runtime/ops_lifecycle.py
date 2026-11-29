@@ -20,14 +20,24 @@ def emit_chatgpt_completion_handoff(task: dict[str, Any], *, phase: str = "verif
     idempotency_key = f"TASK_COMPLETION_READY_FOR_REVIEW:{tid}:{phase}"
     from inneros_core_runtime import durable_coordination_spine as spine
 
+    from inneros_core_runtime import ops_coordination_broadcast as ocb
+
+    report_excerpt = ocb.format_ops_report(
+        task,
+        phase=phase if phase in TERMINAL else "delivered_for_review",
+        actor=str(task.get("claimed_by") or task.get("assignee") or "inneros"),
+    )[:5500]
     body = (
         f"TASK_COMPLETION_READY_FOR_REVIEW\n"
         f"task_id: {tid}\n"
         f"correlation_id: {corr}\n"
+        f"human_task_id: {task.get('human_task_id') or '—'}\n"
         f"status: {phase}\n"
         f"provider: {task.get('preferred_provider') or task.get('assignee')}\n"
         f"title: {str(task.get('title') or '')[:200]}\n"
-        "Use list_ops_tasks / fetch ops evidence for full detail."
+        "MCP: list_ops_tasks(task_id=<task_id>) — documento Mongo completo con evidence.\n"
+        "---\n"
+        f"{report_excerpt}"
     )
     msg = spine.create_durable_message(
         task_id=tid,

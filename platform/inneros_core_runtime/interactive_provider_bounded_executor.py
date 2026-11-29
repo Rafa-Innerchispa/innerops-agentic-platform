@@ -23,6 +23,7 @@ from inneros_core_runtime.execution_resource_guard import guard_execution
 PROVIDER_CANARY_MARKERS = {
     "codex": "docs/CODEX_CANARY.md",
     "antigravity": "docs/ANTIGRAVITY_CANARY.md",
+    "cursor": "docs/CURSOR_CANARY.md",
 }
 
 CANARY_VERIFY_TEST = "platform/tests/test_provider_ops_canary_receipt.py"

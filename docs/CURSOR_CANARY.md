@@ -1,0 +1,1 @@
+# Cursor fleet canary marker (bounded synthetic)

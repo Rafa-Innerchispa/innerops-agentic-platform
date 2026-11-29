@@ -239,6 +239,12 @@ def _apply_required_objective_markers(envelope_dict: Dict[str, Any], worktree: P
             f"correlation_id={correlation_id}\n"
             "marker=innocuous_antigravity_provider_canary\n"
         ),
+        "docs/cursor_canary.md": (
+            "# CURSOR CANARY\n\n"
+            f"task_id={task_id}\n"
+            f"correlation_id={correlation_id}\n"
+            "marker=innocuous_cursor_provider_canary\n"
+        ),
     }
     for rel in _parse_required_objective_paths(envelope_dict):
         body = marker_bodies.get(rel.lower())
@@ -459,6 +465,7 @@ def run_bounded_executor(
     innocuous_provider_canary = str(payload.get("provider_canary") or "").strip().lower() in {
         "codex",
         "antigravity",
+        "cursor",
     }
     if task_class == "coding" and ok and objective_count == 0:
         markers_ok = bool(required_objective and marker_writes and not missing_required)

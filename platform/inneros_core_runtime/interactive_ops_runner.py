@@ -458,15 +458,23 @@ def claim_ops_task(
     binding = eb.resolve_execution_binding({**claimed, "owner_approved": True})
     headless_spawn: dict[str, Any] | None = None
     provider_spawn_attempted = False
+    task_now = db[OPS_TASKS_COL].find_one({"task_id": tid}) or claimed
+    payload_now = task_now.get("payload") if isinstance(task_now.get("payload"), dict) else {}
+    suppress_headless = bool(
+        payload_now.get("headless_spawn_suppressed")
+        or payload_now.get("fleet_canary_direct_bounded")
+        or str(task_now.get("from_agent") or "") == "inneros_fleet_canary_matrix"
+    )
     try:
         from inneros_core_runtime import competition_lane_dispatch as cld
 
-        task_now = db[OPS_TASKS_COL].find_one({"task_id": tid}) or claimed
-        headless_spawn = cld.maybe_spawn_after_claim({**task_now, "worktree": worktree_path})
+        if not suppress_headless:
+            headless_spawn = cld.maybe_spawn_after_claim({**task_now, "worktree": worktree_path})
     except Exception:
         pass
     if (
-        prov == "codex"
+        not suppress_headless
+        and prov == "codex"
         and not headless_spawn
         and os.getenv("INNEROS_CODEX_SPAWN_ON_CLAIM", "1").strip().lower() in {"1", "true", "yes", "on"}
     ):
@@ -478,7 +486,8 @@ def claim_ops_task(
         except Exception as exc:
             headless_spawn = {"ok": False, "error": "codex_headless_spawn_failed", "detail": str(exc)[:200]}
     if (
-        prov == "antigravity"
+        not suppress_headless
+        and prov == "antigravity"
         and not headless_spawn
         and os.getenv("INNEROS_ANTIGRAVITY_SPAWN_ON_CLAIM", "1").strip().lower() in {"1", "true", "yes", "on"}
     ):

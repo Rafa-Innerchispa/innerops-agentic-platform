@@ -3459,11 +3459,25 @@ def product_intelligence(action: str, payload: dict[str, Any] | None = None) -> 
 
 
 @mcp.tool
-def list_ops_tasks(assignee: str | None = None, status: str | None = None, limit: int = 20) -> dict[str, Any]:
-    """Lista órdenes ops (pending/completed)."""
-    from raphiia_openai import coordination_live
+def list_ops_tasks(
+    task_id: str | None = None,
+    human_task_id: str | None = None,
+    correlation_id: str | None = None,
+    assignee: str | None = None,
+    status: str | None = None,
+    limit: int = 50,
+) -> dict[str, Any]:
+    """Lista órdenes ops; pasa task_id/correlation_id para leer evidencia completa de una tarea terminada."""
+    from inneros_core_runtime import coordination_live
 
-    return coordination_live.list_ops_tasks(assignee=assignee, status=status, limit=limit)
+    return coordination_live.list_ops_tasks(
+        task_id=task_id,
+        human_task_id=human_task_id,
+        correlation_id=correlation_id,
+        assignee=assignee,
+        status=status,
+        limit=limit,
+    )
 
 
 @mcp.tool
