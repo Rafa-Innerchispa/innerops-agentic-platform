@@ -1,8 +1,8 @@
 # Informe para análisis (ChatGPT) — Fleet canary, coordinación y cierre de tareas
 
-**Audiencia:** ChatGPT móvil / coordinador InnerOS  
-**Generado:** 2026-11-29 (UTC) — ~28 nov 2026 23:50 **America/Guayaquil**  
-**Autor del run:** Cursor Cloud Agent (sesión fleet-canary)  
+**Audiencia:** ChatGPT móvil / coordinador InnerOS
+**Generado:** 2026-11-29 (UTC) — ~28 nov 2026 23:50 **America/Guayaquil**
+**Autor del run:** Cursor Cloud Agent (sesión fleet-canary)
 **Repo / PR:** `innerops-agentic-platform` — PR **#304** (`cursor/fleet-canary-matrix-a8d4`)
 
 ---
