@@ -664,7 +664,16 @@ def claim_ops_task(
         "requirements_checkpoint": requirements_checkpoint,
         "dispatch_ack": dispatch_ack,
     }
-    if os.getenv("INNEROS_CURSOR_SPAWN_ON_CLAIM", "1").strip().lower() in {"1", "true", "yes"}:
+    payload = claimed.get("payload") if isinstance(claimed.get("payload"), dict) else {}
+    suppress_headless = bool(
+        payload.get("headless_spawn_suppressed")
+        or payload.get("fleet_canary_direct_bounded")
+        or str(claimed.get("from_agent") or "") == "inneros_fleet_canary_matrix"
+    )
+    if (
+        not suppress_headless
+        and os.getenv("INNEROS_CURSOR_SPAWN_ON_CLAIM", "1").strip().lower() in {"1", "true", "yes"}
+    ):
         from inneros_core_runtime.cursor_headless_dispatch import spawn_headless_execute
 
         result["headless_spawn"] = spawn_headless_execute(tid)

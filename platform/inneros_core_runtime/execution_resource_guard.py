@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextvars
 import functools
 import inspect
+import os
 import secrets
 import time
 from datetime import datetime, timedelta, timezone
@@ -32,8 +33,32 @@ def denied(reason: str) -> dict[str, Any]:
             "resource_guard": True, "requires_bounded_executor": False}
 
 
-def _reserve_provider_allowance(db, provider: str) -> bool:
+def _synthetic_canary_no_credit_spend(db, task_id: str) -> bool:
+    if not task_id or os.getenv("INNEROS_OPS_SYNTHETIC_CANARY_AUTH", "").strip().lower() not in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }:
+        return False
+    task = db[TASKS].find_one(
+        {"task_id": task_id},
+        {"payload": 1, "owner_authorization_channel": 1, "from_agent": 1, "task_class": 1},
+    ) or {}
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    if str(task.get("from_agent") or "") == "inneros_fleet_canary_matrix":
+        return True
+    if str(task.get("owner_authorization_channel") or "") == "synthetic_canary":
+        return True
+    if payload.get("synthetic_canary") is True:
+        return True
+    return str(payload.get("execution_mode") or "").strip().upper() == "SYNTHETIC_CANARY"
+
+
+def _reserve_provider_allowance(db, provider: str, *, task_id: str = "") -> bool:
     if provider not in {"cursor", "codex", "antigravity", "gemini"}:
+        return True
+    if _synthetic_canary_no_credit_spend(db, task_id):
         return True
     from inneros_core_runtime.external_repair_agent import _credit_config
     cfg = _credit_config()
@@ -199,16 +224,47 @@ def reserve(task_id: str, provider: str) -> dict[str, Any]:
                      {"resource_guard.elapsed_seconds": {"$lt": MAX_TASK_SECONDS}}]},
         ],
     }
+    if _synthetic_canary_no_credit_spend(db, task_id):
+        db[TASKS].update_one(
+            {"task_id": task_id},
+            {
+                "$unset": {
+                    "resource_guard.active_token": "",
+                    "resource_guard.last_outcome": "",
+                    "resource_guard.stop_reason": "",
+                },
+                "$set": {"resource_guard.attempts": 0, "resource_guard.elapsed_seconds": 0},
+            },
+        )
     row = db[TASKS].find_one_and_update(query, {
         "$set": {"resource_guard.active_token": token, "resource_guard.provider": provider,
                  "resource_guard.started_at": _now().isoformat()},
         "$inc": {"resource_guard.attempts": 1},
     }, return_document=True)
     if not row:
-        return denied("resource_budget_exhausted_or_execution_active")
+        if _synthetic_canary_no_credit_spend(db, task_id):
+            row = db[TASKS].find_one_and_update(
+                {
+                    "task_id": task_id,
+                    "status": task["status"],
+                    "superseded_by": {"$in": [None, ""]},
+                },
+                {
+                    "$set": {
+                        "resource_guard.active_token": token,
+                        "resource_guard.provider": provider,
+                        "resource_guard.started_at": _now().isoformat(),
+                        "resource_guard.attempts": 1,
+                        "resource_guard.elapsed_seconds": 0,
+                    },
+                },
+                return_document=True,
+            )
+        if not row:
+            return denied("resource_budget_exhausted_or_execution_active")
     reservation = {"ok": True, "task_id": task_id, "token": token, "provider": provider}
     try:
-        if not _reserve_provider_allowance(db, provider):
+        if not _reserve_provider_allowance(db, provider, task_id=task_id):
             finish(reservation, elapsed=0, success=False)
             return denied("resource_provider_allowance_exhausted")
     except Exception:
