@@ -66,17 +66,21 @@ def main() -> int:
         human_task_id=corr,
         repo="Rafa-Innerchispa/innerops-agentic-platform",
         preferred_provider=prov,
-        execution_lane=f"{prov}_interactive",
+        execution_lane="canary",
+        task_class="canary",
         do_not_auto_dispatch=True,
         from_agent="inneros_node_e2e",
         payload={
             "interaction_mode": "autonomous",
             "owner_execution_node": args.node,
-            "provider_canary": prov if prov == "antigravity" else None,
-            "execution_mode": "SYNTHETIC_CANARY" if prov == "antigravity" else None,
-            "synthetic_canary": prov == "antigravity",
+            "provider_canary": prov,
+            "execution_mode": "SYNTHETIC_CANARY",
+            "synthetic_canary": True,
             "synthetic_canary_issuer": "inneros_ops_provider_bounded_canary",
+            "headless_spawn_suppressed": True,
+            "fleet_canary_direct_bounded": True,
             "synthetic_canary_auth_token": os.getenv("INNEROS_OPS_SYNTHETIC_CANARY_TOKEN", "").strip() or None,
+            "verify_tests": "platform/tests/test_provider_ops_canary_receipt.py",
         },
     )
     report = {"correlation_id": corr, "node": args.node, "create": created, "generated_at": datetime.now(timezone.utc).isoformat()}
@@ -100,12 +104,28 @@ def main() -> int:
     report["routing"] = oenr.stamp_routing_on_task(tid, provider=prov)
     report["notify_auth"] = notify
     if args.approve:
-        if prov == "antigravity":
-            os.environ["INNEROS_OPS_SYNTHETIC_CANARY_AUTH"] = "1"
+        os.environ["INNEROS_OPS_SYNTHETIC_CANARY_AUTH"] = "1"
+        mongo_store.get_db()[OPS_TASKS_COL].update_one(
+            {"task_id": tid},
+            {
+                "$set": {
+                    "owner_authorized_at": datetime.now(timezone.utc).isoformat(),
+                    "owner_authorization_channel": "inneros_node_e2e",
+                    "owner_approved": True,
+                }
+            },
+        )
         out = ioo.owner_order_execute(prov, task_id=tid, owner_actor="RAFAEL", channel="inneros_node_e2e")
         report["owner_execute"] = out
+        bounded: dict = {"skipped": True}
+        if out.get("ok"):
+            from inneros_core_runtime import interactive_provider_bounded_executor as ipb
+
+            bounded = ipb.execute_claimed_task(tid, prov)
+        report["bounded"] = bounded
         task = mongo_store.get_db()[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or task
         report["status_after"] = task.get("status")
+        report["certified_e2e"] = str(task.get("status") or "") == "completed"
         report["claim_host"] = task.get("claim_host")
         report["target_node"] = task.get("target_execution_node")
     print(json.dumps(report, indent=2, default=str))
