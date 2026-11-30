@@ -1583,6 +1583,7 @@ def list_profiles(*, for_model: str | None = None) -> dict[str, Any]:
                 "direct_invocation": "tools listadas en el perfil",
                 "extended_read_only": (
                     "capability_invoke coordination.messaging.list.v1 | "
+                    "capability_invoke coordination.ops.create_task.v1 (idempotency_key, execution_node) | "
                     "route_mcp_tools(requested_profile='coordination')"
                 ),
                 "orchestrator_observability": "get_coordination_live + list_ops_tasks (ralfia:read)",
