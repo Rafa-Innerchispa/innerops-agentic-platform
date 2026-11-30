@@ -46,10 +46,23 @@ def main() -> int:
             "task_id": tid,
             "hint": "Set repo on ops task and reclaim so claim creates worktree before headless spawn.",
         }
+        now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
         db = mongo_store.get_db()
         db[OPS_TASKS_COL].update_one(
             {"task_id": tid},
-            {"$set": {"headless_spawn_last": {**stay, "at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()}}},
+            {
+                "$set": {
+                    "headless_spawn_last": {**stay, "at": now},
+                    "status": "claimed",
+                    "lifecycle_repair": "headless_blocked_missing_worktree",
+                    "updated_at": now,
+                },
+                "$unset": {
+                    "headless_execution_pid": "",
+                    "headless_execution_host": "",
+                    "headless_execution_started_at": "",
+                },
+            },
         )
         print(json.dumps(stay, default=str))
         return 2

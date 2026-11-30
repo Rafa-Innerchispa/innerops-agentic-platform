@@ -1,0 +1,39 @@
+# Cómo pedir una tarea en lenguaje natural (para ChatGPT o Cursor)
+
+Hablas normal. **ChatGPT traduce** a `create_ops_task` + autorización + claim. Tú no memorizas `ops_…`.
+
+## Lo mínimo que debes decir (una sola vez por tarea)
+
+Incluye **cuatro cosas** en tu frase, aunque sea informal:
+
+1. **Quién ejecuta:** Antigravity, Cursor o Codex.
+2. **Qué quieres** (objetivo concreto, no solo “arréglalo”).
+3. **En qué repo de GitHub** (aunque sea “en `Rafa-Innerchispa/ghostbridge-kiroween-2026`”).
+4. **Que autorizas** que trabaje (gasto de agente si aplica).
+
+### Plantilla (copiar mentalmente)
+
+> **Autorizo a [Antigravity|Cursor|Codex]** en el repo **`Owner/nombre`**: [qué quieres que haga]. No dupliques tareas viejas; usa la OPS existente si ya hay una.
+
+### Ejemplo real
+
+> Autorizo a Antigravity en `Rafa-Innerchispa/ghostbridge-kiroween-2026`: implementar aprobación owner para encender una luz de prueba en AMD, con tests. No crees otra OPS si ya existe la de GhostBridge.
+
+## Qué haces tú después (solo una vez por tarea)
+
+1. Llega **ntfy / InnerOS Owner** → **Aprobar** (no uses enlaces viejos para cancelar).
+2. Espera notificación de **completada / bloqueada / fallida** (WhatsApp o chat).
+
+Si no apruebas, la tarea **no ejecuta** — no es un fallo de coordinación.
+
+## Qué NO hace falta que digas
+
+- No digas `ops_abc123` (salvo seguimiento).
+- No digas `create_ops_task` ni nombres de herramientas MCP.
+- No repitas la orden en tres chats (provoca duplicados).
+
+## Si “no pasa nada”
+
+ChatGPT debe comprobar `list_ops_tasks` con el título o correlación, no crear otra. Si la tarea lleva horas en `in_progress`, el lifecycle reconciler en el servidor la repara; si falta repo en el objective, vuelve a pedir con el **nombre del repo explícito**.
+
+Ver matriz técnica: `OPS_TASK_FAILURE_REMEDIATION.md`.

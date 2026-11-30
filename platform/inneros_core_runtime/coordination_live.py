@@ -566,6 +566,17 @@ def create_ops_task(
     }
     if objective:
         doc["objective"] = str(objective)[:8000]
+    if not doc.get("repo") and (objective or title):
+        try:
+            from inneros_core_runtime import interactive_ops_runner as _ior
+
+            inferred = _ior._infer_repo_from_task(
+                {"objective": doc.get("objective") or objective, "title": title_s}
+            )
+            if inferred:
+                doc["repo"] = _normalize_repo_ref(inferred)
+        except Exception:
+            pass
     if dispatch_mode:
         doc["dispatch_mode"] = dispatch_mode
     if do_not_auto_dispatch is not None:
