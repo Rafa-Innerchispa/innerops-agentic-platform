@@ -391,7 +391,7 @@ def _run_local(action: str, **params: Any) -> dict[str, Any]:
                 return _redact(base)
             except Exception as exc:
                 code = _aws_error_code(exc)
-                if code != "ValidationError" and "does not exist" not in str(exc).lower():
+                if code != "ValidationError" or "does not exist" not in str(exc).lower():
                     raise
             resp = cfn.create_stack(
                 StackName=ALLOWED_STACK,
