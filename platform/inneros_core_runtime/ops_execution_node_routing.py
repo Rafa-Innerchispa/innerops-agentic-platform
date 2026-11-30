@@ -25,6 +25,55 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+_NODE_TEXT_MARKERS_AMD = (
+    " en amd",
+    " al amd",
+    " nodo amd",
+    " antigravity amd",
+    "antigravity en amd",
+    "ralfiia-amd",
+    "192.168.1.5",
+    " local-amd",
+    " gpu worker",
+    " en la .5",
+    " en 1.5",
+)
+_NODE_TEXT_MARKERS_INTEL = (
+    " en intel",
+    " al intel",
+    " nodo intel",
+    " antigravity intel",
+    "antigravity en intel",
+    "ralfiia-intel",
+    "192.168.1.4",
+    " local-intel",
+    " en la .4",
+    " en 1.4",
+)
+
+
+def infer_execution_node_from_task(task: dict[str, Any]) -> str | None:
+    """Detect owner intent in title/objective (ChatGPT/Alexa NL) without MCP args."""
+    parts = [
+        str(task.get("title") or ""),
+        str(task.get("objective") or ""),
+        str((task.get("payload") or {}).get("intent") or ""),
+    ]
+    text = " ".join(parts).lower()
+    if not text.strip():
+        return None
+    if any(m in text for m in _NODE_TEXT_MARKERS_AMD):
+        return "amd"
+    if any(m in text for m in _NODE_TEXT_MARKERS_INTEL):
+        return "intel"
+    compact = text.replace(" ", "")
+    if "gpu" in compact and "github" not in compact[:20]:
+        # "en la gpu" / worker GPU node, not "github"
+        if "amd" in text or "1.5" in text or "ralfiia-amd" in text:
+            return "amd"
+    return None
+
+
 def normalize_node(value: Any) -> str | None:
     raw = str(value or "").strip().lower()
     if not raw:
@@ -91,14 +140,20 @@ def apply_execution_node_at_create(
         .strip()
         or None
     )
+    reason = ""
     node = normalize_node(raw) if raw else None
+    if not node:
+        inferred = infer_execution_node_from_task(doc)
+        if inferred:
+            node = inferred
+            reason = f"create:inferred_text→{node}"
     if node == "auto":
         node = pick_balanced_node(prov)
         reason = f"create:auto→{node}"
     elif not node:
         node = default_node_for_provider(prov)
         reason = f"create:default→{node}"
-    else:
+    elif not reason:
         reason = f"create:explicit→{node}"
     payload["target_node"] = node
     payload["execution_node"] = node

@@ -11,6 +11,16 @@ Incluye **quién**, **qué** y **que autorizas**. El **repo de GitHub** solo hac
 3. **Repo** — solo si vas a tocar código: puedes decir el proyecto (“GhostBridge”, “innerops”) sin el nombre completo; InnerOS intenta resolverlo al crear la tarea.
 4. **Que autorizas** que trabaje (gasto de agente si aplica).
 
+### Nodo Intel vs AMD (Antigravity / Codex)
+
+Si no dices nada, **Antigravity va a Intel** (`.4`). Puedes forzar en la misma frase:
+
+- *“… en **AMD**”* / *“Antigravity **en la .5**”*
+- *“… en **Intel**”* / *“en la .4”*
+- *“**auto**”* o *“balancear”* → elige el nodo con más capacidad libre
+
+También vale el parámetro MCP `execution_node=intel|amd|auto`. Al aprobar, solo el nodo elegido puede **claim**; el otro queda en espera de peer (`execution_host_routing`).
+
 ### Sin repo (casa, luces, Home Assistant, prueba en runtime)
 
 > Autorizo a Antigravity: **enciende la luz de prueba** en AMD. Sin GitHub.
