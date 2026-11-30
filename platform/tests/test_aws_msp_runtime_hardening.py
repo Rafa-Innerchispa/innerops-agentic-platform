@@ -100,7 +100,11 @@ class AWSMSPBoundaries(unittest.TestCase):
             filename = root / lab.ALLOWED_TEMPLATE_REL
             filename.parent.mkdir(parents=True)
             filename.write_text('{"Resources": {}}')
-            with patch.object(lab, "APPROVED_TEMPLATE_PATH", filename):
+            # Simulate a legitimate package root; otherwise the path-escape
+            # guard correctly rejects the fixture before testing its digest.
+            with patch.object(lab, "APPROVED_TEMPLATE_PATH", filename), patch.object(
+                lab, "__file__", str(root / "aws_msp_lab_plane.py")
+            ):
                 with self.assertRaisesRegex(ValueError, "approved_template_digest_mismatch"):
                     lab._load_template_body()
 
