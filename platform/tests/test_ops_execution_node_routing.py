@@ -17,3 +17,12 @@ def test_owner_picks_amd():
 def test_normalize_aliases():
     assert oenr.normalize_node("ralfiia-amd") == "amd"
     assert oenr.normalize_node("primary") == "intel"
+
+
+def test_infer_node_from_spanish_objective():
+    task = {"objective": "Autorizo Antigravity en AMD: enciende la luz de prueba"}
+    assert oenr.infer_execution_node_from_task(task) == "amd"
+    doc = {"assignee": "antigravity", "title": "Luz", "objective": task["objective"]}
+    out = oenr.apply_execution_node_at_create(doc)
+    assert out["target_execution_node"] == "amd"
+    assert "inferred_text" in out["execution_node_resolved_reason"]
