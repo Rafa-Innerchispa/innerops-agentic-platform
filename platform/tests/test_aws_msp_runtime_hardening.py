@@ -100,9 +100,19 @@ class AWSMSPBoundaries(unittest.TestCase):
             filename = root / lab.ALLOWED_TEMPLATE_REL
             filename.parent.mkdir(parents=True)
             filename.write_text('{"Resources": {}}')
-            with patch.object(lab, "DEFAULT_REPO_ROOT", root):
+            # Simulate a legitimate package root; otherwise the path-escape
+            # guard correctly rejects the fixture before testing its digest.
+            with patch.object(lab, "APPROVED_TEMPLATE_PATH", filename), patch.object(
+                lab, "__file__", str(root / "aws_msp_lab_plane.py")
+            ):
                 with self.assertRaisesRegex(ValueError, "approved_template_digest_mismatch"):
                     lab._load_template_body()
+
+    def test_packaged_template_is_exact_reviewed_five_resource_manifest(self):
+        self.template.stop()
+        verified = json.loads(lab._load_template_body())
+        self.assertTrue(lab._validate_template_resources(verified)["ok"])
+        self.assertEqual(set(verified["Resources"]), lab.ALLOWED_RESOURCES)
 
     def test_environment_labels_cannot_spoof_amd_identity(self):
         self.host.stop()

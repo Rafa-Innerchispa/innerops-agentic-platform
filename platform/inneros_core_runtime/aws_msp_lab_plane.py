@@ -108,17 +108,26 @@ def _on_amd_host() -> bool:
     return socket.gethostname().split(".", 1)[0].lower() == "ralfiia-amd"
 
 
+# This reviewed, SHA-pinned asset follows the runtime release to Intel/AMD.
+# A worktree left on an older hackathon branch cannot break status or deploy.
+APPROVED_TEMPLATE_PATH = (
+    Path(__file__).resolve().parent / "assets" / "aws_msp_cloudwatch_sqs.json"
+)
+
+
 def _template_path() -> Path:
-    path = DEFAULT_REPO_ROOT / ALLOWED_TEMPLATE_REL
+    path = APPROVED_TEMPLATE_PATH
+    if path.is_symlink():
+        raise ValueError("packaged_template_symlink_denied")
     if not path.is_file():
-        raise FileNotFoundError(f"template_missing:{ALLOWED_TEMPLATE_REL}")
+        raise FileNotFoundError("approved_packaged_template_missing")
     return path.resolve()
 
 
 def _load_template_body() -> str:
     path = _template_path()
     try:
-        path.relative_to(DEFAULT_REPO_ROOT.resolve())
+        path.relative_to(Path(__file__).resolve().parent)
     except ValueError as exc:
         raise ValueError("template_path_escape") from exc
     raw = path.read_bytes()
