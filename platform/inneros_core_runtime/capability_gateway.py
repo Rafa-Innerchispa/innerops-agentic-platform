@@ -602,3 +602,7 @@ register_model_frontier_capabilities()
 from inneros_core_runtime.capability_gateway_cloud import register_cloud_capabilities
 
 register_cloud_capabilities(register_capability)
+
+from inneros_core_runtime.capability_gateway_aws_msp import register_aws_msp_lab_capabilities
+
+register_aws_msp_lab_capabilities()
