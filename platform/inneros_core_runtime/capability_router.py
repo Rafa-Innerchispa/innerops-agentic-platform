@@ -210,6 +210,11 @@ def route_tools(
                     "invoke_via": "capability_invoke",
                     "note": "List coordination messages without expanding tools/list.",
                 },
+                {
+                    "capability_id": "coordination.ops.create_task.v1",
+                    "invoke_via": "capability_invoke",
+                    "note": "Dot/ChatGPT callable: admit OPS order (idempotency_key required). Owner approval still required before claim.",
+                },
             ]
         )
         if profile_name == "funding" or "submission" in hay or "application" in hay:

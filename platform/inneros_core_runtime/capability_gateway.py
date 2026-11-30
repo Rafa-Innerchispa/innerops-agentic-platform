@@ -606,3 +606,7 @@ register_cloud_capabilities(register_capability)
 from inneros_core_runtime.capability_gateway_aws_msp import register_aws_msp_lab_capabilities
 
 register_aws_msp_lab_capabilities()
+
+from inneros_core_runtime.capability_gateway_coordination_ops import register_coordination_ops_capabilities
+
+register_coordination_ops_capabilities()
