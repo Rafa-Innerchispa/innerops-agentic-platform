@@ -42,11 +42,12 @@ class AwsMspLabPlaneTests(unittest.TestCase):
         def __init__(self, response: dict) -> None:
             self.response = response
 
-    @patch.dict("os.environ", {"RALFIA_LAN_IP": "192.168.1.5"}, clear=False)
+    @patch.object(lab, "_on_amd_host", return_value=True)
     @patch.object(lab, "_sts_identity", return_value={"ok": True, "account": lab.EXPECTED_ACCOUNT})
+    @patch.object(lab, "_validate_template_resources", return_value={"ok": True, "resource_names": []})
     @patch.object(lab, "_load_template_body", return_value='{"Resources":{"AlarmEventsQueue":{"Type":"AWS::SQS::Queue"}}}')
     @patch.object(lab, "_boto_session")
-    def test_lab_status_not_found(self, _boto, _tmpl, _sts) -> None:
+    def test_lab_status_not_found(self, _boto, _tmpl, _valid, _sts, _host) -> None:
         session = MagicMock()
         _boto.return_value = (session, MagicMock())
         cfn = MagicMock()
