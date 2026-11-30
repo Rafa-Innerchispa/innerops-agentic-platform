@@ -35,6 +35,7 @@ jobs:
         run: |
           python -m py_compile platform/inneros_core_runtime/protocol_catalog.py platform/inneros_core_runtime/communication_observer.py platform/inneros_core_runtime/network_guardian.py platform/inneros_core_runtime/device_fabric.py platform/inneros_core_runtime/capability_gateway.py platform/inneros_core_runtime/unifi_readonly.py platform/inneros_core_runtime/physical_bus_observer.py platform/inneros_core_runtime/communication_history.py platform/inneros_core_runtime/communication_runner.py
       - name: Run AG-60 unit tests (offline, mocked)
+        working-directory: platform
         env:
-          PYTHONPATH: platform
-        run: python -m pytest -q platform/tests/test_ag60_*.py
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_ag60_*.py
