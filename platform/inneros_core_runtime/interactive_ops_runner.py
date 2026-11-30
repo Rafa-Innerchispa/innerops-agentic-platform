@@ -81,6 +81,11 @@ def _infer_repo_from_task(task: dict[str, Any]) -> str:
         if m:
             candidate = m.group(1).strip().rstrip(").,;")
             if "/" in candidate and not candidate.startswith("http"):
+                owner, name = candidate.split("/", 1)
+                if owner.lower() in {"competencia", "carril", "correo", "fleet", "canary"}:
+                    continue
+                if not re.fullmatch(r"^[A-Za-z0-9_.-]+$", owner):
+                    continue
                 return candidate
     return ""
 
