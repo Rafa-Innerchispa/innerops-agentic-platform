@@ -9,6 +9,7 @@ function fmtTime(ts) {
 function switchTab(name) {
   document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
   document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("on", p.id === `panel-${name}`));
+  if (name === "request") loadNlConfig();
   scheduleRefresh();
   refreshAll();
 }
@@ -169,10 +170,68 @@ function scheduleRefresh() {
   refreshTimer = setInterval(refreshAll, ms);
 }
 
+const LS_OWNER_KEY = "inneros_owner_pwa_create_key";
+
+async function loadNlConfig() {
+  const hint = document.getElementById("nl-hint");
+  const keyInput = document.getElementById("nl-key");
+  if (!hint) return;
+  try {
+    const r = await fetch("/api/owner-ops/nl-create-config");
+    const d = await r.json();
+    hint.textContent = d.hint || "";
+    if (keyInput && !keyInput.value) {
+      const saved = localStorage.getItem(LS_OWNER_KEY);
+      if (saved) keyInput.value = saved;
+    }
+  } catch (e) {
+    hint.textContent = "No se pudo leer configuración: " + e.message;
+  }
+}
+
+async function submitNlRequest() {
+  const textEl = document.getElementById("nl-text");
+  const nodeEl = document.getElementById("nl-node");
+  const assigneeEl = document.getElementById("nl-assignee");
+  const keyEl = document.getElementById("nl-key");
+  const result = document.getElementById("nl-result");
+  const text = (textEl && textEl.value || "").trim();
+  if (!text || text.length < 8) {
+    result.textContent = "Escribe al menos una frase (8+ caracteres).";
+    return;
+  }
+  const key = (keyEl && keyEl.value || "").trim();
+  if (key) localStorage.setItem(LS_OWNER_KEY, key);
+  result.textContent = "Enviando…";
+  try {
+    const body = { text };
+    if (nodeEl && nodeEl.value) body.execution_node = nodeEl.value;
+    if (assigneeEl && assigneeEl.value) body.assignee = assigneeEl.value;
+    const headers = { "Content-Type": "application/json" };
+    if (key) headers["X-InnerOS-Owner-Key"] = key;
+    const r = await fetch("/api/owner-ops/nl-create", { method: "POST", headers, body: JSON.stringify(body) });
+    const d = await r.json();
+    if (d.ok && d.create && d.create.task_id) {
+      result.textContent = `Creada: ${d.create.task_id} → pestaña Pendientes si pide autorización.`;
+      if (textEl) textEl.value = "";
+      switchTab("pending");
+    } else {
+      result.textContent = (d.create && d.create.error) || d.error || d.hint || JSON.stringify(d);
+    }
+  } catch (e) {
+    result.textContent = "Error: " + e.message;
+  }
+}
+
+const nlSubmit = document.getElementById("nl-submit");
+if (nlSubmit) nlSubmit.addEventListener("click", submitNlRequest);
+
 async function refreshAll() {
   await loadPending();
   await loadActive();
   await loadHistory();
+  const reqPanel = document.getElementById("panel-request");
+  if (reqPanel && reqPanel.classList.contains("on")) await loadNlConfig();
   scheduleRefresh();
 }
 

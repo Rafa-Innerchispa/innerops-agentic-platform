@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import FastAPI, Query, Request
+from fastapi import FastAPI, Header, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from pydantic import BaseModel, Field
 from fastapi.staticfiles import StaticFiles
 
 from inneros_core_runtime import ops_owner_decision_registry as decisions
@@ -247,6 +248,68 @@ def owner_decide(
     if wants_json:
         return JSONResponse(out, status_code=400)
     return HTMLResponse(html, status_code=200)
+
+
+class OwnerNlCreateBody(BaseModel):
+    text: str = Field(..., min_length=8, max_length=4000)
+    execution_node: str | None = None
+    assignee: str | None = None
+    idempotency_key: str | None = None
+
+
+@app.get("/api/owner-ops/nl-create-config")
+def nl_create_config():
+    from inneros_core_runtime.owner_pwa_nl_create import owner_create_key_configured
+
+    return {
+        "ok": True,
+        "enabled": owner_create_key_configured(),
+        "hint": (
+            "Configura INNEROS_OWNER_PWA_CREATE_KEY en el servidor y guárdala en esta pestaña."
+            if not owner_create_key_configured()
+            else "Escribe en lenguaje natural; recibirás ntfy si hace falta autorización."
+        ),
+    }
+
+
+@app.post("/api/owner-ops/nl-create")
+def nl_create(
+    body: OwnerNlCreateBody,
+    x_inneros_owner_key: str | None = Header(None, alias="X-InnerOS-Owner-Key"),
+):
+    from inneros_core_runtime import owner_pwa_nl_create as nl
+    from inneros_core_runtime import coordination_live as icl
+
+    if not nl.owner_create_key_configured():
+        return JSONResponse(
+            {"ok": False, "error": "create_disabled", "hint": nl_create_config()["hint"]},
+            status_code=503,
+        )
+    if not nl.verify_owner_create_key(x_inneros_owner_key):
+        return JSONResponse({"ok": False, "error": "invalid_owner_key"}, status_code=403)
+
+    parsed = nl.parse_owner_nl_request(
+        body.text,
+        execution_node=body.execution_node,
+        assignee=body.assignee,
+    )
+    if not parsed.get("ok"):
+        return JSONResponse(parsed, status_code=400)
+
+    idem = (body.idempotency_key or parsed.get("idempotency_key") or "").strip()
+    out = icl.create_ops_task(
+        parsed["assignee"],
+        parsed["title"],
+        objective=parsed["objective"],
+        from_agent="owner_pwa",
+        correlation_id=f"PWA-NL-{idem[:16].upper()}",
+        execution_node=parsed.get("execution_node"),
+        idempotency_key=idem,
+        payload=parsed.get("payload"),
+        human_task_id=f"PWA-{idem[:10].upper()}",
+    )
+    status_code = 200 if out.get("ok") else 400
+    return JSONResponse({"ok": bool(out.get("ok")), "parse": parsed, "create": out}, status_code=status_code)
 
 
 @app.get("/api/owner-ops/sign-links")
