@@ -5,6 +5,7 @@ Runs on AMD (.5); Intel MCP delegates via SSH runner when needed.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -59,7 +60,22 @@ PLATFORM_ROOT = Path(
 
 METRIC_NAMESPACE = "InnerOS/MSPLab"
 METRIC_NAME = "SyntheticIncident"
-CFN_CAPABILITY = "CAPABILITY_NAMED_IAM"
+QUEUE_PREFIX = "inneros-msp-lab2026"
+ALARM_NAME = f"{QUEUE_PREFIX}-lab-alarm"
+QUEUE_NAME = f"{QUEUE_PREFIX}-alarm-events"
+EXPECTED_QUEUE_URL = (
+    f"https://sqs.{EXPECTED_REGION}.amazonaws.com/{EXPECTED_ACCOUNT}/{QUEUE_NAME}"
+)
+# SHA-256 of the five-resource reviewed template merged in
+# Rafa-Innerchispa/inneros-autonomous-msp PR #15. New IaC requires a new review.
+EXPECTED_TEMPLATE_SHA256 = "641afdc297d52d9a26ba0cf387193aff45ea4d95633f293a735f3d8a2d33560e"
+EXPECTED_RESOURCE_TYPES = {
+    "AlarmDeadLetterQueue": "AWS::SQS::Queue",
+    "AlarmEventsQueue": "AWS::SQS::Queue",
+    "AlarmStateEventRule": "AWS::Events::Rule",
+    "AlarmQueuePolicy": "AWS::SQS::QueuePolicy",
+    "SyntheticDemoAlarm": "AWS::CloudWatch::Alarm",
+}
 
 _SECRET_KEYS = frozenset(
     {"secret", "token", "password", "credential", "accesskey", "sessiontoken", "authorization"}
@@ -88,10 +104,8 @@ def _redact(payload: Any) -> Any:
 
 
 def _on_amd_host() -> bool:
-    lan = os.getenv("RALFIA_LAN_IP", "").strip()
-    node = os.getenv("RALFIA_NODE", "").strip().lower()
-    host = socket.gethostname().lower()
-    return lan == "192.168.1.5" or node == "amd" or host.startswith("ralfiia-amd") or "amd" in host
+    # Environment variables are not proof of host identity.
+    return socket.gethostname().split(".", 1)[0].lower() == "ralfiia-amd"
 
 
 def _template_path() -> Path:
@@ -107,17 +121,48 @@ def _load_template_body() -> str:
         path.relative_to(DEFAULT_REPO_ROOT.resolve())
     except ValueError as exc:
         raise ValueError("template_path_escape") from exc
-    return path.read_text(encoding="utf-8")
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != EXPECTED_TEMPLATE_SHA256:
+        raise ValueError("approved_template_digest_mismatch")
+    return raw.decode("utf-8")
 
 
 def _validate_template_resources(template: dict[str, Any]) -> dict[str, Any]:
-    resources = template.get("Resources") or {}
+    if not isinstance(template, dict) or "Transform" in template:
+        return {"ok": False, "error": "template_invalid_or_transform_denied"}
+    resources = template.get("Resources")
     if not isinstance(resources, dict):
         return {"ok": False, "error": "template_resources_invalid"}
-    names = set(resources.keys())
-    unknown = names - ALLOWED_RESOURCES
-    if unknown:
-        return {"ok": False, "error": "template_resources_not_allowed", "unexpected": sorted(unknown)}
+    names = set(resources)
+    if names != ALLOWED_RESOURCES:
+        return {
+            "ok": False, "error": "template_resources_not_allowed",
+            "missing": sorted(ALLOWED_RESOURCES - names),
+            "unexpected": sorted(names - ALLOWED_RESOURCES),
+        }
+    for logical_id, aws_type in EXPECTED_RESOURCE_TYPES.items():
+        if not isinstance(resources[logical_id], dict) or resources[logical_id].get("Type") != aws_type:
+            return {"ok": False, "error": "template_resource_type_mismatch", "resource": logical_id}
+    rule = resources["AlarmStateEventRule"].get("Properties") or {}
+    alarm = resources["SyntheticDemoAlarm"].get("Properties") or {}
+    prefix = (template.get("Parameters") or {}).get("QueuePrefix") or {}
+    event_pattern = rule.get("EventPattern") or {}
+    detail = event_pattern.get("detail") or {}
+    if (
+        prefix.get("Default") != QUEUE_PREFIX
+        or rule.get("Name") != {"Fn::Sub": "${QueuePrefix}-alarm-rule"}
+        or event_pattern.get("source") != ["aws.cloudwatch"]
+        or event_pattern.get("detail-type") != ["CloudWatch Alarm State Change"]
+        or detail.get("state") != {"value": ["ALARM"]}
+        or detail.get("alarmName") != [{"Fn::Sub": "${QueuePrefix}-lab-alarm"}]
+        or alarm.get("AlarmName") != {"Fn::Sub": "${QueuePrefix}-lab-alarm"}
+        or alarm.get("Namespace") != "InnerOS/MSPLab"
+        or alarm.get("ActionsEnabled") is not False
+    ):
+        return {"ok": False, "error": "synthetic_template_contract_mismatch"}
+    for queue_name in ("AlarmEventsQueue", "AlarmDeadLetterQueue"):
+        if resources[queue_name].get("Properties", {}).get("SqsManagedSseEnabled") is not True:
+            return {"ok": False, "error": "lab_queue_encryption_required"}
     return {"ok": True, "resource_names": sorted(names)}
 
 
@@ -126,7 +171,7 @@ def _sts_identity(session: Any) -> dict[str, Any]:
         identity = session.client("sts").get_caller_identity()
     except Exception as exc:
         code = _aws_error_code(exc) or type(exc).__name__
-        return {"ok": False, "error": "sts_failed", "code": code, "message": str(exc)[:200]}
+        return {"ok": False, "error": "sts_failed", "code": code}
     account = str(identity.get("Account") or "")
     arn = str(identity.get("Arn") or "")
     if account != EXPECTED_ACCOUNT:
@@ -138,13 +183,12 @@ def _sts_identity(session: Any) -> dict[str, Any]:
     elif ":user/" in arn:
         principal_type = "iam_user"
     else:
-        principal_type = "unknown"
+        return {"ok": False, "error": "unsupported_principal_type"}
     return {
         "ok": True,
         "account": account,
         "principal_type": principal_type,
         "region": EXPECTED_REGION,
-        "arn_redacted": _redact(arn),
     }
 
 
@@ -180,17 +224,47 @@ def _require_action(action: str) -> str:
 
 
 def _require_deploy_approval(approval_id: str, action: str) -> dict[str, Any]:
+    """Consume one precisely scoped real owner grant atomically before AWS writes."""
     if not approval_id:
         return {"ok": False, "error": "owner_approval_required"}
+    full_action = f"aws_msp.{action}"
     gate = lep.validate_host_approval(
         approval_id,
-        action=f"aws_msp.{action}",
+        action=full_action,
+        repo=ALLOWED_REPOSITORY,
         project_id=ALLOWED_REPOSITORY,
         node="amd",
     )
     if not gate.get("ok"):
-        return {"ok": False, "error": "owner_approval_invalid", "detail": _redact(gate)}
-    return {"ok": True, "approval_id": approval_id}
+        return {"ok": False, "error": "owner_approval_invalid"}
+    scope = gate.get("scope") or {}
+    if any(scope.get(k) != value for k, value in (
+        ("action", full_action),
+        ("repo", ALLOWED_REPOSITORY),
+        ("project_id", ALLOWED_REPOSITORY),
+        ("node", "amd"),
+    )):
+        return {"ok": False, "error": "owner_approval_scope_incomplete"}
+    # validate_host_approval checks expiry. The update prevents any replay.
+    try:
+        from raphiia_openai import mongo_store
+        collection = mongo_store.get_db()[lep.HOST_APPROVALS_COL]
+        accepted = collection.update_one(
+            {
+                "approval_id": approval_id,
+                "status": "active",
+                "action": full_action,
+                "repo": ALLOWED_REPOSITORY,
+                "project_id": ALLOWED_REPOSITORY,
+                "node": "amd",
+            },
+            {"$set": {"status": "consumed", "consumed_at": _now(), "consumed_by": "aws_msp_lab"}},
+        )
+        if accepted.modified_count != 1:
+            return {"ok": False, "error": "owner_approval_already_consumed"}
+    except Exception:
+        return {"ok": False, "error": "owner_approval_consume_failed"}
+    return {"ok": True, "owner_approval_consumed": True}
 
 
 def _delegate_amd(action: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -209,12 +283,11 @@ def _delegate_amd(action: str, params: dict[str, Any]) -> dict[str, Any]:
         check=False,
     )
     if proc.returncode != 0:
-        err = proc.stderr.decode("utf-8", "replace")[:500]
-        return {"ok": False, "error": "amd_delegate_failed", "stderr": _redact(err)}
+        return {"ok": False, "error": "amd_delegate_failed", "exit_code": proc.returncode}
     try:
         return json.loads(proc.stdout.decode("utf-8"))
     except json.JSONDecodeError:
-        return {"ok": False, "error": "amd_delegate_bad_json", "stdout": proc.stdout.decode("utf-8", "replace")[:300]}
+        return {"ok": False, "error": "amd_delegate_bad_json"}
 
 
 def _run_local(action: str, **params: Any) -> dict[str, Any]:
@@ -323,7 +396,7 @@ def _run_local(action: str, **params: Any) -> dict[str, Any]:
             resp = cfn.create_stack(
                 StackName=ALLOWED_STACK,
                 TemplateBody=template_text,
-                Capabilities=[CFN_CAPABILITY],
+                Parameters=[{"ParameterKey": "QueuePrefix", "ParameterValue": QUEUE_PREFIX}],
                 Tags=[
                     {"Key": "inneros:lab", "Value": "msp-synthetic"},
                     {"Key": "inneros:repository", "Value": ALLOWED_REPOSITORY},
@@ -335,14 +408,28 @@ def _run_local(action: str, **params: Any) -> dict[str, Any]:
                     "ok": True,
                     "stack_id": resp.get("StackId"),
                     "stack_status": "CREATE_IN_PROGRESS",
-                    "approval_id": approval_id,
+                    "owner_approval_consumed": True,
                     "identity": id_proof,
                 }
             )
             return _redact(base)
 
         if act == "trigger":
-            approval_id = str(params.get("approval_id") or "")
+            stack = cfn.describe_stacks(StackName=ALLOWED_STACK)["Stacks"][0]
+            if stack.get("StackStatus") not in {"CREATE_COMPLETE", "UPDATE_COMPLETE"}:
+                return {**base, "error": "lab_stack_not_ready", "stack_status": stack.get("StackStatus")}
+            outputs = {o.get("OutputKey"): o.get("OutputValue") for o in stack.get("Outputs", [])}
+            if outputs.get("SyntheticDemoAlarmName") != ALARM_NAME:
+                return {**base, "error": "synthetic_alarm_output_mismatch"}
+            resources = cfn.list_stack_resources(StackName=ALLOWED_STACK).get("StackResourceSummaries", [])
+            if not any(
+                r.get("LogicalResourceId") == "SyntheticDemoAlarm"
+                and r.get("ResourceType") == "AWS::CloudWatch::Alarm"
+                and r.get("PhysicalResourceId") == ALARM_NAME
+                and r.get("ResourceStatus") in {"CREATE_COMPLETE", "UPDATE_COMPLETE"}
+                for r in resources
+            ):
+                return {**base, "error": "synthetic_alarm_resource_unverified"}
             cw.put_metric_data(
                 Namespace=METRIC_NAMESPACE,
                 MetricData=[
@@ -357,6 +444,14 @@ def _run_local(action: str, **params: Any) -> dict[str, Any]:
             return _redact(base)
 
         if act == "sqs_preflight":
+            stack = cfn.describe_stacks(StackName=ALLOWED_STACK)["Stacks"][0]
+            if stack.get("StackStatus") not in {"CREATE_COMPLETE", "UPDATE_COMPLETE"}:
+                return {**base, "error": "lab_stack_not_ready"}
+            outputs = {o.get("OutputKey"): o.get("OutputValue") for o in stack.get("Outputs", [])}
+            if outputs.get("AlarmQueueUrl") != EXPECTED_QUEUE_URL:
+                return {**base, "error": "lab_queue_output_mismatch"}
+            if outputs.get("SyntheticDemoAlarmName") != ALARM_NAME:
+                return {**base, "error": "lab_alarm_output_mismatch"}
             script = DEFAULT_REPO_ROOT / "scripts" / "sqs_pull_once.py"
             if not script.is_file():
                 base.update({"ok": False, "error": "sqs_script_missing"})
@@ -366,6 +461,11 @@ def _run_local(action: str, **params: Any) -> dict[str, Any]:
                 "AWS_ACCOUNT_ID_EXPECTED": EXPECTED_ACCOUNT,
                 "AWS_REGION": EXPECTED_REGION,
                 "AWS_DEFAULT_REGION": EXPECTED_REGION,
+                "AWS_PROFILE": DEFAULT_AWS_PROFILE,
+                "INNEROS_MSP_SQS_URL": EXPECTED_QUEUE_URL,
+                "INNEROS_MSP_TENANT": "synthetic-tenant",
+                "INNEROS_MSP_AWS_MODE": "disabled",
+                "INNEROS_MSP_ENABLE_SQS_POLL": "NO",
             }
             proc = subprocess.run(
                 [sys.executable, str(script)],
@@ -379,7 +479,7 @@ def _run_local(action: str, **params: Any) -> dict[str, Any]:
             try:
                 body = json.loads(proc.stdout)
             except json.JSONDecodeError:
-                body = {"parse_error": True, "stdout": proc.stdout[:300]}
+                body = {"parse_error": True}
             base.update(
                 {
                     "ok": proc.returncode == 0 and body.get("status") == "PASS",
@@ -390,7 +490,7 @@ def _run_local(action: str, **params: Any) -> dict[str, Any]:
             return _redact(base)
 
     except Exception as exc:
-        base.update({"ok": False, "error": type(exc).__name__, "message": str(exc)[:200]})
+        base.update({"ok": False, "error": "aws_operation_failed", "code": _aws_error_code(exc) or type(exc).__name__})
         return _redact(base)
 
     base["error"] = "unhandled_action"
