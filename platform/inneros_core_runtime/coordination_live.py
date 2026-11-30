@@ -566,6 +566,28 @@ def create_ops_task(
     }
     if objective:
         doc["objective"] = str(objective)[:8000]
+    if not doc.get("repo"):
+        pid = str(doc.get("related_project") or doc.get("project_id") or "").strip()
+        if pid:
+            try:
+                from inneros_core_runtime import project_runtime_registry as prr
+
+                resolved = prr.resolve_project(project_id=pid)
+                repo_hint = ""
+                if resolved.get("ok"):
+                    project = resolved.get("project") if isinstance(resolved.get("project"), dict) else {}
+                    repo_hint = str(project.get("repo") or "")
+                else:
+                    repo_hint = str(resolved.get("repo") or "")
+                if not repo_hint:
+                    try:
+                        repo_hint = prr._repo("", pid)
+                    except Exception:
+                        repo_hint = ""
+                if repo_hint:
+                    doc["repo"] = _normalize_repo_ref(repo_hint)
+            except Exception:
+                pass
     if not doc.get("repo") and (objective or title):
         try:
             from inneros_core_runtime import interactive_ops_runner as _ior

@@ -4,12 +4,18 @@ Hablas normal. **ChatGPT traduce** a `create_ops_task` + autorización + claim. 
 
 ## Lo mínimo que debes decir (una sola vez por tarea)
 
-Incluye **cuatro cosas** en tu frase, aunque sea informal:
+Incluye **quién**, **qué** y **que autorizas**. El **repo de GitHub** solo hace falta cuando la tarea es **cambiar código** en un proyecto.
 
-1. **Quién ejecuta:** Antigravity, Cursor o Codex.
-2. **Qué quieres** (objetivo concreto, no solo “arréglalo”).
-3. **En qué repo de GitHub** (aunque sea “en `Rafa-Innerchispa/ghostbridge-kiroween-2026`”).
+1. **Quién ejecuta:** Antigravity, Cursor o Codex (o InnerOS para casa/dispositivos).
+2. **Qué quieres** (objetivo concreto).
+3. **Repo** — solo si vas a tocar código: puedes decir el proyecto (“GhostBridge”, “innerops”) sin el nombre completo; InnerOS intenta resolverlo al crear la tarea.
 4. **Que autorizas** que trabaje (gasto de agente si aplica).
+
+### Sin repo (casa, luces, Home Assistant, prueba en runtime)
+
+> Autorizo a Antigravity: **enciende la luz de prueba** en AMD. Sin GitHub.
+
+InnerOS clasifica esto como **operacional** (`repo_optional`, sin worktree).
 
 ### Plantilla (copiar mentalmente)
 

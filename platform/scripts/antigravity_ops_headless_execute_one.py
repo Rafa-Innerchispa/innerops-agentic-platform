@@ -34,9 +34,14 @@ def main() -> int:
 
     from inneros_core_runtime import ops_deploy_execution_pause as odep
 
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    repo_optional = bool(payload.get("repo_optional")) or payload.get("worktree_required") is False
+    task_class = str(task.get("task_class") or "").lower()
+    skip_worktree = repo_optional or task_class in {"operational", "business_ops", "verification"}
+
     if odep.owner_autonomous_dispatch_unlocked(task) and not ipbe.is_innocuous_canary_task(task, "antigravity"):
         wt = str(task.get("worktree") or task.get("local_worktree") or "").strip()
-        if wt:
+        if wt or skip_worktree:
             result = ipbe.execute_claimed_task(tid, "antigravity")
             print(json.dumps(result, default=str))
             return 0 if result.get("ok") else 1

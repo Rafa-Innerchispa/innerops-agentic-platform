@@ -20,6 +20,26 @@ DEVICE_FABRIC_MARKERS = (
     "capacidades del device",
     "fabric de dispositivos",
 )
+HOME_OPS_MARKERS = (
+    "home assistant",
+    "encender",
+    "apagar",
+    "luces",
+    "luz ",
+    "light ",
+    "ghostbridge",
+    "ntfy",
+    "ha ",
+    "kasa",
+    "broadlink",
+    "enciende",
+    "apaga",
+    "frontal",
+    "frontend en el",
+    "sin commit",
+    "sin github",
+    "solo runtime",
+)
 IMPLEMENTATION_MARKERS = (
     "implement",
     "implementar",
@@ -41,6 +61,18 @@ def _haystack(task: dict[str, Any]) -> str:
         str((task.get("payload") or {}).get("intent") or ""),
     ]
     return " ".join(parts).lower()
+
+
+def looks_like_home_or_runtime_ops(task: dict[str, Any]) -> bool:
+    text = _haystack(task)
+    if not any(marker in text for marker in HOME_OPS_MARKERS):
+        return False
+    # Explicit coding on a named repo still needs a worktree.
+    if re.search(r"github\.com/|Rafa-Innerchispa/", text, re.I) and any(
+        m in text for m in IMPLEMENTATION_MARKERS
+    ):
+        return False
+    return True
 
 
 def looks_like_device_fabric_read(task: dict[str, Any]) -> bool:
@@ -69,7 +101,19 @@ the legacy normalize/repair behavior, covered by existing tests."""
 def normalize_ops_admission(task: dict[str, Any]) -> dict[str, Any]:
     """Apply admission defaults before Temporal/Mongo persist."""
     doc = dict(task)
-    if str(doc.get("execution_lane") or "").strip().lower() in _AGENTIC_PROTECTED_LANES:
+    if looks_like_home_or_runtime_ops(doc) and not str(doc.get("repo") or "").strip():
+        doc["task_class"] = "operational"
+        doc["execution_lane"] = "capability_runtime"
+        doc["runtime_profile"] = doc.get("runtime_profile") or "capability_mutation_gated"
+        doc["execution_policy"] = doc.get("execution_policy") or "local_first"
+        payload = dict(doc.get("payload") or {})
+        payload["repo_optional"] = True
+        payload["worktree_required"] = False
+        doc["payload"] = payload
+        doc["admission_normalized"] = "home_runtime_ops_no_repo"
+        if doc.get("project_id") and not doc.get("related_project"):
+            doc["related_project"] = doc["project_id"]
+    elif str(doc.get("execution_lane") or "").strip().lower() in _AGENTIC_PROTECTED_LANES:
         return doc
     if looks_like_device_fabric_read(doc):
         doc["task_class"] = "operational"
