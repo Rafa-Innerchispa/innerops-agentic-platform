@@ -28,6 +28,19 @@ PROVIDER_CANARY_MARKERS = {
 
 CANARY_VERIFY_TEST = "platform/tests/test_provider_ops_canary_receipt.py"
 
+_PLATFORM_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _platform_python() -> str:
+    """Tests must run with platform venv (system python3 often lacks pytest)."""
+    explicit = os.getenv("INNEROS_PLATFORM_PYTHON", "").strip()
+    if explicit:
+        return explicit
+    venv_py = _PLATFORM_ROOT / "venv" / "bin" / "python3"
+    if venv_py.is_file():
+        return str(venv_py)
+    return shutil.which("python3") or "python3"
+
 EXECUTION_SYNTHETIC_CANARY = "SYNTHETIC_CANARY_PASS"
 EXECUTION_PROVIDER_REAL = "PROVIDER_REAL_EXECUTION_VERIFIED"
 
@@ -158,7 +171,7 @@ def _run_bounded_canary(task: dict[str, Any], provider: str, worktree: Path) -> 
         "task_class": "coding",
         "required_objective_paths": [marker],
         "verify_command": [
-            "python3",
+            _platform_python(),
             "-m",
             "unittest",
             "tests.test_provider_ops_canary_receipt",
@@ -371,13 +384,13 @@ def execute_claimed_task(task_id: str, provider: str) -> dict[str, Any]:
             if "canary" in blob or PROVIDER_CANARY_MARKERS["antigravity"].lower() in blob:
                 envelope["required_objective_paths"] = [PROVIDER_CANARY_MARKERS["antigravity"]]
                 envelope["verify_command"] = [
-                    "python3",
+                    _platform_python(),
                     "-m",
                     "unittest",
                     "tests.test_provider_ops_canary_receipt",
                 ]
             else:
-                envelope["verify_command"] = ["python3", "-m", "pytest", "-q", "tests/test_msp.py"]
+                envelope["verify_command"] = [_platform_python(), "-m", "pytest", "-q", "tests/test_msp.py"]
         bounded = tbe.run_bounded_executor(
             envelope,
             str(worktree),

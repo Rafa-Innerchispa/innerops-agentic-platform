@@ -137,5 +137,14 @@ def reconcile_ops_lifecycle(*, limit: int = 20) -> dict[str, Any]:
             ol.replay_pending_temporal_completion(task)
             out["actions"].append({"task_id": tid, "action": "recover_stuck_in_progress"})
 
+    from inneros_core_runtime import ops_headless_zombie_reconciler as ohz
+
+    zombie = ohz.reconcile_headless_zombies(limit=limit, dry_run=False)
+    if zombie.get("actions"):
+        out["actions"].extend(
+            {"task_id": a.get("action", {}).get("task_id"), "action": "repair_headless_zombie", **a}
+            for a in zombie.get("actions") or []
+        )
+
     out["at"] = ralfia_time.now_utc_iso()
     return out

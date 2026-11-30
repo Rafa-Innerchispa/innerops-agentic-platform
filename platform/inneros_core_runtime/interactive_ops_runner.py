@@ -70,9 +70,19 @@ def _infer_repo_from_task(task: dict[str, Any]) -> str:
     repo = str(task.get("repo") or "").strip()
     if repo:
         return repo
-    blob = " ".join(str(task.get(key) or "") for key in ("objective", "title"))
-    m = re.search(r"(?:repo|repository|private repo)\s+([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", blob, re.I)
-    return m.group(1) if m else ""
+    blob = " ".join(str(task.get(key) or "") for key in ("objective", "title", "description"))
+    patterns = (
+        r"(?:repo|repository|private repo)\s+([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)",
+        r"github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)",
+        r"\b([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)\b",
+    )
+    for pat in patterns:
+        m = re.search(pat, blob, re.I)
+        if m:
+            candidate = m.group(1).strip().rstrip(").,;")
+            if "/" in candidate and not candidate.startswith("http"):
+                return candidate
+    return ""
 
 
 def normalize_provider(provider: str) -> str:
