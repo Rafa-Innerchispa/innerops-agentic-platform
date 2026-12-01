@@ -5,26 +5,51 @@
   "ruleset_id": "ed19642559b94e2798cfde4b76c772e1",
   "applied_at_utc": "2025-12-01T04:55:00Z",
   "applied_via": "cloudflare-mcp-execute",
+  "rules_count": 6,
   "rules": [
     {
       "id": "309aac1bff82476aa163e4cbe7e64a9f",
       "description": "InnerAuth legal privacy",
-      "target": "https://auth.pcdoctor.ai/privacy"
+      "target": "https://auth.pcdoctor.ai/privacy",
+      "host": "pcdoctor.ai"
     },
     {
       "id": "662956abc4c241bf81baf5aa7e540b74",
       "description": "InnerAuth legal terms",
-      "target": "https://auth.pcdoctor.ai/terms"
+      "target": "https://auth.pcdoctor.ai/terms",
+      "host": "pcdoctor.ai"
     },
     {
       "id": "422f14107c57447ba89c2fc03a538476",
       "description": "InnerAuth legal help",
-      "target": "https://auth.pcdoctor.ai/help"
+      "target": "https://auth.pcdoctor.ai/help",
+      "host": "pcdoctor.ai"
+    },
+    {
+      "id": "fc1fe72763894e3d913d77bf395dc25f",
+      "description": "InnerAuth legal privacy (www)",
+      "target": "https://auth.pcdoctor.ai/privacy",
+      "host": "www.pcdoctor.ai"
+    },
+    {
+      "id": "171073dfc294435588df0da74b169075",
+      "description": "InnerAuth legal terms (www)",
+      "target": "https://auth.pcdoctor.ai/terms",
+      "host": "www.pcdoctor.ai"
+    },
+    {
+      "id": "f7129ab486d64e0594779796f662d381",
+      "description": "InnerAuth legal help (www)",
+      "target": "https://auth.pcdoctor.ai/help",
+      "host": "www.pcdoctor.ai"
     }
   ],
   "curl_checks": {
     "pcdoctor.ai/privacy": "301 -> auth.pcdoctor.ai/privacy -> 200",
     "pcdoctor.ai/terms": "301 -> auth.pcdoctor.ai/terms -> 200",
-    "pcdoctor.ai/help": "301 -> auth.pcdoctor.ai/help -> 200"
+    "pcdoctor.ai/help": "301 -> auth.pcdoctor.ai/help -> 200",
+    "www.pcdoctor.ai/privacy": "301 -> auth.pcdoctor.ai/privacy -> 200",
+    "www.pcdoctor.ai/terms": "301 -> auth.pcdoctor.ai/terms -> 200",
+    "www.pcdoctor.ai/help": "301 -> auth.pcdoctor.ai/help -> 200"
   }
 }
