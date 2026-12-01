@@ -591,12 +591,29 @@ def create_ops_task(
     if not doc.get("repo") and (objective or title):
         try:
             from inneros_core_runtime import interactive_ops_runner as _ior
+            from inneros_core_runtime import ops_worktree_policy as owp
 
-            inferred = _ior._infer_repo_from_task(
-                {"objective": doc.get("objective") or objective, "title": title_s}
-            )
-            if inferred:
-                doc["repo"] = _normalize_repo_ref(inferred)
+            probe = {
+                "title": title_s,
+                "objective": doc.get("objective") or objective,
+                "payload": doc.get("payload") if isinstance(doc.get("payload"), dict) else {},
+                "task_class": doc.get("task_class"),
+            }
+            if not owp.worktree_explicitly_optional(probe):
+                inferred = _ior._infer_repo_from_task(probe)
+                if inferred and not owp.is_false_repo_slug(inferred):
+                    doc["repo"] = _normalize_repo_ref(inferred)
+        except Exception:
+            pass
+    if doc.get("repo"):
+        try:
+            from inneros_core_runtime import ops_worktree_policy as owp
+
+            clean = owp.sanitize_repo_field(doc)
+            if clean is None:
+                doc.pop("repo", None)
+            else:
+                doc["repo"] = clean
         except Exception:
             pass
     if dispatch_mode:

@@ -183,7 +183,10 @@ def claim_ops_task(
         _release_claim(db, tid, reason=str(model_err.get("error")), details=model_err)
         return {**model_err, "task_id": tid}
     worktree_path = ""
-    repo = str(claimed.get("repo") or "").strip()
+    from inneros_core_runtime import interactive_ops_runner as ior
+    from inneros_core_runtime import ops_worktree_policy as owp
+
+    repo = owp.resolve_worktree_repo(claimed, inferred=ior._infer_repo_from_task(claimed))
     if repo:
         from inneros_core_runtime import local_execution_plane as lep
 
