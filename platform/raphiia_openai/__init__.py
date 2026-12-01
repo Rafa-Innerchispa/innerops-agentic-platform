@@ -9,14 +9,15 @@ from __future__ import annotations
 
 import importlib
 import sys
+from pathlib import Path
 
 _canonical = importlib.import_module("inneros_core_runtime")
+_shim_dir = str(Path(__file__).resolve().parent)
 
-__path__ = _canonical.__path__
+# Submódulos que viven solo en este directorio (p. ej. oauth_ui) deben resolverse aquí.
+__path__ = list(_canonical.__path__) + [_shim_dir]
 __all__ = getattr(_canonical, "__all__", [])
 
 for _key, _value in vars(_canonical).items():
-    if _key not in {"__name__", "__package__", "__spec__"}:
+    if _key not in {"__name__", "__package__", "__spec__", "__path__"}:
         globals()[_key] = _value
-
-sys.modules.setdefault(__name__, _canonical)
