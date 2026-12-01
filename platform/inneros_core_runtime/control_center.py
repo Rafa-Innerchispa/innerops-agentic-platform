@@ -54,6 +54,7 @@ MAX_APPROVAL_TTL = 120
 ALLOWED_LOG_UNITS = frozenset(
     {
         "ralfia-portal.service",
+        "inneros-control-center.service",
         "ralfia-app.service",
         "ralfia-auth.service",
         "ralfia-mcp.service",
@@ -586,7 +587,69 @@ def _read_local_nvidia_gpu() -> Dict[str, Any]:
     return {"available": False, "reason": "no_nvidia_gpu"}
 
 
-def collect_intel_node_telemetry() -> Dict[str, Any]:
+def _current_node_id() -> str:
+    """Identifies whether this Control Center instance is hosted on Intel or AMD."""
+    override = os.environ.get("INNEROS_CC_HOST_NODE", "").strip().lower()
+    if override in {"intel", "amd"}:
+        return override
+    short_host = socket.gethostname().split(".", 1)[0].lower()
+    if "amd" in short_host:
+        return "amd"
+    return "intel"
+
+
+def _mongo_uri() -> str:
+    explicit = os.environ.get("INNEROS_MONGO_URI", "").strip()
+    if explicit:
+        return explicit
+    if _current_node_id() == "amd":
+        intel_ip = os.environ.get("INNEROS_INTEL_HOST", "192.168.1.4").strip()
+        return f"mongodb://{intel_ip}:27017/"
+    return "mongodb://localhost:27017/"
+
+
+def _read_local_amd_gpu() -> Dict[str, Any]:
+    try:
+        proc = subprocess.run(
+            ["rocm-smi", "--showmeminfo", "vram", "--showuse", "--showtemp", "--json"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            data = json.loads(proc.stdout)
+            card = data.get("card0") or {}
+            vt = float(card.get("VRAM Total Memory (B)", 0))
+            vu = float(card.get("VRAM Total Used Memory (B)", 0))
+            if vt > 0:
+                return {
+                    "available": True,
+                    "vendor": "AMD",
+                    "name": "AMD Radeon AI PRO R9700 32GB",
+                    "vram_used_gb": round(vu / 1073741824, 2),
+                    "vram_total_gb": round(vt / 1073741824, 2),
+                    "vram_percent": round((vu / vt) * 100, 1),
+                    "utilization_percent": float(card.get("GPU use (%)", 0)),
+                    "temperature_c": float(card.get("Temperature (Sensor edge) (C)", 0)),
+                }
+    except Exception:
+        pass
+    return {"available": False, "reason": "rocm_smi_unavailable"}
+
+
+def _http_probe_body(url: str, timeout: float = 1.5, max_bytes: int = 8192) -> Tuple[bool, Optional[int], str]:
+    req = urllib.request.Request(url, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return (200 <= r.status < 400), r.status, r.read().decode("utf-8", "replace")[:max_bytes]
+    except urllib.error.HTTPError as exc:
+        return (exc.code in {401, 403, 405}), exc.code, ""
+    except Exception as exc:
+        return False, None, type(exc).__name__
+
+
+def _collect_local_intel_telemetry() -> Dict[str, Any]:
     now_iso = _now_iso()
     cpu_cores = os.cpu_count() or 0
     try:
@@ -643,7 +706,208 @@ def collect_intel_node_telemetry() -> Dict[str, Any]:
     }
 
 
-def collect_amd_node_telemetry() -> Dict[str, Any]:
+def _collect_remote_intel_telemetry() -> Dict[str, Any]:
+    """Collects authentic telemetry from Intel peer via bounded SSH; fails honestly to OFFLINE."""
+    now_iso = _now_iso()
+    intel_target = os.environ.get("INNEROS_INTEL_SSH_TARGET", "rlopez@192.168.1.4").strip()
+    remote_script = """
+import json, os, shutil, socket, subprocess, urllib.request, urllib.error
+
+mem = {}
+with open('/proc/meminfo') as f:
+    for l in f:
+        if ':' in l:
+            k, v = l.split(':', 1)
+            toks = v.strip().split()
+            if toks and toks[0].isdigit():
+                mem[k.strip()] = int(toks[0])
+
+t_gb = round(mem.get('MemTotal', 0) / 1048576, 2)
+a_gb = round(mem.get('MemAvailable', 0) / 1048576, 2)
+u_gb = round(max(0.0, t_gb - a_gb), 2)
+du = shutil.disk_usage('/')
+l1, l5, l15 = os.getloadavg()
+
+gpu = {'available': False, 'reason': 'no_nvidia_gpu'}
+try:
+    p = subprocess.run(
+        ['nvidia-smi', '--query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu', '--format=csv,noheader,nounits'],
+        capture_output=True, text=True, timeout=2.5,
+    )
+    if p.returncode == 0 and p.stdout.strip():
+        parts = [x.strip() for x in p.stdout.strip().splitlines()[0].split(',')]
+        if len(parts) >= 5:
+            um, tm = float(parts[1]), float(parts[2])
+            gpu = {
+                'available': True,
+                'vendor': 'NVIDIA',
+                'name': parts[0],
+                'vram_used_gb': round(um / 1024.0, 2),
+                'vram_total_gb': round(tm / 1024.0, 2),
+                'vram_percent': round((um / tm) * 100, 1) if tm > 0 else 0.0,
+                'utilization_percent': float(parts[3]),
+                'temperature_c': float(parts[4]),
+            }
+except Exception:
+    pass
+
+def hp(u):
+    try:
+        with urllib.request.urlopen(u, timeout=1.5) as r:
+            return (200 <= r.status < 400), r.status
+    except urllib.error.HTTPError as e:
+        return (e.code in (401, 403, 405)), e.code
+    except Exception:
+        return False, None
+
+probes = [
+    ('filebrowser', 'FileBrowser SSO (:8081)', 'http://127.0.0.1:8081/_sso/health'),
+    ('mcp_router', 'MCP Router Gateway (:8250)', 'http://127.0.0.1:8250/health'),
+    ('oauth', 'Unified SSO OAuth (:8103)', 'http://127.0.0.1:8103/health'),
+    ('portal', 'Ralphi IA Portal (:2002)', 'http://127.0.0.1:2002/api/ops/health'),
+    ('ralfia_app', 'Editorial & Health Hub (:8101)', 'http://127.0.0.1:8101/status'),
+    ('voice_pwa', 'Voice Gateway PWA (:8200)', 'http://127.0.0.1:8200/api/voice/health'),
+    ('whisper', 'Whisper ASR (:9001)', 'http://127.0.0.1:9001/docs'),
+]
+svcs = []
+for sid, label, url in probes:
+    ok, st = hp(url)
+    svcs.append({'id': sid, 'name': label, 'ok': ok, 'http_status': st, 'provenance': 'LIVE' if ok else 'OFFLINE'})
+
+print(json.dumps({
+    'hostname': socket.gethostname(),
+    'cpu': {'cores': os.cpu_count(), 'load_1m': round(l1, 2), 'load_5m': round(l5, 2), 'load_15m': round(l15, 2)},
+    'ram': {'total_gb': t_gb, 'used_gb': u_gb, 'available_gb': a_gb, 'percent': round((u_gb / t_gb) * 100, 1) if t_gb else 0.0},
+    'disk': {'total_gb': round(du.total / 1073741824, 1), 'used_gb': round(du.used / 1073741824, 1), 'free_gb': round(du.free / 1073741824, 1), 'percent': round((du.used / du.total) * 100, 1)},
+    'gpu': gpu,
+    'services': svcs,
+}))
+"""
+    try:
+        proc = subprocess.run(
+            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", intel_target, "python3", "-"],
+            input=remote_script,
+            capture_output=True,
+            text=True,
+            timeout=6,
+            check=False,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            data = json.loads(proc.stdout.strip().splitlines()[-1])
+            svcs = data.get("services", [])
+            up_cnt = sum(1 for s in svcs if s.get("ok"))
+            return {
+                "node_id": "intel",
+                "label": "Intel Primary Node",
+                "hostname": data.get("hostname", "intel-peer"),
+                "role": "control_plane_&_studio",
+                "provenance": "LIVE",
+                "observed_at": now_iso,
+                "cpu": data.get("cpu", {}),
+                "ram": data.get("ram", {}),
+                "disk": data.get("disk", {}),
+                "gpu": data.get("gpu", {"available": False}),
+                "services": svcs,
+                "services_summary": f"{up_cnt}/{len(svcs)} healthy",
+            }
+    except Exception:
+        pass
+    return {
+        "node_id": "intel",
+        "label": "Intel Primary Node",
+        "hostname": "unreachable",
+        "role": "control_plane_&_studio",
+        "provenance": "OFFLINE",
+        "observed_at": now_iso,
+        "cpu": {"cores": 0, "load_1m": 0.0, "load_5m": 0.0, "load_15m": 0.0},
+        "ram": {"total_gb": 0.0, "used_gb": 0.0, "available_gb": 0.0, "percent": 0.0},
+        "disk": {"total_gb": 0.0, "used_gb": 0.0, "free_gb": 0.0, "percent": 0.0},
+        "gpu": {"available": False, "reason": "peer_offline"},
+        "services": [],
+        "services_summary": "0/0 (peer unreachable)",
+    }
+
+
+def collect_intel_node_telemetry() -> Dict[str, Any]:
+    if _current_node_id() == "amd":
+        return _collect_remote_intel_telemetry()
+    return _collect_local_intel_telemetry()
+
+
+def _collect_local_amd_telemetry() -> Dict[str, Any]:
+    """Collects AMD node telemetry locally with zero dependency on Intel."""
+    now_iso = _now_iso()
+    cpu_cores = os.cpu_count() or 0
+    try:
+        load1, load5, load15 = os.getloadavg()
+    except OSError:
+        load1 = load5 = load15 = 0.0
+    du = shutil.disk_usage("/")
+    disk = {
+        "total_gb": round(du.total / (1024**3), 1),
+        "used_gb": round(du.used / (1024**3), 1),
+        "free_gb": round(du.free / (1024**3), 1),
+        "percent": round((du.used / du.total) * 100, 1) if du.total else 0.0,
+    }
+    v_ok, v_st, v_body = _http_probe_body("http://127.0.0.1:8000/v1/models", timeout=1.5)
+    models: List[str] = []
+    try:
+        if v_ok and v_body:
+            models = [m.get("id") for m in json.loads(v_body).get("data", []) if m.get("id")]
+    except Exception:
+        pass
+
+    other_probes = [
+        ("cc_amd", "Control Center Standby (:2002)", "http://127.0.0.1:2002/api/control-center/livez"),
+        ("mcp_amd", "RalfIA MCP AMD (:8102)", "http://127.0.0.1:8102/mcp"),
+        ("ghostbridge", "GhostBridge Lab (:8770)", "http://127.0.0.1:8770/livez"),
+        ("whisper_amd", "Whisper ASR AMD (:9001)", "http://127.0.0.1:9001/docs"),
+        ("open_webui", "Open WebUI AMD (:3000)", "http://127.0.0.1:3000/"),
+    ]
+    services = [
+        {
+            "id": "vllm_qwen",
+            "name": "vLLM Qwen3-Coder 30B (:8000)",
+            "ok": v_ok,
+            "http_status": v_st,
+            "provenance": "LIVE" if v_ok else "OFFLINE",
+        }
+    ]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(other_probes)) as pool:
+        futs = {pool.submit(_http_probe, url): (sid, label) for sid, label, url in other_probes}
+        for fut in concurrent.futures.as_completed(futs):
+            sid, label = futs[fut]
+            ok, code, err = fut.result()
+            services.append(
+                {
+                    "id": sid,
+                    "name": label,
+                    "ok": ok,
+                    "http_status": code,
+                    "error": err,
+                    "provenance": "LIVE" if ok else "OFFLINE",
+                }
+            )
+    services.sort(key=lambda x: x["id"])
+    up_cnt = sum(1 for s in services if s["ok"])
+    return {
+        "node_id": "amd",
+        "label": "AMD AI Compute Node",
+        "hostname": socket.gethostname(),
+        "role": "llm_single_writer_&_compute",
+        "provenance": "LIVE",
+        "observed_at": now_iso,
+        "cpu": {"cores": cpu_cores, "load_1m": round(load1, 2), "load_5m": round(load5, 2), "load_15m": round(load15, 2)},
+        "ram": _read_local_memory(),
+        "disk": disk,
+        "gpu": _read_local_amd_gpu(),
+        "vllm_models": models,
+        "services": services,
+        "services_summary": f"{up_cnt}/{len(services)} healthy",
+    }
+
+
+def _collect_remote_amd_telemetry() -> Dict[str, Any]:
     """Collects authentic telemetry from AMD peer via bounded SSH probe; fails honestly to OFFLINE."""
     now_iso = _now_iso()
     amd_target = os.environ.get("INNEROS_AMD_SSH_TARGET", "rlopez@192.168.1.5").strip()
@@ -703,6 +967,7 @@ try:
         models = [m.get('id') for m in json.loads(v_body).get('data', [])]
 except Exception:
     pass
+cc_ok, cc_st, _ = hp('http://127.0.0.1:2002/api/control-center/livez')
 gb_ok, gb_st, _ = hp('http://127.0.0.1:8770/livez')
 wh_ok, wh_st, _ = hp('http://127.0.0.1:9001/docs')
 mcp_ok, mcp_st, _ = hp('http://127.0.0.1:8102/mcp')
@@ -716,11 +981,12 @@ print(json.dumps({
     'gpu': gpu,
     'vllm_models': models,
     'services': [
-        {'id': 'vllm_qwen', 'name': 'vLLM Qwen3-Coder 30B (:8000)', 'ok': v_ok, 'http_status': v_st, 'provenance': 'LIVE' if v_ok else 'OFFLINE'},
-        {'id': 'mcp_amd', 'name': 'RalfIA MCP AMD (:8102)', 'ok': mcp_ok, 'http_status': mcp_st, 'provenance': 'LIVE' if mcp_ok else 'OFFLINE'},
+        {'id': 'cc_amd', 'name': 'Control Center Standby (:2002)', 'ok': cc_ok, 'http_status': cc_st, 'provenance': 'LIVE' if cc_ok else 'OFFLINE'},
         {'id': 'ghostbridge', 'name': 'GhostBridge Lab (:8770)', 'ok': gb_ok, 'http_status': gb_st, 'provenance': 'LIVE' if gb_ok else 'OFFLINE'},
-        {'id': 'whisper_amd', 'name': 'Whisper ASR AMD (:9001)', 'ok': wh_ok, 'http_status': wh_st, 'provenance': 'LIVE' if wh_ok else 'OFFLINE'},
+        {'id': 'mcp_amd', 'name': 'RalfIA MCP AMD (:8102)', 'ok': mcp_ok, 'http_status': mcp_st, 'provenance': 'LIVE' if mcp_ok else 'OFFLINE'},
         {'id': 'open_webui', 'name': 'Open WebUI AMD (:3000)', 'ok': ow_ok, 'http_status': ow_st, 'provenance': 'LIVE' if ow_ok else 'OFFLINE'},
+        {'id': 'vllm_qwen', 'name': 'vLLM Qwen3-Coder 30B (:8000)', 'ok': v_ok, 'http_status': v_st, 'provenance': 'LIVE' if v_ok else 'OFFLINE'},
+        {'id': 'whisper_amd', 'name': 'Whisper ASR AMD (:9001)', 'ok': wh_ok, 'http_status': wh_st, 'provenance': 'LIVE' if wh_ok else 'OFFLINE'},
     ],
 }))
 """
@@ -769,6 +1035,12 @@ print(json.dumps({
         "services": [],
         "services_summary": "0/0 (peer unreachable)",
     }
+
+
+def collect_amd_node_telemetry() -> Dict[str, Any]:
+    if _current_node_id() == "amd":
+        return _collect_local_amd_telemetry()
+    return _collect_remote_amd_telemetry()
 
 
 def collect_studio_status() -> Dict[str, Any]:
@@ -825,7 +1097,13 @@ def collect_studio_status() -> Dict[str, Any]:
 
 def collect_mcp_catalog_status() -> Dict[str, Any]:
     now_iso = _now_iso()
-    router_ok, router_status, _ = _http_probe("http://127.0.0.1:8250/health", timeout=1.5)
+    if _current_node_id() == "amd":
+        intel_host = os.environ.get("INNEROS_INTEL_HOST", "192.168.1.4").strip()
+        router_ok, router_status, _ = _http_probe(f"http://{intel_host}:8250/health", timeout=1.5)
+        local_mcp_ok, _, _ = _http_probe("http://127.0.0.1:8102/mcp", timeout=1.5)
+    else:
+        router_ok, router_status, _ = _http_probe("http://127.0.0.1:8250/health", timeout=1.5)
+        local_mcp_ok = router_ok
     profiles: List[Dict[str, Any]] = []
     catalog_version = "unknown"
     total_tools = 0
@@ -847,12 +1125,13 @@ def collect_mcp_catalog_status() -> Dict[str, Any]:
     except Exception:
         pass
     return {
-        "provenance": "LIVE" if router_ok else "STALE",
+        "provenance": "LIVE" if (router_ok or local_mcp_ok) else "STALE",
         "observed_at": now_iso,
         "catalog_version": catalog_version,
         "total_tools": total_tools,
         "router_gateway_ok": router_ok,
         "router_http_status": router_status,
+        "local_mcp_ok": local_mcp_ok,
         "profiles": profiles,
     }
 
@@ -864,7 +1143,7 @@ def collect_ha_backup_status() -> Dict[str, Any]:
     try:
         import pymongo
 
-        c = pymongo.MongoClient("mongodb://localhost:27017/", serverSelectionTimeoutMS=1500)
+        c = pymongo.MongoClient(_mongo_uri(), serverSelectionTimeoutMS=1500)
         c.admin.command("ping")
         mongo_ok = True
     except Exception:
@@ -875,15 +1154,18 @@ def collect_ha_backup_status() -> Dict[str, Any]:
                 c.close()
             except Exception:
                 pass
-    temporal_ok = _tcp_open("127.0.0.1", 7233, timeout=0.6)
-    nats_ok = _tcp_open("127.0.0.1", 4222, timeout=0.6)
+    bus_host = os.environ.get("INNEROS_INTEL_HOST", "192.168.1.4").strip() if _current_node_id() == "amd" else "127.0.0.1"
+    temporal_ok = _tcp_open(bus_host, 7233, timeout=0.8)
+    nats_ok = _tcp_open(bus_host, 4222, timeout=0.8)
     return {
         "provenance": "LIVE" if (mongo_ok or temporal_ok or nats_ok) else "OFFLINE",
         "observed_at": now_iso,
+        "hosted_node": _current_node_id(),
+        "hosted_on": socket.gethostname(),
         "mongodb_ok": mongo_ok,
         "temporal_ok": temporal_ok,
         "nats_ok": nats_ok,
-        "dual_node_mode": "active_intel_primary_amd_compute",
+        "dual_node_mode": "active_standby_dual_control_plane",
     }
 
 
@@ -1010,10 +1292,12 @@ def get_control_center_store() -> ControlCenterStore:
 def _lookup_sso_session(session_token: str) -> Optional[Dict[str, Any]]:
     if not session_token:
         return None
+    client = None
     try:
         import pymongo
 
-        db = pymongo.MongoClient("mongodb://localhost:27017/", serverSelectionTimeoutMS=1000)["hackathon_autopilot"]
+        client = pymongo.MongoClient(_mongo_uri(), serverSelectionTimeoutMS=1000)
+        db = client["hackathon_autopilot"]
         sess = db.sessions.find_one({"session_token": session_token})
         if not sess:
             return None
@@ -1030,6 +1314,12 @@ def _lookup_sso_session(session_token: str) -> Optional[Dict[str, Any]]:
         return {"actor": username, "role": role, "tenant_id": tenant_id, "auth_method": "sso_session"}
     except Exception:
         return None
+    finally:
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass
 
 
 def authenticate_control_center(
@@ -1158,6 +1448,8 @@ def cc_me(
     )
     return {
         "authenticated": True,
+        "hosted_node": _current_node_id(),
+        "hosted_on": socket.gethostname(),
         "actor": p["actor"],
         "role": p["role"],
         "tenant_id": p["tenant_id"],
@@ -1187,12 +1479,16 @@ def cc_overview(
         session_token=session_token,
     )
     store = get_control_center_store()
+    hosted_node = _current_node_id()
+    hosted_on = socket.gethostname()
     if p["role"] == "client":
         approvals = store.list_approvals(limit=10, tenant_id=p["tenant_id"])
         return redact_secrets(
             {
                 "provenance": "LIVE",
                 "observed_at": _now_iso(),
+                "hosted_node": hosted_node,
+                "hosted_on": hosted_on,
                 "scope": "tenant_client",
                 "tenant_id": p["tenant_id"],
                 "role": p["role"],
@@ -1209,11 +1505,18 @@ def cc_overview(
 
     audit_chain = store.verify_audit_chain()
     pending_approvals = [a for a in store.list_approvals(limit=50) if a["status"] == "PENDING_APPROVAL"]
-    overall_prov = "LIVE" if (intel["provenance"] == "LIVE" and amd["provenance"] == "LIVE") else "STALE"
+    if intel["provenance"] == "LIVE" and amd["provenance"] == "LIVE":
+        overall_prov = "LIVE"
+    elif intel["provenance"] == "LIVE" or amd["provenance"] == "LIVE":
+        overall_prov = "STALE"
+    else:
+        overall_prov = "OFFLINE"
     return redact_secrets(
         {
             "provenance": overall_prov,
             "observed_at": _now_iso(),
+            "hosted_node": hosted_node,
+            "hosted_on": hosted_on,
             "scope": "dual_node_control_center",
             "role": p["role"],
             "tenant_id": p["tenant_id"],

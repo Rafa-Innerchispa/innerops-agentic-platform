@@ -251,6 +251,32 @@ class ControlCenterTests(unittest.TestCase):
         self.assertEqual(c.post("/api/ops/services/restart", json={"unit": "ralfia-mcp.service"}).status_code, 401)
         self.assertEqual(c.get("/api/ops/fleet?token=leaked").status_code, 400)
 
+    def test_symmetric_hosted_node_metadata_and_override(self) -> None:
+        prev = os.environ.get("INNEROS_CC_HOST_NODE")
+        try:
+            os.environ["INNEROS_CC_HOST_NODE"] = "amd"
+            self.assertEqual(cc._current_node_id(), "amd")
+            me = self.client.get("/api/control-center/me", headers={"X-InnerOS-Token": self.op_tok})
+            self.assertEqual(me.status_code, 200)
+            self.assertEqual(me.json()["hosted_node"], "amd")
+            self.assertTrue(bool(me.json()["hosted_on"]))
+
+            ov = self.client.get("/api/control-center/overview", headers={"X-InnerOS-Token": self.op_tok})
+            self.assertEqual(ov.status_code, 200)
+            self.assertEqual(ov.json()["hosted_node"], "amd")
+
+            os.environ["INNEROS_CC_HOST_NODE"] = "intel"
+            self.assertEqual(cc._current_node_id(), "intel")
+            self.assertEqual(
+                self.client.get("/api/control-center/me", headers={"X-InnerOS-Token": self.op_tok}).json()["hosted_node"],
+                "intel",
+            )
+        finally:
+            if prev is None:
+                os.environ.pop("INNEROS_CC_HOST_NODE", None)
+            else:
+                os.environ["INNEROS_CC_HOST_NODE"] = prev
+
 
 if __name__ == "__main__":
     unittest.main()
