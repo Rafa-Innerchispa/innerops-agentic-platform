@@ -60,7 +60,9 @@ def repair_headless_zombie(task: dict[str, Any], *, dry_run: bool = False) -> di
 
     db = mongo_store.get_db()
     prov = str(task.get("claimed_by") or task.get("assignee") or "cursor").lower()
-    repo = ior._infer_repo_from_task(task)
+    from inneros_core_runtime import ops_worktree_policy as owp
+
+    repo = owp.resolve_worktree_repo(task, inferred=ior._infer_repo_from_task(task))
     wt = str(task.get("worktree") or task.get("local_worktree") or "").strip()
 
     action: dict[str, Any] = {

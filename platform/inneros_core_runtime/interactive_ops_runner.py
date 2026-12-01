@@ -81,6 +81,11 @@ def _infer_repo_from_task(task: dict[str, Any]) -> str:
         if m:
             candidate = m.group(1).strip().rstrip(").,;")
             if "/" in candidate and not candidate.startswith("http"):
+                owner, name = candidate.split("/", 1)
+                if owner.lower() in {"competencia", "carril", "correo", "fleet", "canary"}:
+                    continue
+                if not re.fullmatch(r"^[A-Za-z0-9_.-]+$", owner):
+                    continue
                 return candidate
     return ""
 
@@ -399,8 +404,17 @@ def claim_ops_task(
         _release_claim(db, tid, reason=str(model_err.get("error")), details=model_err)
         return {**model_err, "task_id": tid}
     worktree_path = ""
-    repo = _infer_repo_from_task(claimed)
-    if repo and not str(claimed.get("repo") or "").strip():
+    from inneros_core_runtime import ops_worktree_policy as owp
+
+    inferred = _infer_repo_from_task(claimed)
+    repo = owp.resolve_worktree_repo(claimed, inferred=inferred)
+    if owp.sanitize_repo_field(claimed) is None and str(claimed.get("repo") or "").strip():
+        db[OPS_TASKS_COL].update_one(
+            {"task_id": tid, "claim_token": token},
+            {"$set": {"updated_at": now}, "$unset": {"repo": "", "worktree": ""}},
+        )
+        claimed["repo"] = ""
+    elif repo and not str(claimed.get("repo") or "").strip():
         db[OPS_TASKS_COL].update_one(
             {"task_id": tid, "claim_token": token},
             {"$set": {"repo": repo, "updated_at": now}},
