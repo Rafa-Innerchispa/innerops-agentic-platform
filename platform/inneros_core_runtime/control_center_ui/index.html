@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>InnerOS Control Center · Dual-Node Sovereign Console</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --paper: #0b111c;
+      --surface: rgba(16, 26, 40, 0.82);
+      --surface-elevated: rgba(20, 33, 51, 0.94);
+      --ink: #edf2f8;
+      --muted: #9eb0c2;
+      --dim: #65798c;
+      --line: #233344;
+      --line-bright: rgba(164, 228, 222, 0.34);
+      --teal: #a4e4de;
+      --teal-soft: rgba(164, 228, 222, 0.12);
+      --coral: #ef9e8a;
+      --coral-soft: rgba(239, 158, 138, 0.14);
+      --emerald: #4ade80;
+      --emerald-soft: rgba(74, 222, 128, 0.14);
+      --amber: #fbbf24;
+      --amber-soft: rgba(251, 191, 36, 0.14);
+      --rose: #fb7185;
+      --rose-soft: rgba(251, 113, 133, 0.14);
+      --violet: #c4b5fd;
+      --violet-soft: rgba(196, 181, 253, 0.14);
+      --sans: 'Space Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
+      --mono: 'JetBrains Mono', ui-monospace, monospace;
+      --radius: 14px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background:
+        radial-gradient(circle at 12% 8%, rgba(164, 228, 222, 0.08) 0%, transparent 42%),
+        radial-gradient(circle at 88% 12%, rgba(239, 158, 138, 0.06) 0%, transparent 38%),
+        linear-gradient(180deg, #0b111c 0%, #0d1524 100%);
+      color: var(--ink);
+      font-family: var(--sans);
+      min-height: 100vh;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .shell {
+      max-width: 1460px;
+      margin: 0 auto;
+      padding: 20px 22px 56px;
+    }
+
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 16px 22px;
+      background: var(--surface);
+      backdrop-filter: blur(18px);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      margin-bottom: 18px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand-mark {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      border: 1px solid var(--line-bright);
+      background: linear-gradient(135deg, rgba(164, 228, 222, 0.18), rgba(239, 158, 138, 0.10));
+      display: grid;
+      place-items: center;
+      color: var(--teal);
+      font-family: var(--mono);
+      font-weight: 600;
+      font-size: 0.9rem;
+    }
+
+    .brand h1 {
+      font-size: 1.15rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand h1 span.accent { color: var(--teal); font-weight: 400; }
+    .brand p { font-size: 0.78rem; color: var(--muted); font-family: var(--mono); }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .input-token {
+      background: #090f19;
+      border: 1px solid var(--line);
+      color: var(--ink);
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      padding: 8px 12px;
+      border-radius: 8px;
+      min-width: 210px;
+    }
+    .input-token:focus, .btn:focus, .tab:focus {
+      outline: 2px solid var(--teal);
+      outline-offset: 2px;
+    }
+
+    .btn {
+      background: rgba(164, 228, 222, 0.1);
+      border: 1px solid var(--line-bright);
+      color: var(--ink);
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      padding: 8px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .btn:hover { background: rgba(164, 228, 222, 0.18); }
+    .btn.secondary {
+      background: rgba(239, 158, 138, 0.1);
+      border-color: rgba(239, 158, 138, 0.35);
+      color: var(--coral);
+    }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-family: var(--mono);
+      font-size: 0.68rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      border: 1px solid transparent;
+    }
+    .badge-live { background: var(--emerald-soft); color: var(--emerald); border-color: rgba(74, 222, 128, 0.35); }
+    .badge-stale { background: var(--amber-soft); color: var(--amber); border-color: rgba(251, 191, 36, 0.35); }
+    .badge-offline { background: var(--rose-soft); color: var(--rose); border-color: rgba(251, 113, 133, 0.35); }
+    .badge-demo { background: var(--violet-soft); color: var(--violet); border-color: rgba(196, 181, 253, 0.35); }
+    .badge-role { background: var(--teal-soft); color: var(--teal); border-color: var(--line-bright); }
+
+    .banner {
+      display: none;
+      padding: 12px 16px;
+      border-radius: 10px;
+      margin-bottom: 16px;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      border: 1px solid var(--line);
+    }
+    .banner.show { display: block; }
+    .banner.auth { background: var(--amber-soft); border-color: rgba(251, 191, 36, 0.4); color: var(--amber); }
+    .banner.offline { background: var(--rose-soft); border-color: rgba(251, 113, 133, 0.4); color: var(--rose); }
+    .banner.demo { background: var(--violet-soft); border-color: rgba(196, 181, 253, 0.4); color: var(--violet); }
+
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+    }
+    .kpi-label {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: var(--muted);
+      font-family: var(--mono);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    .kpi-val { font-size: 1.55rem; font-weight: 600; letter-spacing: -0.02em; }
+    .kpi-sub { font-size: 0.75rem; color: var(--dim); font-family: var(--mono); margin-top: 4px; }
+
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 10px;
+      margin-bottom: 20px;
+    }
+    .tab {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      padding: 8px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .tab:hover { color: var(--ink); background: rgba(255, 255, 255, 0.03); }
+    .tab.active {
+      color: var(--teal);
+      background: var(--teal-soft);
+      border-color: var(--line-bright);
+    }
+
+    .pane { display: none; }
+    .pane.active { display: block; }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      gap: 18px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 20px;
+      margin-bottom: 18px;
+    }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--line);
+    }
+    .card-title { font-size: 1rem; font-weight: 600; }
+    .card-sub { font-size: 0.76rem; color: var(--muted); font-family: var(--mono); }
+
+    .meter-row { margin-bottom: 12px; }
+    .meter-label {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+    .meter-track {
+      height: 7px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.07);
+      overflow: hidden;
+    }
+    .meter-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--teal), var(--coral));
+      width: 0%;
+      transition: width 0.3s ease;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--line);
+    }
+    th {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--muted);
+    }
+    td.mono { font-family: var(--mono); font-size: 0.76rem; }
+
+    .log-box {
+      background: #070c14;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 14px;
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      color: #c7d6e6;
+      max-height: 280px;
+      overflow: auto;
+      white-space: pre-wrap;
+    }
+
+    .form-inline {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    .select-dark {
+      background: #090f19;
+      border: 1px solid var(--line);
+      color: var(--ink);
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      padding: 7px 10px;
+      border-radius: 8px;
+    }
+
+    .footer-note {
+      margin-top: 28px;
+      padding-top: 16px;
+      border-top: 1px solid var(--line);
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      color: var(--dim);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    @media (max-width: 640px) {
+      .shell { padding: 12px 12px 36px; }
+      .grid-2 { grid-template-columns: 1fr; }
+      .input-token { min-width: 150px; width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">IO</div>
+        <div>
+          <h1>InnerOS <span class="accent">Control Center</span></h1>
+          <p id="brand-subtitle">Canonical Dual-Node Sovereign Operations · Fail-Closed RBAC</p>
+        </div>
+      </div>
+      <div class="controls">
+        <span class="badge badge-offline" id="global-provenance">OFFLINE</span>
+        <span class="badge badge-role" id="active-role">ROLE: GUEST</span>
+        <input id="cc-token-input" class="input-token" type="password" autocomplete="off" spellcheck="false" placeholder="Operator / Owner token (memory only)" aria-label="Authentication token (kept in memory only)">
+        <button id="cc-sync-btn" class="btn" type="button">Sync Live</button>
+        <button id="cc-demo-btn" class="btn secondary" type="button">Sanitized Demo</button>
+      </div>
+    </header>
+
+    <div id="cc-banner" class="banner" role="status" aria-live="polite"></div>
+
+    <section class="kpi-strip" aria-label="Key telemetry metrics">
+      <div class="kpi">
+        <div class="kpi-label"><span>Dual-Node Fleet</span><span class="badge badge-offline" id="kpi-fleet-badge">OFFLINE</span></div>
+        <div class="kpi-val" id="kpi-fleet-val">—</div>
+        <div class="kpi-sub" id="kpi-fleet-sub">Awaiting authenticated sync</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label"><span>MCP Catalog</span><span class="badge badge-offline" id="kpi-mcp-badge">OFFLINE</span></div>
+        <div class="kpi-val" id="kpi-mcp-val">—</div>
+        <div class="kpi-sub" id="kpi-mcp-sub">Profiles &amp; governed tools</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label"><span>Audiovisual Studio</span><span class="badge badge-offline" id="kpi-studio-badge">OFFLINE</span></div>
+        <div class="kpi-val" id="kpi-studio-val">—</div>
+        <div class="kpi-sub" id="kpi-studio-sub">XTTS-v2 · Piper · Wav2Lip · Whisper</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label"><span>SHA-256 Audit Chain</span><span class="badge badge-offline" id="kpi-audit-badge">OFFLINE</span></div>
+        <div class="kpi-val" id="kpi-audit-val">—</div>
+        <div class="kpi-sub" id="kpi-audit-sub">Pending approvals: —</div>
+      </div>
+    </section>
+
+    <nav class="tabs" role="tablist" aria-label="Control Center sections">
+      <button class="tab active" role="tab" aria-selected="true" data-pane="pane-fleet" type="button">1. Dual-Node Fleet</button>
+      <button class="tab" role="tab" aria-selected="false" data-pane="pane-services" type="button">2. Services &amp; Logs</button>
+      <button class="tab" role="tab" aria-selected="false" data-pane="pane-models" type="button">3. Models &amp; vLLM</button>
+      <button class="tab" role="tab" aria-selected="false" data-pane="pane-studio" type="button">4. Voice &amp; Studio</button>
+      <button class="tab" role="tab" aria-selected="false" data-pane="pane-files" type="button">5. Secure Files</button>
+      <button class="tab" role="tab" aria-selected="false" data-pane="pane-mcp" type="button">6. MCP &amp; Agents</button>
+      <button class="tab" role="tab" aria-selected="false" data-pane="pane-security" type="button">7. Security, RBAC &amp; Approvals</button>
+    </nav>
+
+    <main>
+      <section id="pane-fleet" class="pane active" role="tabpanel">
+        <div id="nodes-grid" class="grid-2"></div>
+      </section>
+
+      <section id="pane-services" class="pane" role="tabpanel">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Unified Services Matrix (Intel + AMD)</div>
+              <div class="card-sub">Bounded HTTP probes · Never fakes healthy on timeout or connection refusal</div>
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr><th>Node</th><th>Service</th><th>HTTP</th><th>Provenance</th></tr>
+            </thead>
+            <tbody id="services-tbody"></tbody>
+          </table>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Allowlisted Service Logs (Read-Only · Zero Arbitrary Terminal)</div>
+              <div class="card-sub">Secrets automatically redacted before rendering</div>
+            </div>
+          </div>
+          <div class="form-inline">
+            <select id="log-unit-select" class="select-dark" aria-label="Select allowlisted unit">
+              <option value="ralfia-portal.service">ralfia-portal.service</option>
+              <option value="ralfia-mcp.service">ralfia-mcp.service</option>
+              <option value="inneros-mcp-router-gateway.service">inneros-mcp-router-gateway.service</option>
+              <option value="ralfia-auth.service">ralfia-auth.service</option>
+              <option value="ralfia-app.service">ralfia-app.service</option>
+              <option value="ralfia-voice-gateway.service">ralfia-voice-gateway.service</option>
+              <option value="ralfia-filebrowser-sso.service">ralfia-filebrowser-sso.service</option>
+            </select>
+            <button id="load-logs-btn" class="btn" type="button">Fetch Safe Tail</button>
+          </div>
+          <pre id="logs-output" class="log-box">Select an allowlisted unit and click Fetch Safe Tail.</pre>
+        </div>
+      </section>
+
+      <section id="pane-models" class="pane" role="tabpanel">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">LLM Inference &amp; GPU Compute (Single-Writer AMD + Local Intel)</div>
+              <div class="card-sub">Verified directly from live vLLM and runtime registries</div>
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr><th>Node</th><th>Model / Engine</th><th>Hardware</th><th>Status</th></tr>
+            </thead>
+            <tbody id="models-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="pane-studio" class="pane" role="tabpanel">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Voice &amp; Audiovisual Studio</div>
+              <div class="card-sub" id="studio-privacy-note">Reference biometric voice samples remain isolated on host storage.</div>
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr><th>Category</th><th>Model ID</th><th>Engine</th><th>Hardware</th><th>Status</th></tr>
+            </thead>
+            <tbody id="studio-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="pane-files" class="pane" role="tabpanel">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Allowlisted Secure File Explorer (Read-Only)</div>
+              <div class="card-sub">Path traversal, symlinks, dotfiles, .env and private directories blocked (HTTP 403)</div>
+            </div>
+            <a id="filebrowser-link" class="btn" href="https://archivos.pcdoctor.ai" target="_blank" rel="noopener noreferrer">Open FileBrowser SSO</a>
+          </div>
+          <div class="form-inline">
+            <select id="file-root-select" class="select-dark" aria-label="Select allowlisted file root">
+              <option value="studio_outputs">studio_outputs</option>
+              <option value="platform_docs">platform_docs</option>
+            </select>
+            <button id="load-files-btn" class="btn" type="button">List Files</button>
+          </div>
+          <table>
+            <thead>
+              <tr><th>Name</th><th>Kind</th><th>Size (bytes)</th><th>Modified (UTC)</th></tr>
+            </thead>
+            <tbody id="files-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="pane-mcp" class="pane" role="tabpanel">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Governed MCP Profiles &amp; Agent Capabilities</div>
+              <div class="card-sub" id="mcp-summary-sub">Catalog version &amp; router gateway status</div>
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr><th>Profile ID</th><th>Description</th><th>Tools Exposed</th></tr>
+            </thead>
+            <tbody id="mcp-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="pane-security" class="pane" role="tabpanel">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">Human Approval Queue (Owner-Only Gate · TTL &le; 120s)</div>
+                <div class="card-sub">Operators may request allowlisted actions; only Owner credentials can approve or reject.</div>
+              </div>
+            </div>
+            <div class="form-inline">
+              <select id="appr-action-select" class="select-dark" aria-label="Sensitive action">
+                <option value="recovery.verify_ledger">recovery.verify_ledger</option>
+                <option value="backup.trigger_snapshot">backup.trigger_snapshot</option>
+                <option value="mcp.reload_profiles">mcp.reload_profiles</option>
+                <option value="service.restart_allowlisted">service.restart_allowlisted</option>
+              </select>
+              <input id="appr-target-input" class="input-token" type="text" value="ralfia-mcp.service" aria-label="Target resource" style="min-width:170px;">
+              <button id="appr-create-btn" class="btn" type="button">Request Approval</button>
+            </div>
+            <table>
+              <thead>
+                <tr><th>ID</th><th>Action</th><th>Target</th><th>Status</th></tr>
+              </thead>
+              <tbody id="approvals-tbody"></tbody>
+            </table>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">HA Spine, Backup Readiness &amp; SHA-256 Audit Trail</div>
+                <div class="card-sub" id="ha-summary-sub">MongoDB · Temporal · NATS</div>
+              </div>
+            </div>
+            <table>
+              <thead>
+                <tr><th>Event</th><th>Actor / Role</th><th>Target</th><th>SHA-256</th></tr>
+              </thead>
+              <tbody id="audit-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer-note">
+      <span>InnerOS Control Center · Canonical Plane (`innerops-agentic-platform`)</span>
+      <span>Zero secrets in UI · Fail-closed RBAC · Strict LIVE / STALE / OFFLINE / DEMO provenance</span>
+    </footer>
+  </div>
+
+  <script src="/control-center/assets/app.js"></script>
+</body>
+</html>
