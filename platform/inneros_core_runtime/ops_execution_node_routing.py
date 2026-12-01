@@ -199,12 +199,19 @@ def stamp_routing_on_task(task_id: str, *, provider: str | None = None) -> dict[
     prov = (provider or task.get("assignee") or task.get("preferred_provider") or "").strip().lower()
     target, reason = resolve_target_node(task, prov)
     payload = dict(task.get("payload") or {})
+    payload["target_execution_node"] = target
     payload["preferred_execution_host"] = target
     payload["execution_node_resolved"] = target
     payload["execution_node_resolved_reason"] = reason
+    payload["owner_execution_node"] = target
+    payload["target_node"] = target
+    payload["execution_node"] = target
+    if target in {"intel", "amd"} and payload.get("fail_closed_on_node_mismatch") is not False:
+        payload["required_claim_execution_role"] = target
     patch = {
         "preferred_execution_host": target,
         "target_execution_node": target,
+        "owner_execution_node": target,
         "execution_node_resolved_at": _now(),
         "execution_node_resolved_reason": reason,
         "updated_at": _now(),
