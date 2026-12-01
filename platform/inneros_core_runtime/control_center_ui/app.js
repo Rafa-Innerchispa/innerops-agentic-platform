@@ -151,6 +151,14 @@
     var prov = data.provenance || 'OFFLINE';
     setBadge('global-provenance', prov);
     $('active-role').textContent = 'ROLE: ' + String(data.role || 'guest').toUpperCase();
+    var subEl = $('brand-subtitle');
+    if (subEl) {
+      if (data.hosted_node) {
+        subEl.textContent = 'Hosted on: ' + String(data.hosted_node).toUpperCase() + ' (' + (data.hosted_on || 'local') + ') · Dual-Node Active/Standby · Fail-Closed RBAC';
+      } else if (prov === 'DEMO') {
+        subEl.textContent = 'Sanitized Demo Mode · Dual-Node Active/Standby Preview';
+      }
+    }
 
     var nodes = Array.isArray(data.nodes) ? data.nodes : [];
     var liveNodes = nodes.filter(function (n) { return n.provenance === 'LIVE' || n.provenance === 'DEMO'; }).length;
