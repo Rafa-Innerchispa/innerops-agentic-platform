@@ -17,7 +17,7 @@ from raphiia_openai.oauth_metadata import (
     protected_resource_metadata,
     resolve_oauth_urls,
 )
-from raphiia_openai.oauth_ui import authorize_form_html, landing_page_html
+from raphiia_openai.oauth_ui import authorize_form_html, landing_page_html, mount_oauth_static
 from raphiia_openai.settings import (
     MONGO_URI,
     OAUTH_HOST,
@@ -36,6 +36,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
 )
+mount_oauth_static(app)
 
 ROLE_SCOPES: dict[str, list[str]] = {
     "admin": [
@@ -160,8 +161,21 @@ async def register_client(request: Request) -> JSONResponse:
     return JSONResponse(response, status_code=201)
 
 
-def _authorize_form(params: dict[str, str], issuer: str, active_user: str | None = None, error: str | None = None) -> str:
-    return authorize_form_html(params, issuer, active_user=active_user, error=error)
+def _authorize_form(
+    params: dict[str, str],
+    issuer: str,
+    active_user: str | None = None,
+    *,
+    active_display_name: str | None = None,
+    error: str | None = None,
+) -> str:
+    return authorize_form_html(
+        params,
+        issuer,
+        active_user=active_user,
+        active_display_name=active_display_name,
+        error=error,
+    )
 
 
 def _validate_authorize_params(params: dict[str, str]) -> tuple[dict[str, Any], str]:
@@ -205,7 +219,15 @@ async def authorize_get(
     issuer, _resource = resolve_oauth_urls(request.headers.get("host"))
     session = oauth_store.get_sso_session(request.cookies.get(SSO_COOKIE_NAME))
     active_user = session.get("username") if session else None
-    return HTMLResponse(_authorize_form(params, issuer, active_user=active_user))
+    active_display_name = session.get("display_name") if session else None
+    return HTMLResponse(
+        _authorize_form(
+            params,
+            issuer,
+            active_user,
+            active_display_name=active_display_name,
+        )
+    )
 
 
 @app.post("/authorize")

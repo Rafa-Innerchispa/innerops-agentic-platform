@@ -3,6 +3,24 @@
 from __future__ import annotations
 
 import html
+from pathlib import Path
+
+BRAND_LOGO_URL = "/static/branding/innerauth-logo.png"
+LEGAL_HELP_URL = "https://pcdoctor.ai"
+LEGAL_PRIVACY_URL = "https://pcdoctor.ai/privacy"
+LEGAL_TERMS_URL = "https://pcdoctor.ai/terms"
+
+# Ruta en disco (montada por auth_server / portal en /static).
+STATIC_ROOT = Path(__file__).resolve().parent / "static"
+
+
+def mount_oauth_static(app) -> None:
+    """Monta logos y assets bajo /static (auth + portal)."""
+    if not STATIC_ROOT.is_dir():
+        return
+    from fastapi.staticfiles import StaticFiles
+
+    app.mount("/static", StaticFiles(directory=str(STATIC_ROOT)), name="oauth_static")
 
 
 _SOBER_CSS = """
@@ -81,7 +99,65 @@ _SOBER_CSS = """
       width: 40px;
       height: 40px;
       margin-bottom: 16px;
+      object-fit: contain;
+      display: block;
     }
+    .brand-mark.hero {
+      width: 48px;
+      height: 48px;
+    }
+    .account-list { margin: 0 0 20px; padding: 0; list-style: none; }
+    .account-item {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 12px 8px;
+      border-radius: 4px;
+      border: 1px solid transparent;
+    }
+    .account-item.selected { background: var(--banner-bg); border-color: var(--card-border); }
+    .avatar {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: #5f6368;
+      color: var(--text-primary);
+      font-size: 1rem;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      text-transform: uppercase;
+    }
+    .account-meta { min-width: 0; }
+    .account-meta strong {
+      display: block;
+      font-size: 0.9375rem;
+      font-weight: 500;
+      color: var(--text-primary);
+    }
+    .account-meta span {
+      display: block;
+      font-size: 0.8125rem;
+      color: var(--text-secondary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .account-action {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin: 4px 0 16px;
+      padding: 8px;
+      color: var(--text-primary);
+      font-size: 0.875rem;
+      text-decoration: none;
+      border-radius: 4px;
+    }
+    .account-action:hover { background: var(--banner-bg); }
+    .field.hidden-field { display: none; }
     .col-left h1 {
       margin: 0 0 8px;
       font-size: 2rem;
@@ -216,14 +292,17 @@ _SOBER_CSS = """
 """
 
 
-def _brand_svg() -> str:
+def _brand_logo(*, hero: bool = False) -> str:
+    cls = "brand-mark hero" if hero else "brand-mark"
+    alt = "InnerAuth"
     return (
-        '<svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true" focusable="false">'
-        '<circle cx="24" cy="24" r="22" fill="none" stroke="#8ab4f8" stroke-width="1.5"/>'
-        '<path fill="none" stroke="#e8eaed" stroke-width="2" stroke-linecap="round" '
-        'd="M16 32V16l8 10 8-10v16"/>'
-        "</svg>"
+        f'<img class="{cls}" src="{BRAND_LOGO_URL}" width="48" height="48" '
+        f'alt="{html.escape(alt)}" decoding="async">'
     )
+
+
+def _initial(username: str) -> str:
+    return html.escape((username or "?")[:1])
 
 
 def _page_footer() -> str:
@@ -231,9 +310,9 @@ def _page_footer() -> str:
         '<footer class="page-footer">'
         '<span>Español (Latinoamérica)</span>'
         "<div>"
-        '<a href="https://inneros.dev" rel="noopener">Ayuda</a>'
-        '<a href="https://inneros.dev/privacy" rel="noopener">Privacidad</a>'
-        '<a href="https://inneros.dev/terms" rel="noopener">Condiciones</a>'
+        f'<a href="{LEGAL_HELP_URL}" rel="noopener">Ayuda</a>'
+        f'<a href="{LEGAL_PRIVACY_URL}" rel="noopener">Privacidad</a>'
+        f'<a href="{LEGAL_TERMS_URL}" rel="noopener">Condiciones</a>'
         "</div>"
         "</footer>"
     )
@@ -244,6 +323,8 @@ def authorize_form_html(
     issuer: str,
     *,
     active_user: str | None = None,
+    active_display_name: str | None = None,
+    active_email: str | None = None,
     error: str | None = None,
 ) -> str:
     hidden = "\n".join(
@@ -253,14 +334,39 @@ def authorize_form_html(
     error_html = f'<p class="error" role="alert">{html.escape(error)}</p>' if error else ""
     client = html.escape(params.get("client_id", ""))
     redirect = html.escape(params.get("redirect_uri", "") or "")
-    logged_in = (
-        f'<div class="sso-banner">Sesión activa como <strong>{html.escape(active_user)}</strong></div>'
-        if active_user
-        else ""
-    )
     issuer_esc = html.escape(issuer)
-    brand = _brand_svg()
+    brand_header = _brand_logo()
+    brand_hero = _brand_logo(hero=True)
     footer = _page_footer()
+
+    has_session = bool(active_user)
+    heading = "Elige una cuenta" if has_session else "Inicia sesión"
+    display = html.escape(active_display_name or active_user or "")
+    email = html.escape(active_email or f"{active_user}@pcdoctor.ai" if active_user else "")
+
+    account_block = ""
+    username_field_class = ""
+    use_other_link = ""
+    if has_session:
+        account_block = f"""
+          <ul class="account-list" aria-label="Cuentas disponibles">
+            <li class="account-item selected">
+              <div class="avatar" aria-hidden="true">{_initial(active_user or "")}</div>
+              <div class="account-meta">
+                <strong>{display}</strong>
+                <span>{email}</span>
+              </div>
+            </li>
+          </ul>
+        """
+        username_field_class = "hidden-field"
+        use_other_link = """
+          <a href="#" class="account-action" id="use-other-account">
+            <span class="avatar" aria-hidden="true" style="width:32px;height:32px;font-size:0.85rem">+</span>
+            Usar otra cuenta
+          </a>
+        """
+
     return f"""<!doctype html>
 <html lang="es">
 <head>
@@ -273,22 +379,23 @@ def authorize_form_html(
   <div class="shell">
     <div class="card">
       <div class="card-header">
-        {brand}
+        {brand_header}
         <span>Acceder con <strong>InnerAuth</strong></span>
       </div>
       <div class="card-body">
         <div class="col-left">
-          {brand}
-          <h1>Inicia sesión</h1>
+          {brand_hero}
+          <h1>{heading}</h1>
           <a class="app-link" href="{redirect or issuer_esc}">Volver a la aplicación</a>
           <p class="client-line">Cliente OAuth: <strong>{client}</strong></p>
         </div>
         <div class="col-right">
-          {logged_in}
           {error_html}
-          <form method="post" action="{issuer_esc}/authorize">
+          {account_block}
+          {use_other_link}
+          <form method="post" action="{issuer_esc}/authorize" id="authorize-form">
             {hidden}
-            <div class="field">
+            <div class="field {username_field_class}" id="username-field">
               <label for="username">Usuario</label>
               <input id="username" name="username" type="text" autocomplete="username"
                 value="{html.escape(active_user or "")}" required>
@@ -301,14 +408,32 @@ def authorize_form_html(
           </form>
           <p class="fine-print">
             InnerAuth y RalfiIA usan la misma identidad. Consulta la
-            <a href="https://inneros.dev/privacy" rel="noopener">Política de privacidad</a>
-            y las <a href="https://inneros.dev/terms" rel="noopener">Condiciones del servicio</a>.
+            <a href="{LEGAL_PRIVACY_URL}" rel="noopener">Política de privacidad</a>
+            y las <a href="{LEGAL_TERMS_URL}" rel="noopener">Condiciones del servicio</a>.
           </p>
         </div>
       </div>
     </div>
   </div>
   {footer}
+  <script>
+    (function () {{
+      var other = document.getElementById("use-other-account");
+      if (!other) return;
+      other.addEventListener("click", function (e) {{
+        e.preventDefault();
+        var field = document.getElementById("username-field");
+        var input = document.getElementById("username");
+        if (field) field.classList.remove("hidden-field");
+        if (input) {{ input.value = ""; input.focus(); }}
+        var list = document.querySelector(".account-list");
+        if (list) list.remove();
+        other.remove();
+        var h1 = document.querySelector(".col-left h1");
+        if (h1) h1.textContent = "Inicia sesión";
+      }});
+    }})();
+  </script>
 </body>
 </html>"""
 
@@ -327,12 +452,12 @@ def landing_page_html(issuer: str) -> str:
   <div class="shell">
     <div class="card">
       <div class="card-header">
-        {_brand_svg()}
+        {_brand_logo()}
         <span><strong>InnerAuth</strong> · OAuth 2.0 + PKCE</span>
       </div>
       <div class="card-body">
         <div class="col-left">
-          {_brand_svg()}
+          {_brand_logo(hero=True)}
           <h1>Gateway de identidad</h1>
           <a class="app-link" href="/.well-known/oauth-authorization-server">Metadatos del servidor</a>
         </div>
@@ -354,7 +479,8 @@ def landing_page_html(issuer: str) -> str:
 
 def portal_login_page_html() -> str:
     """Login / registro del portal Swarm (RalfiIA), mismo lenguaje visual."""
-    brand = _brand_svg()
+    brand_header = _brand_logo()
+    brand_hero = _brand_logo(hero=True)
     footer = _page_footer()
     return f"""<!DOCTYPE html>
 <html lang="es">
@@ -371,18 +497,18 @@ def portal_login_page_html() -> str:
   <div class="shell">
     <div class="card">
       <div class="card-header">
-        {brand}
+        {brand_header}
         <span>Acceder con <strong>RalfiIA</strong></span>
       </div>
       <div class="card-body">
         <div class="col-left col-left-stack">
           <div id="panel-left-login">
-            {brand}
+            {brand_hero}
             <h1>Inicia sesión</h1>
             <p class="client-line">Panel de control · ecosistema multi-entidad</p>
           </div>
           <div id="panel-left-register" class="hidden">
-            {brand}
+            {brand_hero}
             <h1>Crear cuenta</h1>
             <p class="client-line">Registro en este servidor</p>
           </div>

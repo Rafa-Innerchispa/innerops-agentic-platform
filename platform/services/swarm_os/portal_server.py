@@ -24,6 +24,13 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(
 app = FastAPI(title="Ralphi IA Control Center")
 app.include_router(ops_router)
 
+try:
+    from raphiia_openai.oauth_ui import mount_oauth_static
+
+    mount_oauth_static(app)
+except ImportError:
+    pass
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PORTAL_DIR = os.path.join(BASE_DIR, "portal")
 SERVICES_JSON = os.path.join(PORTAL_DIR, "services.json")
