@@ -51,7 +51,9 @@ def claim_admission(
         return denied("terminal_task")
     if status in PAUSED:
         return denied("execution_paused_awaiting_owner")
-    if bool(task.get("do_not_auto_dispatch")) or bool(payload.get("do_not_auto_dispatch")):
+    manual_only = bool(task.get("do_not_auto_dispatch")) or bool(payload.get("do_not_auto_dispatch"))
+    owner_authed = bool(task.get("owner_authorized_at"))
+    if manual_only and not owner_authed:
         return denied("manual_dispatch_only")
 
     from inneros_core_runtime import ops_deploy_execution_pause as odep

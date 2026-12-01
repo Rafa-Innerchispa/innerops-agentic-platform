@@ -50,6 +50,12 @@ def owner_order_execute(
             if not allowed and target != here:
                 defer_peer = True
                 try:
+                    from inneros_core_runtime import ops_peer_claim_nudge as opcn
+
+                    opcn.record_peer_claim_request(tid, target_node=target, reason=reason)
+                except Exception:
+                    pass
+                try:
                     from inneros_core_runtime.notifications import inneros_owner_lifecycle as life
 
                     task_row = mongo_store.get_db()[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or task_row
