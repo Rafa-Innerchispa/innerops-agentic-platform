@@ -1,0 +1,30 @@
+{
+  "zone": "pcdoctor.ai",
+  "zone_id": "2f905c15a187b518293dd0a85b41c53e",
+  "phase": "http_request_dynamic_redirect",
+  "ruleset_id": "ed19642559b94e2798cfde4b76c772e1",
+  "applied_at_utc": "2025-12-01T04:55:00Z",
+  "applied_via": "cloudflare-mcp-execute",
+  "rules": [
+    {
+      "id": "309aac1bff82476aa163e4cbe7e64a9f",
+      "description": "InnerAuth legal privacy",
+      "target": "https://auth.pcdoctor.ai/privacy"
+    },
+    {
+      "id": "662956abc4c241bf81baf5aa7e540b74",
+      "description": "InnerAuth legal terms",
+      "target": "https://auth.pcdoctor.ai/terms"
+    },
+    {
+      "id": "422f14107c57447ba89c2fc03a538476",
+      "description": "InnerAuth legal help",
+      "target": "https://auth.pcdoctor.ai/help"
+    }
+  ],
+  "curl_checks": {
+    "pcdoctor.ai/privacy": "301 -> auth.pcdoctor.ai/privacy -> 200",
+    "pcdoctor.ai/terms": "301 -> auth.pcdoctor.ai/terms -> 200",
+    "pcdoctor.ai/help": "301 -> auth.pcdoctor.ai/help -> 200"
+  }
+}

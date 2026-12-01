@@ -14,13 +14,22 @@ En **auth.pcdoctor.ai** funcionan en cuanto el auth_server incluye `register_leg
 
 Los pies de página enlazan a `https://pcdoctor.ai/privacy` y similares. Elige una opción:
 
-### Opción A — Cloudflare (recomendada)
+### Opción A — Cloudflare (aplicado)
 
-Reglas de redirección o rewrite en el dashboard:
+Zona `pcdoctor.ai` — ruleset fase `http_request_dynamic_redirect` (entrypoint `ed19642559b94e2798cfde4b76c772e1`, nov 2026):
 
-- `https://pcdoctor.ai/privacy` → `https://auth.pcdoctor.ai/privacy` (301)
-- `https://pcdoctor.ai/terms` → `https://auth.pcdoctor.ai/terms` (301)
-- `https://pcdoctor.ai/help` → `https://auth.pcdoctor.ai/help` (301)
+| Origen (apex) | Destino | Regla |
+|---------------|---------|-------|
+| `/privacy` | `https://auth.pcdoctor.ai/privacy` | 301 |
+| `/terms` | `https://auth.pcdoctor.ai/terms` | 301 |
+| `/help` | `https://auth.pcdoctor.ai/help` | 301 |
+
+Verificación:
+
+```bash
+curl -sS -o /dev/null -w "%{http_code} %{redirect_url}\n" https://pcdoctor.ai/privacy
+# 301 https://auth.pcdoctor.ai/privacy
+```
 
 ### Opción B — Nginx en el origen del apex
 
