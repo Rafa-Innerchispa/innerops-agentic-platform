@@ -238,6 +238,19 @@ class ControlCenterTests(unittest.TestCase):
         self.assertNotIn("sessionStorage", js.text)
         self.assertNotIn("document.cookie", js.text)
 
+    def test_ops_routes_hardening_blocks_unauthenticated_ops_and_keeps_health_open(self) -> None:
+        from fastapi import FastAPI
+        from inneros_core_runtime import ops_routes
+
+        ops_app = FastAPI()
+        ops_app.include_router(ops_routes.router)
+        c = TestClient(ops_app)
+        self.assertEqual(c.get("/api/ops/health").status_code, 200)
+        self.assertEqual(c.get("/api/ops/fleet").status_code, 401)
+        self.assertEqual(c.post("/api/ops/watchdog/run").status_code, 401)
+        self.assertEqual(c.post("/api/ops/services/restart", json={"unit": "ralfia-mcp.service"}).status_code, 401)
+        self.assertEqual(c.get("/api/ops/fleet?token=leaked").status_code, 400)
+
 
 if __name__ == "__main__":
     unittest.main()
