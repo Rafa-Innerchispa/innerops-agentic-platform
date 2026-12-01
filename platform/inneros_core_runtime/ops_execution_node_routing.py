@@ -91,6 +91,7 @@ def _routing_keys(task: dict[str, Any]) -> list[tuple[str, Any]]:
     payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
     out: list[tuple[str, Any]] = []
     for key in (
+        "target_execution_node",
         "owner_execution_node",
         "execution_node",
         "target_node",
@@ -136,8 +137,13 @@ def apply_execution_node_at_create(
     payload = dict(doc.get("payload") or {})
     raw = (
         (execution_node or "").strip()
-        or str(payload.get("owner_execution_node") or payload.get("target_node") or payload.get("execution_node") or "")
-        .strip()
+        or str(
+            payload.get("target_execution_node")
+            or payload.get("owner_execution_node")
+            or payload.get("target_node")
+            or payload.get("execution_node")
+            or ""
+        ).strip()
         or None
     )
     reason = ""
