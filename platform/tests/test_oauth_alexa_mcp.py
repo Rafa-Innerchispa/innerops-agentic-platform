@@ -247,7 +247,8 @@ def test_authorize_form_renders_css_and_hidden_fields():
         },
         "https://auth.pcdoctor.ai",
     )
-    assert "InnerOS Unified SSO" in html_text
+    assert "InnerAuth" in html_text
+    assert "--page-bg: #131314" in html_text
     assert "font-family:" in html_text
     assert 'name="client_id" value="alexa-client"' in html_text
     assert 'action="https://auth.pcdoctor.ai/authorize"' in html_text

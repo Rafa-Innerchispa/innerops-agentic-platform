@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import html
 import secrets
 from typing import Any
 from urllib.parse import urlencode
@@ -18,6 +17,7 @@ from raphiia_openai.oauth_metadata import (
     protected_resource_metadata,
     resolve_oauth_urls,
 )
+from raphiia_openai.oauth_ui import authorize_form_html, landing_page_html
 from raphiia_openai.settings import (
     MONGO_URI,
     OAUTH_HOST,
@@ -89,16 +89,7 @@ def _scope_for_user(user: dict[str, Any], requested_scope: str) -> str:
 async def landing(request: Request) -> HTMLResponse:
     """Landing informativa: evita 404 al abrir el issuer en el navegador."""
     issuer, _resource = resolve_oauth_urls(request.headers.get("host"))
-    body = (
-        "<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\">"
-        "<title>InnerOS Unified SSO &amp; OAuth Gateway</title></head><body>"
-        "<h1>InnerOS Unified SSO &amp; OAuth Gateway</h1>"
-        "<p><strong>AUTH OPERATIONAL</strong></p>"
-        f"<p>Issuer: {html.escape(str(issuer))}</p>"
-        "<p>OAuth 2.0 + PKCE S256. Usa un cliente MCP registrado para autorizar.</p>"
-        "</body></html>"
-    )
-    return HTMLResponse(content=body)
+    return HTMLResponse(content=landing_page_html(str(issuer)))
 
 
 @app.get("/health")
@@ -170,50 +161,7 @@ async def register_client(request: Request) -> JSONResponse:
 
 
 def _authorize_form(params: dict[str, str], issuer: str, active_user: str | None = None, error: str | None = None) -> str:
-    hidden = "\n".join(
-        f'<input type="hidden" name="{html.escape(k)}" value="{html.escape(v or "")}">'
-        for k, v in params.items()
-    )
-    error_html = f'<p class="error">{html.escape(error)}</p>' if error else ""
-    client = html.escape(params.get("client_id", ""))
-    logged_in_banner = f'<div class="sso-banner">Conectado como <strong>{html.escape(active_user)}</strong></div>' if active_user else ""
-    return f"""<!doctype html>
-<html lang="es">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>InnerOS Unified SSO</title>
-  <style>
-    body {{ font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 0; background: #0f172a; color: #e5e7eb; }}
-    main {{ max-width: 440px; margin: 8vh auto; padding: 32px; background: #111827; border: 1px solid #334155; border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,0.5); }}
-    h1 {{ font-size: 1.4rem; margin-bottom: 0.5rem; text-align: center; color: #38bdf8; }}
-    .muted {{ color: #94a3b8; font-size: 0.88rem; margin-bottom: 1.25rem; text-align: center; }}
-    .sso-banner {{ background: #1e293b; border: 1px solid #0284c7; padding: 10px; border-radius: 6px; margin-bottom: 16px; font-size: 0.9rem; text-align: center; color: #bae6fd; }}
-    label {{ display: block; margin: 12px 0 4px; font-size: 0.88rem; font-weight: 500; }}
-    input {{ width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; font-size: 0.95rem; }}
-    input:focus {{ outline: none; border-color: #38bdf8; }}
-    button {{ width: 100%; margin-top: 20px; padding: 12px; border-radius: 6px; border: none; background: #2563eb; color: #fff; font-weight: 600; font-size: 0.95rem; cursor: pointer; }}
-    button:hover {{ background: #1d4ed8; }}
-    .error {{ color: #f87171; font-size: 0.85rem; margin-bottom: 12px; padding: 8px; background: rgba(239, 68, 68, 0.1); border-radius: 4px; }}
-  </style>
-</head>
-<body>
-  <main>
-    <h1>InnerOS Unified SSO</h1>
-    <p class="muted">Aplicación: <strong>{client}</strong></p>
-    {logged_in_banner}
-    {error_html}
-    <form method="post" action="{html.escape(issuer)}/authorize">
-      {hidden}
-      <label for="username">Usuario</label>
-      <input id="username" name="username" autocomplete="username" value="{html.escape(active_user or "")}" required>
-      <label for="password">Contraseña</label>
-      <input id="password" name="password" type="password" autocomplete="current-password" required>
-      <button type="submit">Iniciar Sesión y Autorizar</button>
-    </form>
-  </main>
-</body>
-</html>"""
+    return authorize_form_html(params, issuer, active_user=active_user, error=error)
 
 
 def _validate_authorize_params(params: dict[str, str]) -> tuple[dict[str, Any], str]:
@@ -289,7 +237,7 @@ async def authorize_post(
     user = _authenticate_user(username, password)
     if not user:
         return HTMLResponse(
-            _authorize_form(params, issuer, error="Credenciales inv?lidas"),
+            _authorize_form(params, issuer, error="Credenciales inválidas"),
             status_code=401,
         )
     granted_scope = _scope_for_user(user, scope or default_scope)
