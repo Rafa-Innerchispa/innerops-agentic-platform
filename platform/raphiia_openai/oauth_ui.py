@@ -6,7 +6,7 @@ import html
 from pathlib import Path
 
 BRAND_LOGO_URL = "/static/branding/innerauth-logo.png"
-LEGAL_HELP_URL = "https://pcdoctor.ai"
+LEGAL_HELP_URL = "https://pcdoctor.ai/help"
 LEGAL_PRIVACY_URL = "https://pcdoctor.ai/privacy"
 LEGAL_TERMS_URL = "https://pcdoctor.ai/terms"
 

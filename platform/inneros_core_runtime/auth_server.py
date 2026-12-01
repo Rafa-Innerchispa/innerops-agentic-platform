@@ -17,6 +17,7 @@ from raphiia_openai.oauth_metadata import (
     protected_resource_metadata,
     resolve_oauth_urls,
 )
+from raphiia_openai.oauth_legal import register_legal_routes
 from raphiia_openai.oauth_ui import authorize_form_html, landing_page_html, mount_oauth_static
 from raphiia_openai.settings import (
     MONGO_URI,
@@ -37,6 +38,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 mount_oauth_static(app)
+register_legal_routes(app)
 
 ROLE_SCOPES: dict[str, list[str]] = {
     "admin": [

@@ -25,9 +25,11 @@ app = FastAPI(title="Ralphi IA Control Center")
 app.include_router(ops_router)
 
 try:
+    from raphiia_openai.oauth_legal import register_legal_routes
     from raphiia_openai.oauth_ui import mount_oauth_static
 
     mount_oauth_static(app)
+    register_legal_routes(app)
 except ImportError:
     pass
 
