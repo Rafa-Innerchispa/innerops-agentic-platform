@@ -129,7 +129,14 @@ def _tick_provider(provider: str) -> dict[str, Any]:
 
 
 def main() -> int:
+    try:
+        from inneros_core_runtime import ops_queue_reliability as oqr
+
+        reconcile = oqr.reconcile_ops_queue(limit=25)
+    except Exception as exc:
+        reconcile = {"ok": False, "error": str(exc)[:200]}
     report = {p: _tick_provider(p) for p in PROVIDERS}
+    report["queue_reconcile"] = reconcile
     print(json.dumps({"ok": True, "report": report}, default=str))
     return 0
 

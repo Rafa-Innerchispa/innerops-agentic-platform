@@ -380,8 +380,13 @@ def execute_claimed_task(task_id: str, provider: str) -> dict[str, Any]:
         if payload.get("verify_tests"):
             envelope["verify_tests"] = payload["verify_tests"]
         if not payload.get("verify_command") and not payload.get("verify_tests"):
+            from inneros_core_runtime import ops_bounded_verify as obv
+
+            resolved = obv.resolve_bounded_verify_command(task, platform_python=_platform_python())
             blob = _task_blob(task)
-            if "canary" in blob or PROVIDER_CANARY_MARKERS["antigravity"].lower() in blob:
+            if resolved:
+                envelope["verify_command"] = resolved
+            elif "canary" in blob or PROVIDER_CANARY_MARKERS["antigravity"].lower() in blob:
                 envelope["required_objective_paths"] = [PROVIDER_CANARY_MARKERS["antigravity"]]
                 envelope["verify_command"] = [
                     _platform_python(),
@@ -390,7 +395,14 @@ def execute_claimed_task(task_id: str, provider: str) -> dict[str, Any]:
                     "tests.test_provider_ops_canary_receipt",
                 ]
             else:
-                envelope["verify_command"] = [_platform_python(), "-m", "pytest", "-q", "tests/test_msp.py"]
+                envelope["verify_command"] = [
+                    _platform_python(),
+                    "-m",
+                    "pytest",
+                    "-q",
+                    "--import-mode=importlib",
+                    "tests/test_ops_task_admission.py",
+                ]
         bounded = tbe.run_bounded_executor(
             envelope,
             str(worktree),

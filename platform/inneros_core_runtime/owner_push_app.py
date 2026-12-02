@@ -141,6 +141,7 @@ def api_active(limit: int = 20):
             {
                 "owner_authorized_at": {"$exists": True, "$ne": None},
                 "status": {"$in": sorted(active_status)},
+                "execution_stop": {"$ne": True},
             },
             {
                 "_id": 0,
@@ -175,16 +176,71 @@ def api_active(limit: int = 20):
 
 @app.get("/api/owner-ops/history")
 def api_history(limit: int = 40, include_ntfy: bool = True):
+    from inneros_core_runtime.coordination_live import OPS_TASKS_COL
+    from inneros_core_runtime import human_task_id as hti
+    from raphiia_openai import mongo_store
+
+    lim = max(1, min(int(limit), 60))
     mongo_items = [
         r
-        for r in inbox.list_inbox(limit=limit)
+        for r in inbox.list_inbox(limit=lim)
         if not (r.get("kind") == "auth_request" and str(r.get("status") or "") == "pending")
     ]
+    terminal_status = {"cancelled", "canceled", "failed", "superseded", "archived", "rejected"}
+    terminal_ops = list(
+        mongo_store.get_db()[OPS_TASKS_COL]
+        .find(
+            {
+                "status": {"$in": sorted(terminal_status)},
+                "updated_at": {"$exists": True},
+            },
+            {
+                "_id": 0,
+                "task_id": 1,
+                "human_task_id": 1,
+                "correlation_id": 1,
+                "source_message_id": 1,
+                "title": 1,
+                "status": 1,
+                "cancel_reason": 1,
+                "updated_at": 1,
+                "created_at": 1,
+            },
+        )
+        .sort("updated_at", -1)
+        .limit(lim)
+    )
+    for t in terminal_ops:
+        refs = hti.owner_reference_bundle(t)
+        mongo_items.append(
+            {
+                "kind": "ops_terminal",
+                "task_id": t.get("task_id"),
+                "status": t.get("status"),
+                "title": t.get("title"),
+                "cancel_reason": t.get("cancel_reason"),
+                "owner_pocket_line": refs.get("pocket_line"),
+                "owner_reference_line": refs.get("line"),
+                "updated_at": t.get("updated_at"),
+                "created_at": t.get("created_at"),
+                "source": "ops_tasks",
+            }
+        )
+    def _sort_key(row: dict[str, Any]) -> float:
+        raw = row.get("updated_at") or row.get("created_at")
+        if hasattr(raw, "timestamp"):
+            return float(raw.timestamp())
+        try:
+            return float(raw or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    mongo_items.sort(key=_sort_key, reverse=True)
     return {
         "ok": True,
-        "items": mongo_items,
+        "items": mongo_items[:lim],
         "public_url": public_base_url(),
-        "ntfy_cache": inbox.fetch_ntfy_topic_cache(limit=min(limit, 30)) if include_ntfy else [],
+        "ntfy_cache": inbox.fetch_ntfy_topic_cache(limit=min(lim, 30)) if include_ntfy else [],
     }
 
 

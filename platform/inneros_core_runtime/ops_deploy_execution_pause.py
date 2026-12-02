@@ -73,9 +73,13 @@ def task_implies_deploy_pause(task: dict[str, Any]) -> bool:
 
 
 def owner_autonomous_dispatch_unlocked(task: dict[str, Any]) -> bool:
-    """Tras autorización owner, tareas autonomous deben poder ejecutar (no quedar congeladas)."""
+    """Tras autorización owner, la cola debe poder ejecutar sin empuje manual."""
     if not task.get("owner_authorized_at"):
         return False
+    from inneros_core_runtime import ops_queue_reliability as oqr
+
+    if oqr.owner_dispatch_eligible(task):
+        return True
     payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
     if str(payload.get("interaction_mode") or "").lower() == "autonomous":
         return True
@@ -90,8 +94,8 @@ def unlock_owner_autonomous_dispatch(task_id: str) -> dict[str, Any]:
 
     db = mongo_store.get_db()
     task = db[OPS_TASKS_COL].find_one({"task_id": task_id}, {"_id": 0}) or {}
-    if not owner_autonomous_dispatch_unlocked(task):
-        return {"ok": False, "skipped": "not_owner_autonomous"}
+    if not task.get("owner_authorized_at"):
+        return {"ok": False, "skipped": "not_owner_authorized"}
     now = _utc_now()
     db[OPS_TASKS_COL].update_one(
         {"task_id": task_id},
