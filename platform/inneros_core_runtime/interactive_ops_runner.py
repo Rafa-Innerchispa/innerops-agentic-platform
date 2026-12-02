@@ -203,6 +203,13 @@ def authorize_ops_task(
         )
         if isinstance(existing, dict) and existing.get("owner_authorized_at"):
             try:
+                from inneros_core_runtime import ops_queue_reliability as oqr
+
+                oqr.project_claimable_status(tid)
+                oqr.stamp_coding_claim_routing(tid)
+            except Exception:
+                pass
+            try:
                 from inneros_core_runtime import ops_deploy_execution_pause as odep
 
                 odep.unlock_owner_autonomous_dispatch(tid)
