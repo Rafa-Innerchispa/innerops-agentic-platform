@@ -438,6 +438,48 @@ def nl_create(
     return JSONResponse({"ok": bool(out.get("ok")), "parse": parsed, "create": out}, status_code=status_code)
 
 
+@app.get("/owner-ops/github-decide")
+def owner_github_decide(
+    request: Request,
+    auth_id: str = Query(...),
+    nonce: str = Query(...),
+    decision: str = Query(...),
+    token: str = Query(""),
+):
+    from inneros_core_runtime.github_authorization import decide_github_owner_approval
+
+    out = decide_github_owner_approval(
+        auth_id=auth_id,
+        nonce=nonce,
+        decision=decision,
+        token=token,
+    )
+    wants_json = "application/json" in (request.headers.get("accept") or "")
+    if out.get("ok"):
+        full_repo = str(out.get("full_repo") or "")
+        if decision == "approve":
+            title = "Repo privado aprobado"
+            body = (
+                f"Autorización de un solo uso activada para crear {full_repo} (private=true). "
+                f"ChatGPT ya puede ejecutar github.repo.create.private.v1 con auth_id={auth_id}."
+            )
+        else:
+            title = "Solicitud GitHub cancelada"
+            body = f"La solicitud {auth_id} para {full_repo} fue revocada. No se creará ningún repositorio."
+        if wants_json:
+            return JSONResponse(out)
+        return HTMLResponse(_decide_result_html(title=title, body=body, ok=True, task_id=auth_id))
+    err = str(out.get("error") or "No se pudo aplicar la decisión")
+    hint = {
+        "invalid_token": "Enlace inválido o caducado.",
+        "decision_already_resolved": "Esta solicitud GitHub ya fue decidida anteriormente.",
+        "decision_not_found_or_expired": "La solicitud expiró o no existe. Pide una nueva autorización.",
+    }.get(err, err)
+    if wants_json:
+        return JSONResponse(out, status_code=int(out.get("status") or 400))
+    return HTMLResponse(_decide_result_html(title="No se pudo", body=hint, ok=False, task_id=auth_id), status_code=200)
+
+
 @app.get("/api/owner-ops/sign-links")
 def sign_links(task_id: str = Query(...), nonce: str = Query(...)):
     base = public_base_url()

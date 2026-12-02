@@ -300,17 +300,18 @@ GITHUB_REPO_AUTHORIZATION_MANIFEST: Dict[str, Any] = {
     "mode": "gated_mutation",
     "description": (
         "Manage server-side one-time authorization grants for GitHub repository operations. "
-        "Actions: request, check, revoke. Production creation grants strictly enforce owner approval "
-        "and bind actor, owner, repo name, private visibility, and TTL."
+        "Actions: request_owner_approval (creates pending grant + signed owner approval link without fabricating tokens), "
+        "request (with legitimate owner token), check, revoke. Strictly enforces private visibility and binds "
+        "actor, owner, repo name, action, and TTL."
     ),
-    "keywords": ["github", "github.repo", "authorization", "grant", "hitl", "security", "governance"],
+    "keywords": ["github", "github.repo", "authorization", "grant", "hitl", "security", "governance", "owner_approval"],
     "parameters_schema": {
         "type": "object",
         "properties": {
             "action": {
                 "type": "string",
-                "enum": ["request", "check", "revoke"],
-                "description": "Grant action: request, check, or revoke",
+                "enum": ["request_owner_approval", "request", "check", "revoke"],
+                "description": "Grant action: request_owner_approval, request, check, or revoke",
             },
             "name": {"type": "string", "description": "Target repository name"},
             "owner": {"type": "string", "default": "Rafa-Innerchispa", "description": "GitHub owner"},
@@ -342,6 +343,23 @@ def github_repo_authorization_handler(parameters: Dict[str, Any], context: Dict[
     task_id = str(parameters.get("task_id") or context.get("task_id") or "").strip()
     correlation_id = str(parameters.get("correlation_id") or context.get("correlation_id") or "").strip()
 
+    if action == "request_owner_approval":
+        if not name:
+            return {
+                "ok": False,
+                "error": "MISSING_REPO_NAME",
+                "message": "Parameter 'name' is required to request owner approval for a private repo grant.",
+            }
+        return gh_auth.request_github_owner_approval(
+            owner=owner,
+            repo=name,
+            action="create_private_repo",
+            visibility=visibility,
+            actor=actor,
+            ttl_minutes=ttl_minutes,
+            task_id=task_id,
+            correlation_id=correlation_id,
+        )
     if action == "request":
         if not name:
             return {"ok": False, "error": "MISSING_REPO_NAME", "message": "Parameter 'name' is required to request a grant."}
