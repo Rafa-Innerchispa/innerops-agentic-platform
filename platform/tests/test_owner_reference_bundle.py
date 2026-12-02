@@ -15,7 +15,7 @@ def test_owner_reference_links_msg_and_ops() -> None:
     assert "ops_abc123def456" in refs["line"]
     assert "msg_6e4e57552066f24a" in refs["line"]
     assert refs["short_line"].startswith("MEDIA-INNERCHISPA")
-    assert refs["pocket_line"] == "msg_6e4e57552066f24a ↔ ops_fcb75ab10a2e"
+    assert refs["pocket_line"] == "msg_6e4e57552066f24a ↔ ops_abc123def456"
 
 
 def test_owner_reference_without_message() -> None:

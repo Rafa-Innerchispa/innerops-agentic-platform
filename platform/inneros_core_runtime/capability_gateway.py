@@ -42,6 +42,8 @@ _LEGACY_CAPABILITY_ALIASES: Dict[str, str] = {
     "vultr_inference_chat": "cloud.vultr.inference.chat.v1",
     "vultr_inference_rerank": "cloud.vultr.inference.rerank.v1",
     "vultr_status": "cloud.provider.status.v1",
+    "cloudflare_status": "cloudflare.zone.status.read.v1",
+    "cloudflare_tunnel_ingress_status": "cloudflare.tunnel.status.read.v1",
 }
 
 
@@ -614,3 +616,19 @@ register_coordination_ops_capabilities()
 from inneros_core_runtime.capability_gateway_github import register_github_capabilities
 
 register_github_capabilities(register_capability)
+
+from inneros_core_runtime.capability_gateway_media import register_media_capabilities
+
+register_media_capabilities(register_capability)
+
+from inneros_core_runtime.capability_gateway_hosting import register_hosting_capabilities
+
+register_hosting_capabilities()
+
+from inneros_core_runtime.capability_gateway_windows import register_windows_capabilities
+
+register_windows_capabilities(register_capability)
+
+from inneros_core_runtime.capability_gateway_cloudflare import register_cloudflare_read_capabilities
+
+register_cloudflare_read_capabilities()

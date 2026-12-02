@@ -108,6 +108,8 @@ def sanitize_repo_field(task: dict[str, Any]) -> str | None:
     p = _payload(task)
     if p.get("canonical_repo"):
         return r
+    if p.get("repo_optional") is True or p.get("worktree_required") is False:
+        return None
     if p.get("worktree_required") is True or str(task.get("task_class") or "").lower() == "coding":
         return r
     if worktree_explicitly_optional(task) or title_is_lane_metadata(str(task.get("title") or "")):
