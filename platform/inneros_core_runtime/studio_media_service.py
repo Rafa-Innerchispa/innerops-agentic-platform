@@ -22,17 +22,21 @@ from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
-DATA_ROOT = Path("/home/rlopez/data/ralfia")
+_DEFAULT_HOME = Path.home()
+DATA_ROOT = Path(os.getenv("INNEROS_STUDIO_DATA_ROOT", str(_DEFAULT_HOME / "data" / "ralfia")))
 JOBS_DIR = DATA_ROOT / "studio_jobs"
 OUTPUT_DIR = DATA_ROOT / "studio_outputs"
 VOICE_MODELS_DIR = DATA_ROOT / "voice_models"
 LIPSYNC_DIR = DATA_ROOT / "lipsync_engine"
-COMFYUI_PYTHON = Path("/home/rlopez/apps/comfyui-venv/bin/python")
-PIPER_BIN = Path("/home/rlopez/data/piper/piper")
-PIPER_MODEL = Path("/home/rlopez/data/piper/voices/es_ES-sharvard-medium.onnx")
+COMFYUI_PYTHON = Path(os.getenv("INNEROS_COMFYUI_PYTHON", str(_DEFAULT_HOME / "apps" / "comfyui-venv" / "bin" / "python")))
+PIPER_BIN = Path(os.getenv("INNEROS_PIPER_BIN", str(_DEFAULT_HOME / "data" / "piper" / "piper")))
+PIPER_MODEL = Path(os.getenv("INNEROS_PIPER_MODEL", str(_DEFAULT_HOME / "data" / "piper" / "voices" / "es_ES-sharvard-medium.onnx")))
 
-JOBS_DIR.mkdir(parents=True, exist_ok=True)
-OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+for _dir in (JOBS_DIR, OUTPUT_DIR):
+    try:
+        _dir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        logger.debug("Deferring studio media dir creation for %s", _dir)
 
 _job_lock = threading.Lock()
 _jobs_memory: Dict[str, Dict[str, Any]] = {}
