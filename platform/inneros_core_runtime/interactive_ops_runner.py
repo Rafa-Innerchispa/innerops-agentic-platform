@@ -230,6 +230,13 @@ def authorize_ops_task(
         return {"ok": False, "error": "task_not_found", "task_id": tid}
     out = {"ok": True, "task_id": tid, "provider": normalize_provider(provider)}
     try:
+        from inneros_core_runtime import ops_queue_reliability as oqr
+
+        out["status_projection"] = oqr.project_claimable_status(tid)
+        out["claim_routing"] = oqr.stamp_coding_claim_routing(tid)
+    except Exception:
+        pass
+    try:
         from inneros_core_runtime import ops_deploy_execution_pause as odep
 
         out["dispatch_unlock"] = odep.unlock_owner_autonomous_dispatch(tid)

@@ -226,7 +226,16 @@ def api_history(limit: int = 40, include_ntfy: bool = True):
                 "source": "ops_tasks",
             }
         )
-    mongo_items.sort(key=lambda x: float(x.get("updated_at") or x.get("created_at") or 0), reverse=True)
+    def _sort_key(row: dict[str, Any]) -> float:
+        raw = row.get("updated_at") or row.get("created_at")
+        if hasattr(raw, "timestamp"):
+            return float(raw.timestamp())
+        try:
+            return float(raw or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    mongo_items.sort(key=_sort_key, reverse=True)
     return {
         "ok": True,
         "items": mongo_items[:lim],
