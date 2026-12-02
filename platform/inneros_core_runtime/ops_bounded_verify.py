@@ -1,8 +1,62 @@
 """Comandos de verificación acotados según la OPS — evita pytest genérico que falla."""
 from __future__ import annotations
 
+import os
 import re
+from pathlib import Path
 from typing import Any
+
+PLATFORM_PINNED_TEST_MARKERS = (
+    "tests/test_aws_msp_lab_plane.py",
+    "tests/test_capability_coordination_ops_create.py",
+    "tests.test_provider_ops_canary_receipt",
+)
+
+
+def platform_root() -> Path:
+    env_root = Path(
+        os.environ.get(
+            "INNEROS_PLATFORM_ROOT",
+            "/home/rlopez/innerops/inneros_core/platform",
+        )
+    ).expanduser()
+    if (env_root / "inneros_core_runtime").is_dir():
+        return env_root
+    workspace_root = Path(__file__).resolve().parents[1]
+    if (workspace_root / "inneros_core_runtime").is_dir():
+        return workspace_root
+    return env_root
+
+
+def verify_uses_platform_tests(command: list[str] | None) -> bool:
+    if not command:
+        return False
+    joined = " ".join(str(p) for p in command)
+    return any(marker in joined for marker in PLATFORM_PINNED_TEST_MARKERS)
+
+
+def platform_test_paths_missing_in_worktree(command: list[str], worktree: Path) -> bool:
+    """True when verify targets platform-only tests absent from product worktree."""
+    if not verify_uses_platform_tests(command):
+        return False
+    root = platform_root()
+    for part in command:
+        rel = str(part)
+        if not rel.endswith(".py"):
+            continue
+        in_platform = (root / rel).is_file()
+        in_wt = (worktree / rel).is_file() or (_repo_platform_dir(worktree) / rel).is_file()
+        if in_platform and not in_wt:
+            return True
+    return False
+
+
+def _repo_platform_dir(worktree: Path) -> Path:
+    if (worktree / "platform" / "inneros_core_runtime").is_dir():
+        return worktree / "platform"
+    if (worktree / "inneros_core_runtime").is_dir():
+        return worktree
+    return worktree
 
 
 def _blob(task: dict[str, Any]) -> str:

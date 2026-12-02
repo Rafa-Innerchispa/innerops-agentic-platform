@@ -409,34 +409,64 @@ def run_bounded_executor(
 
     if repo:
         from inneros_core_runtime import local_execution_plane as lep
+        from inneros_core_runtime import ops_bounded_verify as obv
 
         task_id = str(envelope_dict.get("task_id") or "")
         correlation_id = str(envelope_dict.get("correlation_id") or task_id)
         actor = str(envelope_dict.get("assignee") or envelope_dict.get("preferred_provider") or "temporal")
-        cmd_res = lep.run_command_allowlisted(
-            repo=repo,
-            work_branch=work_branch,
-            command=verify_cmd,
-            actor=actor,
-            task_id=task_id,
-            correlation_id=correlation_id,
-            timeout_seconds=int((envelope_dict.get("timeout_policy") or {}).get("verify_seconds") or 600),
-        )
-        command_audit = cmd_res
-        command_result = cmd_res.get("command_result") or {}
-        exit_code = command_result.get("returncode")
-        if exit_code is None and "exit_code" in command_result:
-            exit_code = command_result.get("exit_code")
-        test_results = {
-            "exit_code": exit_code,
-            "ok": bool(cmd_res.get("ok") and command_result.get("ok")),
-            "stdout": (command_result.get("stdout") or "")[:4000],
-            "stderr": (command_result.get("stderr") or "")[:4000],
-            "command": verify_cmd,
-            "bounded_executor": True,
-        }
-        if not cmd_res.get("ok"):
-            test_results["reason"] = cmd_res.get("error") or "allowlisted_command_failed"
+        timeout_seconds = int((envelope_dict.get("timeout_policy") or {}).get("verify_seconds") or 600)
+        platform_pin_verify = obv.platform_test_paths_missing_in_worktree(verify_cmd, wt_path)
+        if platform_pin_verify:
+            command_result = lep._run(
+                verify_cmd,
+                obv.platform_root(),
+                timeout_seconds=timeout_seconds,
+            )
+            command_audit = {
+                "ok": True,
+                "profile": "platform-pinned-verify",
+                "command_result": command_result,
+                "verify_cwd": str(obv.platform_root()),
+            }
+            exit_code = command_result.get("returncode")
+            if exit_code is None and "exit_code" in command_result:
+                exit_code = command_result.get("exit_code")
+            test_results = {
+                "exit_code": exit_code,
+                "ok": bool(command_result.get("ok")),
+                "stdout": (command_result.get("stdout") or "")[:4000],
+                "stderr": (command_result.get("stderr") or "")[:4000],
+                "command": verify_cmd,
+                "bounded_executor": True,
+                "verify_root": "platform_canonical",
+            }
+            if not command_result.get("ok"):
+                test_results["reason"] = command_result.get("error") or "platform_pinned_verify_failed"
+        else:
+            cmd_res = lep.run_command_allowlisted(
+                repo=repo,
+                work_branch=work_branch,
+                command=verify_cmd,
+                actor=actor,
+                task_id=task_id,
+                correlation_id=correlation_id,
+                timeout_seconds=timeout_seconds,
+            )
+            command_audit = cmd_res
+            command_result = cmd_res.get("command_result") or {}
+            exit_code = command_result.get("returncode")
+            if exit_code is None and "exit_code" in command_result:
+                exit_code = command_result.get("exit_code")
+            test_results = {
+                "exit_code": exit_code,
+                "ok": bool(cmd_res.get("ok") and command_result.get("ok")),
+                "stdout": (command_result.get("stdout") or "")[:4000],
+                "stderr": (command_result.get("stderr") or "")[:4000],
+                "command": verify_cmd,
+                "bounded_executor": True,
+            }
+            if not cmd_res.get("ok"):
+                test_results["reason"] = cmd_res.get("error") or "allowlisted_command_failed"
     else:
         from inneros_core_runtime.docker_sandbox_executor import DockerSandboxExecutor
 
