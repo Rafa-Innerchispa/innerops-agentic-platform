@@ -109,16 +109,9 @@ def _task_id() -> str:
 
 def _normalize_repo_ref(repo: str | None) -> str | None:
     """Accept owner/name or https://github.com/owner/name(.git) for execution plane."""
-    if not repo:
-        return None
-    ref = str(repo).strip().rstrip("/")
-    for prefix in ("https://github.com/", "http://github.com/", "git@github.com:"):
-        if ref.startswith(prefix):
-            ref = ref[len(prefix) :]
-            break
-    if ref.endswith(".git"):
-        ref = ref[:-4]
-    return ref or None
+    from inneros_core_runtime import ops_create_binding_validate as ocbv
+
+    return ocbv.canonicalize_repo_ref(repo)
 
 
 def bump_revision(*, reason: str, source: str = "system", current_priority: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -658,6 +651,23 @@ def create_ops_task(
     from inneros_core_runtime import ops_task_admission as ota
 
     doc = ota.normalize_ops_admission(doc)
+
+    from inneros_core_runtime import ops_create_binding_validate as ocbv
+
+    binding_val = ocbv.validate_ops_binding(doc)
+    doc = binding_val.get("task") or doc
+    if not binding_val.get("ok"):
+        blockers = binding_val.get("blockers") or []
+        primary = str((blockers[0] or {}).get("code") or "binding_blocked")
+        doc["status"] = "blocked"
+        doc["claim_error"] = primary
+        doc["binding_blockers"] = blockers
+        doc["do_not_auto_dispatch"] = True
+        payload = dict(doc.get("payload") or {})
+        payload["binding_validation"] = binding_val
+        doc["payload"] = payload
+    elif str(doc.get("status") or "").lower() == "queued":
+        doc.setdefault("status", "queued")
 
     from inneros_core_runtime import durable_coordination_spine
 

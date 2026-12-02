@@ -51,17 +51,40 @@ def _email_lifecycle_noise(task: dict[str, Any]) -> bool:
     }
 
 
-def _dedupe_seen(task_id: str, event: str, *, force: bool = False) -> bool:
-    if force or not task_id:
+def _dedupe_seen(task_id: str, event: str) -> bool:
+    if not task_id:
         return False
     from raphiia_openai import mongo_store
 
     col = mongo_store.get_db()["ralfia_owner_push_dedupe"]
     key = f"{task_id}:{event}"
+    return col.find_one({"_id": key}) is not None
+
+
+def _dedupe_mark_sent(
+    task_id: str,
+    event: str,
+    *,
+    ntfy_id: str = "",
+    publish_ok: bool = False,
+) -> None:
+    if not task_id or not publish_ok:
+        return
+    from raphiia_openai import mongo_store
+
+    col = mongo_store.get_db()["ralfia_owner_push_dedupe"]
+    key = f"{task_id}:{event}"
     if col.find_one({"_id": key}):
-        return True
-    col.insert_one({"_id": key, "task_id": task_id, "event": event, "created_at": __import__("time").time()})
-    return False
+        return
+    col.insert_one(
+        {
+            "_id": key,
+            "task_id": task_id,
+            "event": event,
+            "ntfy_id": ntfy_id or None,
+            "created_at": __import__("time").time(),
+        }
+    )
 
 
 def notify_lifecycle(
@@ -78,7 +101,7 @@ def notify_lifecycle(
         return {"ok": False, "skipped": "email_lifecycle_muted", "task_id": str(task.get("task_id") or "")}
     ev = (event or "").strip().lower() or str(task.get("status") or "update").lower()
     tid = str(task.get("task_id") or "")
-    if _dedupe_seen(tid, ev, force=force):
+    if not force and _dedupe_seen(tid, ev):
         return {"ok": False, "skipped": "duplicate_lifecycle", "task_id": tid, "event": ev}
     label, priority, tags = EVENT_LABELS.get(ev, ("OPS", "default", ["bell"]))
     alias = msgfmt.task_code(task)
@@ -100,7 +123,7 @@ def notify_lifecycle(
             )
     except Exception:
         pass
-    return ntfy.publish(
+    out = ntfy.publish(
         msg[:3800],
         title=title,
         tags=tags,
@@ -108,3 +131,7 @@ def notify_lifecycle(
         click=_click(tid) if tid else "",
         extras={"task_id": tid, "event": ev, "channel": "inneros_lifecycle"},
     )
+    publish_ok = bool(out.get("ok")) and (bool(out.get("id")) or not os.getenv("NTFY_REQUIRE_PUBLISH_ID", "0").strip() in {"1", "true", "yes"})
+    if force or publish_ok:
+        _dedupe_mark_sent(tid, ev, ntfy_id=str(out.get("id") or ""), publish_ok=publish_ok or bool(force))
+    return out

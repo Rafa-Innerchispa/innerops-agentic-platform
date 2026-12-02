@@ -35,3 +35,9 @@ def test_aws_msp_verify_plane_test():
     cmd = obv.resolve_bounded_verify_command(task, platform_python="/usr/bin/python3")
     assert cmd
     assert "test_aws_msp_lab_plane" in " ".join(cmd)
+    assert obv.verify_uses_platform_tests(cmd) is True
+
+
+def test_device_fabric_verify_not_selected():
+    task = {"title": "Bellini preflight solo lectura", "objective": "device fabric kantech"}
+    assert obv.resolve_bounded_verify_command(task, platform_python="/usr/bin/python3") is None

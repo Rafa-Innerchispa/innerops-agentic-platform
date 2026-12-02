@@ -70,11 +70,22 @@ def _infer_repo_from_task(task: dict[str, Any]) -> str:
     repo = str(task.get("repo") or "").strip()
     if repo:
         return repo
-    blob = " ".join(str(task.get(key) or "") for key in ("objective", "title", "description"))
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    for key in ("canonical_repo", "binding_repo", "related_project"):
+        hint = str(payload.get(key) or "").strip()
+        if hint and "/" in hint:
+            return hint
+    blob = "\n".join(str(task.get(key) or "") for key in ("objective", "title", "description"))
+    explicit = re.search(
+        r"(?:^|\n)\s*(?:repo|repository)\s*:\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)",
+        blob,
+        re.I,
+    )
+    if explicit:
+        return explicit.group(1).strip().rstrip(").,;")
     patterns = (
-        r"(?:repo|repository|private repo)\s+([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)",
         r"github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)",
-        r"\b([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)\b",
+        r"(?:repo|repository|private repo)\s+([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)",
     )
     for pat in patterns:
         m = re.search(pat, blob, re.I)
@@ -82,7 +93,7 @@ def _infer_repo_from_task(task: dict[str, Any]) -> str:
             candidate = m.group(1).strip().rstrip(").,;")
             if "/" in candidate and not candidate.startswith("http"):
                 owner, name = candidate.split("/", 1)
-                if owner.lower() in {"competencia", "carril", "correo", "fleet", "canary"}:
+                if owner.lower() in {"competencia", "carril", "correo", "fleet", "canary", "home", "owner"}:
                     continue
                 if not re.fullmatch(r"^[A-Za-z0-9_.-]+$", owner):
                     continue
