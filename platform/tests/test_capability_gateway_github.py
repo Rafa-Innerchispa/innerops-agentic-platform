@@ -233,6 +233,78 @@ class CapabilityGatewayGithubTests(unittest.TestCase):
         self.assertEqual(out["status"], 403)
         self.assertEqual(out["error"], "PUBLIC_TRANSITION_FORBIDDEN")
 
+    @patch.object(gh_auth.mongo_store, "get_db", side_effect=RuntimeError("offline-unit-test"))
+    def test_owner_approval_link_lifecycle_without_fabricated_token(self, _db) -> None:
+        from urllib.parse import parse_qs, urlparse
+
+        req = gh_cap.github_repo_authorization_handler(
+            {
+                "action": "request_owner_approval",
+                "owner": "Rafa-Innerchispa",
+                "name": "innerchispa-governance-compliance",
+                "actor": "chatgpt",
+                "ttl_minutes": 30,
+                "correlation_id": "REVENUE-ENGINE-MCP-UNBLOCK-20261202",
+            },
+            {},
+        )
+        self.assertTrue(req["ok"])
+        self.assertEqual(req["status"], "pending_owner_approval")
+        self.assertEqual(req["visibility"], "private")
+        auth_id = req["auth_id"]
+        self.assertIn("/owner-ops/github-decide?", req["approve_url"])
+
+        # Pending grant MUST be rejected before owner approval
+        pre = gh_auth.validate_github_authorization(
+            auth_id=auth_id,
+            actor="chatgpt",
+            owner="Rafa-Innerchispa",
+            repo="innerchispa-governance-compliance",
+        )
+        self.assertFalse(pre["ok"])
+        self.assertEqual(pre["status"], 403)
+        self.assertEqual(pre["error"], "GRANT_PENDING_OWNER_APPROVAL")
+
+        # Forged HMAC token MUST be rejected
+        qs = parse_qs(urlparse(req["approve_url"]).query)
+        forged = gh_auth.decide_github_owner_approval(
+            auth_id=auth_id,
+            nonce=qs["nonce"][0],
+            decision="approve",
+            token="00000000000000000000000000000000",
+        )
+        self.assertFalse(forged["ok"])
+        self.assertEqual(forged["error"], "invalid_token")
+
+        # Valid signed owner approve activates grant once
+        approved = gh_auth.decide_github_owner_approval(
+            auth_id=auth_id,
+            nonce=qs["nonce"][0],
+            decision="approve",
+            token=qs["token"][0],
+        )
+        self.assertTrue(approved["ok"])
+        self.assertEqual(approved["status"], "active")
+
+        # Replay decision MUST fail
+        replay_dec = gh_auth.decide_github_owner_approval(
+            auth_id=auth_id,
+            nonce=qs["nonce"][0],
+            decision="approve",
+            token=qs["token"][0],
+        )
+        self.assertFalse(replay_dec["ok"])
+        self.assertEqual(replay_dec["error"], "decision_already_resolved")
+
+        # Now validation passes for exact actor/owner/repo/private
+        post = gh_auth.validate_github_authorization(
+            auth_id=auth_id,
+            actor="chatgpt",
+            owner="Rafa-Innerchispa",
+            repo="innerchispa-governance-compliance",
+        )
+        self.assertTrue(post["ok"])
+
 
 if __name__ == "__main__":
     unittest.main()

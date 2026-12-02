@@ -118,7 +118,11 @@ def request_github_authorization(
                 "ok": False,
                 "status": 403,
                 "error": "OWNER_APPROVAL_REQUIRED",
-                "message": "A valid owner approval_token (min 8 characters) or authorized owner actor is required.",
+                "message": (
+                    "A valid owner approval_token (min 8 characters) or authenticated owner approval link is required. "
+                    "Never fabricate approval_token; call github.repo.authorization.v1 with action='request_owner_approval' "
+                    "to generate an authenticated one-time owner approval link."
+                ),
             }
 
     ttl = max(5, min(int(ttl_minutes or 30), 120))
@@ -221,6 +225,14 @@ def validate_github_authorization(
             "status": 403,
             "error": "GRANT_NOT_FOUND",
             "message": f"Authorization grant '{auth_id_clean}' not found in registry.",
+        }
+
+    if doc.get("status") == "pending_owner_approval":
+        return {
+            "ok": False,
+            "status": 403,
+            "error": "GRANT_PENDING_OWNER_APPROVAL",
+            "message": f"Grant '{auth_id_clean}' is awaiting authenticated owner approval and cannot be executed yet.",
         }
 
     if doc.get("status") != "active" or doc.get("consumed"):
@@ -425,3 +437,257 @@ def revoke_github_authorization(auth_id: str, actor: str = "chatgpt") -> dict[st
         return {"ok": False, "error": "GRANT_NOT_ACTIVE_OR_NOT_FOUND", "auth_id": auth_id_clean}
 
     return {"ok": True, "auth_id": auth_id_clean, "status": "revoked"}
+
+
+def request_github_owner_approval(
+    *,
+    owner: str,
+    repo: str,
+    action: str = "create_private_repo",
+    visibility: str = "private",
+    actor: str = "chatgpt",
+    ttl_minutes: int = 30,
+    task_id: str = "",
+    correlation_id: str = "",
+    notify_owner: bool = True,
+) -> dict[str, Any]:
+    """Create a pending one-time grant and signed owner approval link (never fabricates approval_token)."""
+    try:
+        owner_clean, repo_clean = validate_owner_repo(owner, repo)
+    except Exception as exc:
+        return {"ok": False, "status": 400, "error": "INVALID_SCOPE", "message": str(exc)}
+
+    vis_clean = (visibility or "private").lower().strip()
+    if vis_clean != "private":
+        return {
+            "ok": False,
+            "status": 403,
+            "error": "PUBLIC_VISIBILITY_PROHIBITED",
+            "message": "Only private repositories may be requested for owner approval.",
+        }
+
+    action_clean = (action or "create_private_repo").lower().strip()
+    if action_clean not in {"create_private_repo"}:
+        return {
+            "ok": False,
+            "status": 400,
+            "error": "UNSUPPORTED_ACTION",
+            "message": f"Action '{action_clean}' is not supported for owner approval links.",
+        }
+
+    actor_clean = (actor or "chatgpt").strip()
+    ttl = max(5, min(int(ttl_minutes or 30), 120))
+    now = datetime.now(timezone.utc)
+    expires_at = (now + timedelta(minutes=ttl)).isoformat()
+    auth_id = f"gh_auth_{secrets.token_hex(6)}"
+    nonce = secrets.token_hex(12)
+
+    from inneros_core_runtime.owner_push_tokens import public_base_url, sign_decision
+
+    base = public_base_url()
+    approve_tok = sign_decision(task_id=auth_id, nonce=nonce, decision="approve")
+    cancel_tok = sign_decision(task_id=auth_id, nonce=nonce, decision="cancel")
+    approve_url = f"{base}/owner-ops/github-decide?auth_id={auth_id}&nonce={nonce}&decision=approve&token={approve_tok}"
+    cancel_url = f"{base}/owner-ops/github-decide?auth_id={auth_id}&nonce={nonce}&decision=cancel&token={cancel_tok}"
+
+    doc = {
+        "auth_id": auth_id,
+        "owner": owner_clean,
+        "repo": repo_clean,
+        "action": action_clean,
+        "visibility": "private",
+        "actor": actor_clean,
+        "approved_by": None,
+        "approved_at": None,
+        "owner_authorization_channel": None,
+        "nonce": nonce,
+        "status": "pending_owner_approval",
+        "consumed": False,
+        "consumed_at": None,
+        "consumed_by": None,
+        "idempotency_key": None,
+        "created_at": now.isoformat(),
+        "expires_at": expires_at,
+        "ttl_minutes": ttl,
+        "task_id": task_id,
+        "correlation_id": correlation_id,
+        "audit_trail": [
+            {
+                "timestamp": now.isoformat(),
+                "event": "owner_approval_requested",
+                "actor": actor_clean,
+                "scope": f"{owner_clean}/{repo_clean}",
+                "action": action_clean,
+                "visibility": "private",
+            }
+        ],
+    }
+
+    persisted_mongo = False
+    try:
+        db = mongo_store.get_db()
+        db[GITHUB_AUTH_COL].insert_one(dict(doc))
+        persisted_mongo = True
+    except Exception:
+        with _MEMORY_LOCK:
+            _MEMORY_GRANTS[auth_id] = dict(doc)
+
+    notify_result: dict[str, Any] = {"skipped": not notify_owner or bool(os.getenv("PYTEST_CURRENT_TEST"))}
+    if notify_owner and not os.getenv("PYTEST_CURRENT_TEST"):
+        try:
+            from inneros_core_runtime.notifications import inneros_ntfy_client as ntfy
+
+            ntfy_out = ntfy.publish(
+                (
+                    f"Solicitud de repo PRIVADO GitHub (1 solo uso · TTL {ttl} min)\n"
+                    f"Repo: {owner_clean}/{repo_clean}\n"
+                    f"Actor: {actor_clean} · Grant: {auth_id}\n"
+                    f"Correlación: {correlation_id or '-'}"
+                ),
+                title=f"GitHub Repo Privado: {repo_clean}",
+                tags=["lock", "key"],
+                priority="high",
+                click=approve_url,
+                actions=[
+                    {"action": "http", "label": "Aprobar repo privado", "url": approve_url, "clear": True},
+                    {"action": "http", "label": "Cancelar", "url": cancel_url, "clear": True},
+                ],
+                extras={"auth_id": auth_id, "repo": f"{owner_clean}/{repo_clean}", "channel": "inneros_push"},
+            )
+            notify_result = {"ok": bool(ntfy_out.get("ok")), "channel": "inneros_push", "ntfy_id": ntfy_out.get("id")}
+        except Exception as exc:
+            notify_result = {"ok": False, "error": str(exc)[:200]}
+
+    return {
+        "ok": True,
+        "auth_id": auth_id,
+        "owner": owner_clean,
+        "repo": repo_clean,
+        "full_repo": f"{owner_clean}/{repo_clean}",
+        "action": action_clean,
+        "visibility": "private",
+        "actor": actor_clean,
+        "status": "pending_owner_approval",
+        "ttl_minutes": ttl,
+        "expires_at": expires_at,
+        "persisted_mongo": persisted_mongo,
+        "approve_url": approve_url,
+        "cancel_url": cancel_url,
+        "owner_notification": notify_result,
+        "next_steps": {
+            "owner_action": "Owner must open approve_url (or tap Aprobar in InnerOS Push) to activate this one-time private grant.",
+            "poll_status": {
+                "capability_id": "github.repo.authorization.v1",
+                "parameters": {"action": "check", "auth_id": auth_id},
+            },
+            "create_after_approval": {
+                "capability_id": "github.repo.create.private.v1",
+                "parameters": {"owner": owner_clean, "name": repo_clean, "auth_id": auth_id, "dry_run": False},
+            },
+        },
+        "message": (
+            f"Pending owner approval created ({auth_id}) for private repo {owner_clean}/{repo_clean}. "
+            "Execution remains blocked until owner approves via the signed link."
+        ),
+    }
+
+
+def decide_github_owner_approval(
+    *,
+    auth_id: str,
+    nonce: str,
+    decision: str,
+    token: str,
+    approved_by: str = "RAFAEL",
+    channel: str = "inneros_push",
+) -> dict[str, Any]:
+    """Authenticate an HMAC-signed owner approval/cancellation click for a pending GitHub grant."""
+    auth_id_clean = (auth_id or "").strip()
+    nonce_clean = (nonce or "").strip()
+    decision_clean = (decision or "").strip().lower()
+    if decision_clean not in {"approve", "cancel"}:
+        return {"ok": False, "status": 400, "error": "invalid_decision"}
+
+    from inneros_core_runtime.owner_push_tokens import verify_decision
+
+    if not verify_decision(task_id=auth_id_clean, nonce=nonce_clean, decision=decision_clean, token=token):
+        return {"ok": False, "status": 403, "error": "invalid_token"}
+
+    now_iso = _now_iso()
+    new_status = "active" if decision_clean == "approve" else "revoked"
+    event_name = "owner_approved_grant" if decision_clean == "approve" else "owner_cancelled_grant"
+
+    # Lookup first to distinguish expired/already_decided cleanly
+    doc = None
+    using_mongo = False
+    try:
+        db = mongo_store.get_db()
+        doc = db[GITHUB_AUTH_COL].find_one({"auth_id": auth_id_clean}, {"_id": 0})
+        using_mongo = doc is not None
+    except Exception:
+        pass
+    if not doc:
+        with _MEMORY_LOCK:
+            doc = dict(_MEMORY_GRANTS[auth_id_clean]) if auth_id_clean in _MEMORY_GRANTS else None
+
+    if not doc:
+        return {"ok": False, "status": 404, "error": "decision_not_found_or_expired"}
+    if doc.get("nonce") != nonce_clean:
+        return {"ok": False, "status": 403, "error": "invalid_nonce"}
+    if doc.get("status") != "pending_owner_approval":
+        return {"ok": False, "status": 409, "error": "decision_already_resolved", "current_status": doc.get("status")}
+    if now_iso > str(doc.get("expires_at") or ""):
+        return {"ok": False, "status": 410, "error": "decision_not_found_or_expired"}
+
+    patch = {
+        "status": new_status,
+        "approved_by": approved_by if decision_clean == "approve" else None,
+        "approved_at": now_iso if decision_clean == "approve" else None,
+        "revoked_at": now_iso if decision_clean == "cancel" else None,
+        "revoked_by": approved_by if decision_clean == "cancel" else None,
+        "owner_authorization_channel": channel,
+    }
+    audit_entry = {
+        "timestamp": now_iso,
+        "event": event_name,
+        "approved_by": approved_by,
+        "channel": channel,
+        "scope": f"{doc.get('owner')}/{doc.get('repo')}",
+    }
+
+    updated = False
+    if using_mongo:
+        try:
+            db = mongo_store.get_db()
+            res = db[GITHUB_AUTH_COL].update_one(
+                {"auth_id": auth_id_clean, "nonce": nonce_clean, "status": "pending_owner_approval"},
+                {"$set": patch, "$push": {"audit_trail": audit_entry}},
+            )
+            updated = res.modified_count == 1
+        except Exception:
+            updated = False
+    else:
+        with _MEMORY_LOCK:
+            mem = _MEMORY_GRANTS.get(auth_id_clean)
+            if mem and mem.get("nonce") == nonce_clean and mem.get("status") == "pending_owner_approval":
+                mem.update(patch)
+                mem.setdefault("audit_trail", []).append(audit_entry)
+                updated = True
+
+    if not updated:
+        return {"ok": False, "status": 409, "error": "decision_already_resolved"}
+
+    return {
+        "ok": True,
+        "auth_id": auth_id_clean,
+        "decision": decision_clean,
+        "status": new_status,
+        "owner": doc.get("owner"),
+        "repo": doc.get("repo"),
+        "full_repo": f"{doc.get('owner')}/{doc.get('repo')}",
+        "actor": doc.get("actor"),
+        "visibility": doc.get("visibility"),
+        "expires_at": doc.get("expires_at"),
+        "approved_by": approved_by if decision_clean == "approve" else None,
+        "channel": channel,
+    }

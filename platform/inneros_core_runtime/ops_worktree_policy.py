@@ -33,7 +33,22 @@ _LANE_TITLE_SEGMENTS = frozenset(
 
 # Owners que nunca son organizaciones GitHub reales en inferencia.
 _FALSE_REPO_OWNERS = frozenset(
-    {"competencia", "carril", "correo", "fleet", "canary", "externo", "home", "owner", "dot"}
+    {
+        "competencia",
+        "carril",
+        "correo",
+        "fleet",
+        "canary",
+        "externo",
+        "home",
+        "owner",
+        "dot",
+        "mensajes",
+        "tareas",
+        "ramas",
+        "archivos",
+        "datos",
+    }
 )
 
 
