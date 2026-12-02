@@ -307,7 +307,10 @@ def _default_verify_command(envelope_dict: Dict[str, Any]) -> List[str]:
     if isinstance(tests, list) and tests:
         paths = [str(t) for t in tests]
     else:
-        paths = list(DEFAULT_OFFLINE_VERIFY)
+        repo_name = str(envelope_dict.get("repo") or "")
+        # This bridge suite only exists in the InnerOS platform repository.
+        # External product repositories must verify their own tests instead.
+        paths = list(DEFAULT_OFFLINE_VERIFY) if "innerops-agentic-platform" in repo_name else []
     repo = str(envelope_dict.get("repo") or "")
     cmd = ["python3", "-m", "pytest", *paths, "-q"]
     if "innerops-agentic-platform" in repo:
@@ -370,7 +373,9 @@ def run_bounded_executor(
         )
 
     # Bridge sync is not a substitute for product code from the model.
-    sync_bridge = bool(envelope_dict.get("sync_bridge_artifacts", True))
+    # Never copy the platform Temporal runtime into an unrelated product repo
+    # merely because a task has no model output. That was polluting AWS MSP worktrees.
+    sync_bridge = bool(envelope_dict.get("sync_bridge_artifacts", "innerops-agentic-platform" in repo))
     if task_class == "coding" and model_text:
         sync_bridge = bool(envelope_dict.get("sync_bridge_artifacts", False))
     touched = sync_bridge_artifacts(wt_path) if repo and sync_bridge else []
@@ -390,7 +395,9 @@ def run_bounded_executor(
         if generated_tests:
             verify_envelope = {
                 **envelope_dict,
-                "verify_tests": list(DEFAULT_OFFLINE_VERIFY) + generated_tests,
+                "verify_tests": (
+                    list(DEFAULT_OFFLINE_VERIFY) if "innerops-agentic-platform" in repo else []
+                ) + generated_tests,
             }
     verify_cmd = _default_verify_command(verify_envelope)
     test_results: Dict[str, Any] = {
