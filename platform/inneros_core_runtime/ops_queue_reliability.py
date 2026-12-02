@@ -126,11 +126,14 @@ def reconcile_stale_claims(*, limit: int = 20) -> dict[str, Any]:
         claimed_at = _parse_ts(task.get("claimed_at"))
         has_error = bool(str(task.get("claim_error") or "").strip())
         no_exec = not task.get("provider_execution_started_at") and not task.get("headless_execution_pid")
+        ghost_started = bool(task.get("provider_execution_started_at")) and not task.get("headless_execution_pid")
         stale_time = claimed_at is not None and claimed_at < cutoff
-        if not has_error and not stale_time:
+        if not has_error and not stale_time and not (ghost_started and stale_time):
             continue
-        if has_error or (no_exec and stale_time):
+        if has_error or (no_exec and stale_time) or (ghost_started and stale_time):
             reason = str(task.get("claim_error") or "stale_claim_no_execution")
+            if ghost_started and not has_error:
+                reason = "ghost_execution_started_without_pid"
             ior._release_claim(  # noqa: SLF001 — reconciler compartido con runner
                 db,
                 tid,
