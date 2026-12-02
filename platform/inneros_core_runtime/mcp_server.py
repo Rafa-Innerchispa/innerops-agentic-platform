@@ -50,6 +50,11 @@ class OpsTaskToolResult(TypedDict, total=False):
     task: dict[str, Any]
     task_id: str
     correlation_id: str
+    human_task_id: str
+    source_message_id: str
+    owner_reference_line: str
+    owner_say_to_user_es: str
+    owner_reference: dict[str, Any]
     error: str
 
 
@@ -5646,6 +5651,10 @@ def create_ops_task(
     """Admite una orden formal mediante el workflow canónico de Temporal.
 
     execution_node: intel | amd | auto. Omitido → intel (default Antigravity/Codex).
+
+    Si el owner pidió algo en chat, pasa source_message_id del mensaje (msg_…) para que
+  panel de autorizaciones y pushes muestren la misma línea que cites al usuario
+    (owner_reference_line / owner_say_to_user_es en la respuesta).
     """
     from inneros_core_runtime import coordination_live as icl
 

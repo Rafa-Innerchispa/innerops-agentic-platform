@@ -6,6 +6,16 @@ function fmtTime(ts) {
   return d.toLocaleString("es-EC", { timeZone: TZ, dateStyle: "short", timeStyle: "short" }) + " (Guayaquil)";
 }
 
+function formatOwnerRef(item) {
+  if (item.owner_reference_line) return item.owner_reference_line;
+  const parts = [];
+  if (item.human_task_id) parts.push(item.human_task_id);
+  if (item.correlation_id && item.correlation_id !== item.task_id) parts.push(item.correlation_id);
+  if (item.source_message_id) parts.push(item.source_message_id);
+  if (item.task_id) parts.push(item.task_id);
+  return parts.join(" · ") || "?";
+}
+
 function switchTab(name) {
   document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
   document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("on", p.id === `panel-${name}`));
@@ -42,10 +52,11 @@ async function loadPending() {
       card.className = "card";
       const provider = item.provider || "?";
       const alias = item.human_task_id || "";
+      const ref = formatOwnerRef(item);
       card.innerHTML = `
         <div class="provider">${provider}<span class="badge pend">pendiente</span></div>
-        <div class="tid">${tid}</div>
-        ${alias ? `<div class="msg" style="margin-top:0.25rem">${alias}</div>` : ""}
+        <div class="tid">${ref}</div>
+        <div class="when" style="margin-top:0.25rem">Mismo ID que te da ChatGPT (Ref · mensaje · OPS)</div>
         <div class="msg">${(item.title || item.objective || "Autorizar ejecución IDE").toString().slice(0, 280)}</div>
         <div class="when">${fmtTime(item.created_at)}</div>
         <div class="row">
@@ -99,10 +110,11 @@ async function loadActive() {
       card.className = "card";
       const provider = String(item.assignee || "?").toUpperCase();
       const st = item.status || "?";
+      const ref = formatOwnerRef(item);
       card.innerHTML = `
         <div class="provider">${provider}<span class="badge ok">${st}</span></div>
-        <div class="tid">${item.task_id || "?"}</div>
-        <div class="msg">${item.human_task_id || item.correlation_id || ""}</div>
+        <div class="tid">${ref}</div>
+        <div class="msg" style="font-size:0.78rem;color:var(--muted)">${item.task_id || ""}${item.source_message_id ? " · " + item.source_message_id : ""}</div>
         <div class="msg" style="margin-top:0.35rem">${(item.title || "").slice(0, 220)}</div>
         <div class="when">Desde: ${item.from_agent || "?"} · ${fmtTime(item.updated_at || item.created_at)}</div>
       `;

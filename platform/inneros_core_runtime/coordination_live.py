@@ -732,6 +732,7 @@ def create_ops_task(
     except Exception:
         pass
     bump_revision(reason=f"create_ops_task: {tid}", source=from_agent)
+    owner_ref = hti.owner_reference_bundle(doc)
     return {
         "ok": True,
         "task_id": tid,
@@ -742,6 +743,15 @@ def create_ops_task(
         "owner_execution_summary": owner_summary,
         "execution_node": doc.get("target_execution_node"),
         "execution_node_reason": doc.get("execution_node_resolved_reason"),
+        "human_task_id": doc.get("human_task_id"),
+        "correlation_id": doc.get("correlation_id"),
+        "source_message_id": doc.get("source_message_id"),
+        "owner_reference": owner_ref,
+        "owner_reference_line": owner_ref.get("line"),
+        "owner_say_to_user_es": (
+            f"Orden OPS registrada. En autorizaciones busca: {owner_ref.get('short_line')}. "
+            f"{'Mismo hilo que mensaje ' + owner_ref['source_message_id'] + '.' if owner_ref.get('source_message_id') else ''}"
+        ).strip(),
         "task": doc,
     }
 

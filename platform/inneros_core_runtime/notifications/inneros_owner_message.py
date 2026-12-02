@@ -65,11 +65,18 @@ def format_owner_push(
     if corr and corr != "?" and corr != tid:
         title = f"{tid} · {corr[:36]} · {ev_label}"[:120]
 
-    lines = [
-        f"Línea de seguimiento (igual en todos los avisos): {corr}",
-    ]
+    try:
+        from inneros_core_runtime import human_task_id as hti
+
+        ref_line = hti.owner_reference_bundle(task).get("line") or corr
+    except Exception:
+        ref_line = corr
+    msg = str(task.get("source_message_id") or "").strip()
+    lines = [f"Seguimiento (mismo texto en ChatGPT y panel): {ref_line}"]
+    if msg:
+        lines.append(f"Mensaje coordinación: {msg}")
     if short and short != corr:
-        lines.append(f"Nombre interno: {short}")
+        lines.append(f"Ref corta: {short}")
     lines.append(f"Qué es: {title_raw[:200]}")
     lines.append(f"Quién pide: {from_agent} · Agente asignado: {provider}")
     lines.append(node_line)
