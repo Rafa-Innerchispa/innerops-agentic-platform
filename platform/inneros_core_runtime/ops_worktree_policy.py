@@ -65,6 +65,10 @@ def worktree_explicitly_optional(task: dict[str, Any]) -> bool:
     p = _payload(task)
     if p.get("repo_optional") is True:
         return True
+    if str(p.get("capability_plane") or "").strip() in {"github_mcp", "device_fabric", "capability_runtime"}:
+        return True
+    if str(task.get("execution_lane") or "").strip().lower() == "capability_runtime":
+        return True
     wtr = p.get("worktree_required")
     if wtr is False:
         return True
