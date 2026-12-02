@@ -94,6 +94,18 @@ def looks_like_home_or_runtime_ops(task: dict[str, Any]) -> bool:
 def looks_like_github_capability_ops(task: dict[str, Any]) -> bool:
     """GitHub/MCP/capability gateway — sin worktree local obligatorio."""
     text = _haystack(task)
+    if any(
+        m in text
+        for m in (
+            "innerops-agentic-platform",
+            "aws_msp.lab_",
+            "capability_search",
+            "worktree aislado",
+            "implementar en repo",
+            "hackathon",
+        )
+    ):
+        return False
     if not any(marker in text for marker in GITHUB_CAPABILITY_MARKERS):
         return False
     # Cambios de código en worktree (PR, patch en repo) siguen necesitando repo.
