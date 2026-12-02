@@ -181,6 +181,7 @@ def api_active(limit: int = 20):
                 "status": 1,
                 "assignee": 1,
                 "from_agent": 1,
+                "source_message_id": 1,
                 "updated_at": 1,
                 "created_at": 1,
             },
