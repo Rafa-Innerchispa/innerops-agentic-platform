@@ -610,3 +610,7 @@ register_aws_msp_lab_capabilities()
 from inneros_core_runtime.capability_gateway_coordination_ops import register_coordination_ops_capabilities
 
 register_coordination_ops_capabilities()
+
+from inneros_core_runtime.capability_gateway_github import register_github_capabilities
+
+register_github_capabilities(register_capability)
