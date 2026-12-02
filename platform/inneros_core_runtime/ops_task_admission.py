@@ -20,6 +20,26 @@ DEVICE_FABRIC_MARKERS = (
     "capacidades del device",
     "fabric de dispositivos",
 )
+HOME_OPS_MARKERS = (
+    "home assistant",
+    "encender",
+    "apagar",
+    "luces",
+    "luz ",
+    "light ",
+    "ghostbridge",
+    "ntfy",
+    "ha ",
+    "kasa",
+    "broadlink",
+    "enciende",
+    "apaga",
+    "frontal",
+    "frontend en el",
+    "sin commit",
+    "sin github",
+    "solo runtime",
+)
 IMPLEMENTATION_MARKERS = (
     "implement",
     "implementar",
@@ -31,6 +51,22 @@ IMPLEMENTATION_MARKERS = (
     "pull request",
     "refactor",
 )
+GITHUB_CAPABILITY_MARKERS = (
+    "github.repo",
+    "capability_gateway",
+    "capability.invoke",
+    "restaurar capacidad",
+    "regresión mcp",
+    "regresion mcp",
+    "capacidad directa",
+    "repo.create",
+    "create.private",
+    "crear repo privado",
+    "creación privada github",
+    "creacion privada github",
+    "mcp-capability",
+    "capability.mutation",
+)
 
 
 def _haystack(task: dict[str, Any]) -> str:
@@ -41,6 +77,69 @@ def _haystack(task: dict[str, Any]) -> str:
         str((task.get("payload") or {}).get("intent") or ""),
     ]
     return " ".join(parts).lower()
+
+
+def looks_like_home_or_runtime_ops(task: dict[str, Any]) -> bool:
+    text = _haystack(task)
+    if not any(marker in text for marker in HOME_OPS_MARKERS):
+        return False
+    # Explicit coding on a named repo still needs a worktree.
+    if re.search(r"github\.com/|Rafa-Innerchispa/", text, re.I) and any(
+        m in text for m in IMPLEMENTATION_MARKERS
+    ):
+        return False
+    return True
+
+
+def looks_like_github_capability_ops(task: dict[str, Any]) -> bool:
+    """GitHub/MCP/capability gateway — sin worktree local obligatorio."""
+    text = _haystack(task)
+    if any(
+        m in text
+        for m in (
+            "innerops-agentic-platform",
+            "aws_msp.lab_",
+            "capability_search",
+            "worktree aislado",
+            "implementar en repo",
+            "hackathon",
+        )
+    ):
+        return False
+    if not any(marker in text for marker in GITHUB_CAPABILITY_MARKERS):
+        return False
+    # Cambios de código en worktree (PR, patch en repo) siguen necesitando repo.
+    if any(marker in text for marker in ("abrir pr", "pull request", "merge ", "worktree", "git commit", "patch en repo")):
+        if not any(m in text for m in ("github.repo", "capability_gateway", "restaurar capacidad", "regresión mcp", "regresion mcp")):
+            return False
+    return True
+
+
+def _apply_no_worktree_capability(
+    doc: dict[str, Any],
+    *,
+    reason: str,
+    capability_plane: str,
+    keep_agentic_lane: bool = True,
+) -> dict[str, Any]:
+    from inneros_core_runtime import ops_worktree_policy as owp
+
+    payload = dict(doc.get("payload") or {})
+    payload["repo_optional"] = True
+    payload["worktree_required"] = False
+    payload["capability_plane"] = capability_plane
+    doc["payload"] = payload
+    doc["runtime_profile"] = doc.get("runtime_profile") or "capability_mutation_gated"
+    if not keep_agentic_lane:
+        doc["execution_lane"] = "capability_runtime"
+        doc["task_class"] = "operational"
+    doc["admission_normalized"] = reason
+    clean = owp.sanitize_repo_field(doc)
+    if clean:
+        doc["repo"] = clean
+    else:
+        doc.pop("repo", None)
+    return doc
 
 
 def looks_like_device_fabric_read(task: dict[str, Any]) -> bool:
@@ -69,7 +168,26 @@ the legacy normalize/repair behavior, covered by existing tests."""
 def normalize_ops_admission(task: dict[str, Any]) -> dict[str, Any]:
     """Apply admission defaults before Temporal/Mongo persist."""
     doc = dict(task)
-    if str(doc.get("execution_lane") or "").strip().lower() in _AGENTIC_PROTECTED_LANES:
+    if looks_like_github_capability_ops(doc):
+        return _apply_no_worktree_capability(
+            doc,
+            reason="github_capability_no_worktree",
+            capability_plane="github_mcp",
+            keep_agentic_lane=True,
+        )
+    if looks_like_home_or_runtime_ops(doc) and not str(doc.get("repo") or "").strip():
+        doc["task_class"] = "operational"
+        doc["execution_lane"] = "capability_runtime"
+        doc["runtime_profile"] = doc.get("runtime_profile") or "capability_mutation_gated"
+        doc["execution_policy"] = doc.get("execution_policy") or "local_first"
+        payload = dict(doc.get("payload") or {})
+        payload["repo_optional"] = True
+        payload["worktree_required"] = False
+        doc["payload"] = payload
+        doc["admission_normalized"] = "home_runtime_ops_no_repo"
+        if doc.get("project_id") and not doc.get("related_project"):
+            doc["related_project"] = doc["project_id"]
+    elif str(doc.get("execution_lane") or "").strip().lower() in _AGENTIC_PROTECTED_LANES:
         return doc
     if looks_like_device_fabric_read(doc):
         doc["task_class"] = "operational"
@@ -89,6 +207,31 @@ def normalize_ops_admission(task: dict[str, Any]) -> dict[str, Any]:
 
 def repair_misclassified_task(task: dict[str, Any]) -> dict[str, Any] | None:
     """Return Mongo $set patch when an existing task should be reclassified."""
+    if looks_like_github_capability_ops(task):
+        payload = dict(task.get("payload") or {})
+        if payload.get("repo_optional") is True and payload.get("worktree_required") is False:
+            return None
+        patched = _apply_no_worktree_capability(
+            dict(task),
+            reason="github_capability_no_worktree_repair",
+            capability_plane="github_mcp",
+            keep_agentic_lane=True,
+        )
+        patch: dict[str, Any] = {
+            "payload": patched.get("payload"),
+            "runtime_profile": patched.get("runtime_profile"),
+            "admission_normalized": patched.get("admission_normalized"),
+            "admission_repair_reason": "github_capability_no_worktree",
+        }
+        if patched.get("repo"):
+            patch["repo"] = patched["repo"]
+        else:
+            patch["repo"] = None
+        patch["claim_error"] = ""
+        patch["claim_error_detail"] = None
+        patch["consecutive_claim_failures"] = 0
+        patch["claim_backoff_until"] = None
+        return patch
     if str(task.get("execution_lane") or "").strip().lower() in _AGENTIC_PROTECTED_LANES:
         return None
     if not looks_like_device_fabric_read(task):

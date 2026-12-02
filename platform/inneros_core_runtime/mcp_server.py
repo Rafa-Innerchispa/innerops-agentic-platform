@@ -50,6 +50,11 @@ class OpsTaskToolResult(TypedDict, total=False):
     task: dict[str, Any]
     task_id: str
     correlation_id: str
+    human_task_id: str
+    source_message_id: str
+    owner_reference_line: str
+    owner_say_to_user_es: str
+    owner_reference: dict[str, Any]
     error: str
 
 
@@ -68,6 +73,7 @@ mcp = FastMCP(
         "Orquestador principal AG-25: ralfia_dispatch(mensaje, auto_execute=true). "
         "dispatch_local_agent ejecuta por defecto (dry_run=true solo preview). "
         "Al cerrar: log_coordination_event(agent=CHATGPT) + save_chatgpt_note o chatgpt/OUTBOX vía nota. "
+        "Tras create_ops_task SIEMPRE dile al owner owner_pocket_line o owner_say_to_user_es (msg_↔ops_), nunca solo msg_ o solo ops_. "
         "No hay OpenAI API en el servidor."
     ),
 )
@@ -5639,11 +5645,21 @@ def create_ops_task(
     source_message_id: str | None = None,
     conversation_ref: str | None = None,
     related_project: str | None = None,
+    execution_node: str | None = None,
+    objective: str | None = None,
+    payload: dict[str, Any] | None = None,
 ) -> OpsTaskToolResult:
-    """Admite una orden formal mediante el workflow canónico de Temporal."""
-    from raphiia_openai import coordination_live
+    """Admite una orden formal mediante el workflow canónico de Temporal.
 
-    return coordination_live.create_ops_task(
+    execution_node: intel | amd | auto. Omitido → intel (default Antigravity/Codex).
+
+    Si el owner pidió algo en chat, pasa source_message_id del mensaje (msg_…) para que
+  panel de autorizaciones y pushes muestren la misma línea que cites al usuario
+    (owner_reference_line / owner_say_to_user_es en la respuesta).
+    """
+    from inneros_core_runtime import coordination_live as icl
+
+    return icl.create_ops_task(
         assignee=assignee,
         title=title,
         checklist=checklist,
@@ -5666,6 +5682,9 @@ def create_ops_task(
         source_message_id=source_message_id,
         conversation_ref=conversation_ref,
         related_project=related_project,
+        execution_node=execution_node,
+        objective=objective,
+        payload=payload,
     )
 
 

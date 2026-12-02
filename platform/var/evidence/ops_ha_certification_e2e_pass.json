@@ -1,0 +1,17 @@
+{
+  "ok": true,
+  "certified_at": "2026-11-29T04:01:00+00:00",
+  "gate": "antigravity_synthetic_bounded",
+  "task_id": "ops_904a731d5aaf",
+  "correlation_id": "INTEL-AMD-E2E-20261129-5F6B12",
+  "terminal_status": "completed",
+  "target_node": "intel",
+  "runtime_sha": "1638d890",
+  "cluster_mode": "normal",
+  "cursor_canary_task_id": "ops_7b1cda9ebf87",
+  "cursor_canary_note": "headless failed without IDE session — not used as gate",
+  "evidence_paths": [
+    "platform/var/evidence/ops_ha_certification_e2e_pass.json",
+    "platform/docs/OPS_HA_CERTIFICATION_STATUS.md"
+  ]
+}

@@ -177,6 +177,60 @@ def attach_human_task_id(doc: dict[str, Any]) -> dict[str, Any]:
     return doc
 
 
+def owner_reference_bundle(task: dict[str, Any]) -> dict[str, str]:
+    """IDs que deben coincidir entre ChatGPT, panel owner y pushes."""
+    tid = str(task.get("task_id") or "").strip()
+    msg = str(task.get("source_message_id") or "").strip()
+    alias = str(task.get("human_task_id") or task.get("task_alias") or "").strip()
+    corr = str(task.get("correlation_id") or "").strip()
+    if not alias and (corr or tid):
+        alias = generate_human_task_id(correlation_id=corr or None, title=str(task.get("title") or ""))
+    short_tid = tid.replace("ops_", "")[:8] if tid else ""
+    parts: list[str] = []
+    if alias:
+        parts.append(alias)
+    if corr and corr not in {tid, alias}:
+        parts.append(corr)
+    if msg:
+        parts.append(msg)
+    if tid:
+        parts.append(tid)
+    line = " · ".join(parts)
+    short = f"{alias} · {tid}" if alias and tid else (tid or alias or corr or msg or "?")
+    if msg and tid:
+        pocket_line = f"{msg} ↔ {tid}"
+    elif msg:
+        pocket_line = msg
+    elif tid:
+        pocket_line = tid
+    else:
+        pocket_line = short
+    hint = (
+        "En Autorizaciones InnerOS usa la misma línea. "
+        "Mensaje (msg_) = tablón de coordinación; OPS (ops_) = orden ejecutable; "
+        f"Ref = nombre humano. {short}"
+    )
+    if msg:
+        hint += f" Vinculado al mensaje {msg}."
+    chatgpt_say = (
+        f"Orden registrada. En el móvil verás la OPS; en este chat el mensaje. "
+        f"Correlación única (copiar tal cual): {pocket_line}. "
+        f"Detalle: {line}."
+    )
+    return {
+        "human_task_id": alias,
+        "correlation_id": corr,
+        "source_message_id": msg,
+        "task_id": tid,
+        "line": line,
+        "short_line": short,
+        "pocket_line": pocket_line,
+        "short_ops_suffix": short_tid,
+        "hint_es": hint,
+        "owner_say_to_user_es": chatgpt_say,
+    }
+
+
 def owner_surface(task: dict[str, Any], *, related: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     alias = str(task.get("human_task_id") or task.get("task_alias") or generate_human_task_id(
         correlation_id=str(task.get("correlation_id") or ""),
@@ -186,6 +240,7 @@ def owner_surface(task: dict[str, Any], *, related: list[dict[str, Any]] | None 
     active = [t for t in siblings if str(t.get("status") or "").lower() in ACTIVE_STATUSES]
     historical = [t for t in siblings if t not in active]
     active_id = str((active[0] if active else task).get("task_id") or "")
+    refs = owner_reference_bundle(task)
     return {
         "human_task_id": alias,
         "title": task.get("title"),
@@ -193,6 +248,8 @@ def owner_surface(task: dict[str, Any], *, related: list[dict[str, Any]] | None 
         "assignee": task.get("assignee"),
         "active_ops_task_id": active_id or task.get("task_id"),
         "correlation_id": task.get("correlation_id"),
+        "source_message_id": task.get("source_message_id"),
+        "owner_reference_line": refs.get("line"),
         "workflow_id": task.get("workflow_id"),
         "run_id": task.get("run_id"),
         "technical": {
@@ -237,13 +294,16 @@ def format_telegram_owner_body(
         correlation_id=str(task.get("correlation_id") or ""),
         title=str(task.get("title") or ""),
     ))
+    refs = owner_reference_bundle(task)
     lines = [
         f"*{headline.strip()}*",
         "",
-        f"*Ref:* `{alias}`",
+        f"*Seguimiento:* `{refs.get('line') or alias}`",
         f"*Agente:* {provider.upper()}",
         f"*Qué:* {objective[:200]}",
     ]
+    if refs.get("source_message_id"):
+        lines.append(f"*Mensaje:* `{refs['source_message_id']}`")
     if spends.strip():
         lines.append(_escape_telegram_markdown(spends.strip()))
     if detail.strip():
@@ -283,13 +343,17 @@ def format_whatsapp_owner_body(
         for t in siblings
         if str(t.get("task_id")) != tid and str(t.get("status") or "").lower() in TERMINAL_STATUSES | {"blocked"}
     ]
+    msg = str(task.get("source_message_id") or "").strip()
     lines = [
         f"[{alias}]",
         f"Estado: {status}",
         f"Agente: {provider.upper()}",
         f"Tarea: {objective[:140]}",
+        f"Seguimiento: {owner_reference_bundle(task).get('line') or tid}",
         f"OPS actual: {tid}",
     ]
+    if msg:
+        lines.append(f"Mensaje origen: {msg}")
     if task.get("parent_task_id"):
         lines.append(f"Parent: {task.get('parent_task_id')}")
     if task.get("run_id"):

@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ayuda — InnerAuth</title>
+  <style>
+    :root {
+      --page-bg: #131314;
+      --card-bg: #1e1f20;
+      --card-border: #3c4043;
+      --text-primary: #e8eaed;
+      --text-secondary: #9aa0a6;
+      --link: #8ab4f8;
+      --input-bg: transparent;
+      --input-border: #5f6368;
+      --input-focus: #8ab4f8;
+      --btn-bg: #1a73e8;
+      --btn-hover: #1765cc;
+      --divider: #3c4043;
+      --error-bg: rgba(242, 139, 130, 0.08);
+      --error-text: #f28b82;
+      --banner-bg: #2d2e30;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Google Sans", Roboto, Arial, sans-serif;
+      background: var(--page-bg);
+      color: var(--text-primary);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px 56px;
+    }
+    .shell { width: 100%; max-width: 960px; }
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      overflow: hidden;
+      position: relative;
+    }
+    .card::before {
+      content: "";
+      display: block;
+      height: 3px;
+      background: var(--link);
+      opacity: 0.85;
+    }
+    .card-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 16px 24px 0;
+      font-size: 0.875rem;
+      color: var(--text-secondary);
+    }
+    .card-header strong { color: var(--text-primary); font-weight: 500; }
+    .card-body {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0;
+      padding: 8px 0 32px;
+    }
+    @media (max-width: 720px) {
+      .card-body { grid-template-columns: 1fr; }
+      .col-right { border-left: none !important; border-top: 1px solid var(--divider); padding-top: 24px !important; }
+    }
+    .col-left {
+      padding: 28px 40px 24px 40px;
+    }
+    .col-right {
+      padding: 28px 40px 24px 32px;
+      border-left: 1px solid var(--divider);
+    }
+    .brand-mark {
+      width: 40px;
+      height: 40px;
+      margin-bottom: 16px;
+      object-fit: contain;
+      display: block;
+    }
+    .brand-mark.hero {
+      width: 48px;
+      height: 48px;
+    }
+    .account-list { margin: 0 0 20px; padding: 0; list-style: none; }
+    .account-item {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 12px 8px;
+      border-radius: 4px;
+      border: 1px solid transparent;
+    }
+    .account-item.selected { background: var(--banner-bg); border-color: var(--card-border); }
+    .avatar {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: #5f6368;
+      color: var(--text-primary);
+      font-size: 1rem;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      text-transform: uppercase;
+    }
+    .account-meta { min-width: 0; }
+    .account-meta strong {
+      display: block;
+      font-size: 0.9375rem;
+      font-weight: 500;
+      color: var(--text-primary);
+    }
+    .account-meta span {
+      display: block;
+      font-size: 0.8125rem;
+      color: var(--text-secondary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .account-action {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin: 4px 0 16px;
+      padding: 8px;
+      color: var(--text-primary);
+      font-size: 0.875rem;
+      text-decoration: none;
+      border-radius: 4px;
+    }
+    .account-action:hover { background: var(--banner-bg); }
+    .field.hidden-field { display: none; }
+    .col-left h1 {
+      margin: 0 0 8px;
+      font-size: 2rem;
+      font-weight: 400;
+      line-height: 1.25;
+      letter-spacing: -0.02em;
+    }
+    .col-left .app-link {
+      color: var(--link);
+      text-decoration: none;
+      font-size: 0.875rem;
+    }
+    .col-left .app-link:hover { text-decoration: underline; }
+    .client-line {
+      margin: 20px 0 0;
+      font-size: 0.8125rem;
+      color: var(--text-secondary);
+      line-height: 1.5;
+    }
+    .client-line strong { color: var(--text-primary); font-weight: 500; }
+    .sso-banner {
+      margin-bottom: 16px;
+      padding: 12px 14px;
+      border-radius: 4px;
+      background: var(--banner-bg);
+      border: 1px solid var(--card-border);
+      font-size: 0.875rem;
+      color: var(--text-secondary);
+    }
+    .sso-banner strong { color: var(--text-primary); }
+    .error {
+      margin: 0 0 16px;
+      padding: 10px 12px;
+      border-radius: 4px;
+      font-size: 0.8125rem;
+      color: var(--error-text);
+      background: var(--error-bg);
+      border: 1px solid rgba(242, 139, 130, 0.25);
+    }
+    label {
+      display: block;
+      font-size: 0.75rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+      margin: 0 0 6px;
+    }
+    .field { margin-bottom: 20px; }
+    input[type="text"],
+    input[type="password"] {
+      width: 100%;
+      padding: 11px 14px;
+      font-size: 0.9375rem;
+      color: var(--text-primary);
+      background: var(--input-bg);
+      border: 1px solid var(--input-border);
+      border-radius: 4px;
+      outline: none;
+    }
+    input:focus {
+      border-color: var(--input-focus);
+      border-width: 2px;
+      padding: 10px 13px;
+    }
+    .btn-primary {
+      margin-top: 8px;
+      padding: 10px 24px;
+      font-size: 0.875rem;
+      font-weight: 500;
+      font-family: inherit;
+      color: #fff;
+      background: var(--btn-bg);
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .btn-primary:hover { background: var(--btn-hover); }
+    .btn-block { width: 100%; }
+    .fine-print {
+      margin-top: 24px;
+      font-size: 0.75rem;
+      line-height: 1.5;
+      color: var(--text-secondary);
+    }
+    .fine-print a { color: var(--link); text-decoration: none; }
+    .fine-print a:hover { text-decoration: underline; }
+    .page-footer {
+      width: 100%;
+      max-width: 960px;
+      margin-top: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+    }
+    .page-footer a {
+      color: var(--text-secondary);
+      text-decoration: none;
+      margin-left: 16px;
+    }
+    .page-footer a:hover { color: var(--link); }
+    .landing-copy { font-size: 0.9375rem; line-height: 1.6; color: var(--text-secondary); }
+    .landing-copy code {
+      font-size: 0.8125rem;
+      color: var(--text-primary);
+      background: #2d2e30;
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+    .status-pill {
+      display: inline-block;
+      font-size: 0.6875rem;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: 4px 8px;
+      border-radius: 4px;
+      border: 1px solid var(--card-border);
+      color: var(--text-secondary);
+      margin-bottom: 12px;
+    }
+    .hidden { display: none !important; }
+    .toggle-mode {
+      margin-top: 20px;
+      text-align: center;
+      font-size: 0.8125rem;
+      color: var(--text-secondary);
+    }
+    .toggle-mode a { color: var(--link); text-decoration: none; font-weight: 500; }
+    .toggle-mode a:hover { text-decoration: underline; }
+
+    .legal-shell { max-width: 720px; }
+    .legal-card { padding: 0 0 32px; }
+    .legal-body {
+      padding: 12px 40px 8px;
+      color: #c4c7c5;
+      font-size: 0.9375rem;
+      line-height: 1.65;
+    }
+    .legal-body h2 {
+      margin: 28px 0 10px;
+      font-size: 1.125rem;
+      font-weight: 500;
+      color: #e8eaed;
+    }
+    .legal-body p { margin: 0 0 14px; }
+    .legal-body ul { margin: 0 0 14px; padding-left: 1.25rem; }
+    .legal-body li { margin-bottom: 6px; }
+    .legal-body a { color: #8ab4f8; text-decoration: none; }
+    .legal-body a:hover { text-decoration: underline; }
+    .legal-meta {
+      margin: 0 40px 20px;
+      font-size: 0.8125rem;
+      color: #9aa0a6;
+    }
+    .legal-nav {
+      margin: 16px 40px 0;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 0.8125rem;
+    }
+    .legal-nav a { color: #8ab4f8; text-decoration: none; }
+</style>
+</head>
+<body>
+  <div class="shell legal-shell">
+    <div class="card legal-card">
+      <div class="card-header">
+        <img class="brand-mark" src="/static/branding/innerauth-logo.png" width="48" height="48" alt="InnerAuth" decoding="async">
+        <span><strong>InnerAuth</strong> · Ayuda</span>
+      </div>
+      <div class="legal-meta">Última actualización: noviembre 2026 · PC Doctor / InnerOS</div>
+      <div class="legal-nav">
+        <a href="https://pcdoctor.ai/help">Ayuda</a>
+        <a href="https://pcdoctor.ai/privacy">Privacidad</a>
+        <a href="https://pcdoctor.ai/terms">Condiciones</a>
+        <a href="/">Inicio OAuth</a>
+      </div>
+      <div class="legal-body">
+        <img class="brand-mark hero" src="/static/branding/innerauth-logo.png" width="48" height="48" alt="InnerAuth" decoding="async">
+        <h1 style="margin:16px 0 8px;font-size:1.75rem;font-weight:400;color:#e8eaed">Ayuda</h1>
+        
+        <p>
+          Guía breve para usuarios de InnerAuth y el portal RalfiIA.
+        </p>
+        <h2>Iniciar sesión en OAuth (MCP / ChatGPT / Alexa)</h2>
+        <ol>
+          <li>La aplicación te redirige a <code>auth.pcdoctor.ai/authorize</code> (o el host configurado).</li>
+          <li>Elige tu cuenta si ya hay sesión, o introduce usuario y contraseña.</li>
+          <li>Pulsa <strong>Continuar</strong> para emitir el código de autorización al cliente.</li>
+        </ol>
+        <h2>Portal RalfiIA</h2>
+        <p>
+          Abre el login del portal, usa las mismas credenciales y gestiona proyectos y agentes desde el panel.
+        </p>
+        <h2>Problemas frecuentes</h2>
+        <ul>
+          <li><strong>Credenciales inválidas</strong>: verifica usuario/contraseña o usa &laquo;Usar otra cuenta&raquo;.</li>
+          <li><strong>Cliente desconocido</strong>: el <code>client_id</code> no está registrado en este issuer.</li>
+          <li><strong>PKCE requerido</strong>: los clientes modernos deben enviar <code>code_challenge_method=S256</code>.</li>
+        </ul>
+        <h2>Más información</h2>
+        <p>
+          Metadatos del servidor:
+          <a href="/.well-known/oauth-authorization-server">/.well-known/oauth-authorization-server</a>.
+          Logo de marca: <a href="/static/branding/innerauth-logo.png">/static/branding/innerauth-logo.png</a>.
+        </p>
+        <p>
+          Soporte:
+          <a href="mailto:soporte@pcdoctor.ai">soporte@pcdoctor.ai</a>.
+        </p>
+    
+      </div>
+    </div>
+  </div>
+  <footer class="page-footer"><span>Español (Latinoamérica)</span><div><a href="https://pcdoctor.ai/help" rel="noopener">Ayuda</a><a href="https://pcdoctor.ai/privacy" rel="noopener">Privacidad</a><a href="https://pcdoctor.ai/terms" rel="noopener">Condiciones</a></div></footer>
+</body>
+</html>

@@ -32,6 +32,46 @@ def main() -> int:
         print(json.dumps({"ok": False, "error": "claim_token_required", "task_id": tid}))
         return 2
 
+    from inneros_core_runtime import ops_deploy_execution_pause as odep
+
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    repo_optional = bool(payload.get("repo_optional")) or payload.get("worktree_required") is False
+    task_class = str(task.get("task_class") or "").lower()
+    skip_worktree = repo_optional or task_class in {"operational", "business_ops", "verification"}
+
+    if odep.owner_autonomous_dispatch_unlocked(task) and not ipbe.is_innocuous_canary_task(task, "antigravity"):
+        wt = str(task.get("worktree") or task.get("local_worktree") or "").strip()
+        if wt or skip_worktree:
+            result = ipbe.execute_claimed_task(tid, "antigravity")
+            print(json.dumps(result, default=str))
+            return 0 if result.get("ok") else 1
+        stay = {
+            "ok": False,
+            "error": "worktree_required_for_autonomous_antigravity",
+            "task_id": tid,
+            "hint": "Set repo on ops task and reclaim so claim creates worktree before headless spawn.",
+        }
+        now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
+        db = mongo_store.get_db()
+        db[OPS_TASKS_COL].update_one(
+            {"task_id": tid},
+            {
+                "$set": {
+                    "headless_spawn_last": {**stay, "at": now},
+                    "status": "claimed",
+                    "lifecycle_repair": "headless_blocked_missing_worktree",
+                    "updated_at": now,
+                },
+                "$unset": {
+                    "headless_execution_pid": "",
+                    "headless_execution_host": "",
+                    "headless_execution_started_at": "",
+                },
+            },
+        )
+        print(json.dumps(stay, default=str))
+        return 2
+
     if ipbe.is_innocuous_canary_task(task, "antigravity"):
         from inneros_core_runtime.ops_headless_execution_policy import headless_denial
         denied = headless_denial(task, provider="antigravity", check_budget=False)

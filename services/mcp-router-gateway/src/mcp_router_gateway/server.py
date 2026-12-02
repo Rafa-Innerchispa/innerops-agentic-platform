@@ -123,6 +123,24 @@ class RouterHttpHandler(BaseHTTPRequestHandler):
             if isinstance(payload, dict)
             else None
         )
+        if (
+            isinstance(payload, dict)
+            and "id" not in payload
+            and isinstance(payload.get("method"), str)
+            and payload["method"].startswith("notifications/")
+        ):
+            # Notifications have no JSON-RPC response, even when the client
+            # accepts SSE. A response without an id closes strict MCP clients.
+            response_payload = reply.payload if reply else None
+            if isinstance(response_payload, dict) and response_payload.get("error"):
+                self._send_json(response_payload, status=400)
+                return
+            self.send_response(202)
+            if reply and reply.session_id:
+                self.send_header("Mcp-Session-Id", reply.session_id)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if reply is None:
             self._send_json(self.router.handle(payload))
             return

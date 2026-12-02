@@ -46,7 +46,7 @@ CLAIM_STATUSES = frozenset(
 _DEFAULT_PINNED: dict[str, tuple[str, str]] = {
     "cursor": ("CURSOR_OPS_PINNED_MODEL", "composer-2.5-fast"),
     "codex": ("CODEX_OPS_PINNED_MODEL", "gpt-5.6-terra"),
-    "antigravity": ("ANTIGRAVITY_OPS_PINNED_MODEL", "gemini-3.7-flash-medium"),
+    "antigravity": ("ANTIGRAVITY_OPS_PINNED_MODEL", "gemini-3.8-flash-medium"),
     "gemini": ("GEMINI_OPS_PINNED_MODEL", "gemini-3.7-flash-medium"),
     "chatgpt": ("CHATGPT_OPS_PINNED_MODEL", "gpt-5.6-terra"),
 }
@@ -62,6 +62,32 @@ def _lease_until() -> str:
 
 def _host() -> str:
     return socket.gethostname()
+
+
+def _infer_repo_from_task(task: dict[str, Any]) -> str:
+    import re
+
+    repo = str(task.get("repo") or "").strip()
+    if repo:
+        return repo
+    blob = " ".join(str(task.get(key) or "") for key in ("objective", "title", "description"))
+    patterns = (
+        r"(?:repo|repository|private repo)\s+([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)",
+        r"github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)",
+        r"\b([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)\b",
+    )
+    for pat in patterns:
+        m = re.search(pat, blob, re.I)
+        if m:
+            candidate = m.group(1).strip().rstrip(").,;")
+            if "/" in candidate and not candidate.startswith("http"):
+                owner, name = candidate.split("/", 1)
+                if owner.lower() in {"competencia", "carril", "correo", "fleet", "canary"}:
+                    continue
+                if not re.fullmatch(r"^[A-Za-z0-9_.-]+$", owner):
+                    continue
+                return candidate
+    return ""
 
 
 def normalize_provider(provider: str) -> str:
@@ -177,14 +203,74 @@ def authorize_ops_task(
         )
         if isinstance(existing, dict) and existing.get("owner_authorized_at"):
             try:
+                from inneros_core_runtime import ops_queue_reliability as oqr
+
+                oqr.project_claimable_status(tid)
+                oqr.stamp_coding_claim_routing(tid)
+            except Exception:
+                pass
+            try:
+                from inneros_core_runtime import ops_deploy_execution_pause as odep
+
+                odep.unlock_owner_autonomous_dispatch(tid)
+            except Exception:
+                pass
+            try:
+                from inneros_core_runtime import ops_owner_decision_registry as odr
+
+                odr.close_pending_after_owner_grant(tid, channel=channel, owner_actor=owner_actor)
+            except Exception:
+                pass
+            try:
                 oes.refresh_current_execution_state(existing, event="owner_authorized", actor=owner_actor)
+            except Exception:
+                pass
+            try:
+                from inneros_core_runtime import ops_coordination_broadcast as ocb
+
+                full = db[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or existing
+                if isinstance(full, dict):
+                    ocb.fanout_ops_phase(full, phase="owner_authorized", actor=owner_actor)
             except Exception:
                 pass
             return {"ok": True, "task_id": tid, "provider": owner, "duplicate": True}
         return {"ok": False, "error": "task_not_found", "task_id": tid}
     out = {"ok": True, "task_id": tid, "provider": normalize_provider(provider)}
     try:
+        from inneros_core_runtime import ops_queue_reliability as oqr
+
+        out["status_projection"] = oqr.project_claimable_status(tid)
+        out["claim_routing"] = oqr.stamp_coding_claim_routing(tid)
+    except Exception:
+        pass
+    try:
+        from inneros_core_runtime import ops_deploy_execution_pause as odep
+
+        out["dispatch_unlock"] = odep.unlock_owner_autonomous_dispatch(tid)
+    except Exception as exc:
+        out["dispatch_unlock"] = {"ok": False, "error": str(exc)[:200]}
+    try:
+        from inneros_core_runtime import ops_execution_node_routing as oenr
+
+        out["routing"] = oenr.stamp_routing_on_task(tid, provider=owner)
+    except Exception:
+        pass
+    try:
+        from inneros_core_runtime import ops_owner_decision_registry as odr
+
+        out["pending_decision_close"] = odr.close_pending_after_owner_grant(
+            tid, channel=channel, owner_actor=owner_actor
+        )
+    except Exception:
+        pass
+    try:
         oes.refresh_current_execution_state(doc, event="owner_authorized", actor=owner_actor)
+    except Exception:
+        pass
+    try:
+        from inneros_core_runtime import ops_coordination_broadcast as ocb
+
+        ocb.fanout_ops_phase(doc, phase="owner_authorized", actor=owner_actor)
     except Exception:
         pass
     return out
@@ -266,9 +352,16 @@ def claim_ops_task(
     backoff = claim_backoff_blocked(task)
     if backoff is not None:
         return {"ok": False, "error": "claim_backoff_active", "task_id": tid, **backoff}
-    from inneros_core_runtime import cursor_headless_lanes as _lanes
+    try:
+        from inneros_core_runtime import ops_execution_node_routing as oenr
 
-    allowed_host, route_reason = _lanes.should_this_node_run_task(task)
+        oenr.stamp_routing_on_task(tid, provider=prov)
+        task = db[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or task
+        allowed_host, route_reason, _target = oenr.should_claim_on_this_node(task, prov)
+    except Exception:
+        from inneros_core_runtime import cursor_headless_lanes as _lanes
+
+        allowed_host, route_reason = _lanes.should_this_node_run_task(task)
     if not allowed_host:
         return {
             "ok": False,
@@ -289,6 +382,9 @@ def claim_ops_task(
     pin = pinned_model(prov)
     token = secrets.token_hex(8)
     now = _now()
+    from inneros_core_runtime import cursor_headless_lanes as chl
+
+    exec_role = chl.node_role()
     spec = apr.provider_spec(prov) or {}
     lane = str(spec.get("default_lane") or "") or f"{prov}_interactive"
     claimed = db[OPS_TASKS_COL].find_one_and_update(
@@ -300,6 +396,7 @@ def claim_ops_task(
                 "claimed_by": prov,
                 "claim_token": token,
                 "claim_host": _host(),
+                "claim_execution_role": exec_role,
                 "lease_until": _lease_until(),
                 "execution_lane": lane,
                 "preferred_provider": prov,
@@ -321,7 +418,22 @@ def claim_ops_task(
         _release_claim(db, tid, reason=str(model_err.get("error")), details=model_err)
         return {**model_err, "task_id": tid}
     worktree_path = ""
-    repo = str(claimed.get("repo") or "").strip()
+    from inneros_core_runtime import ops_worktree_policy as owp
+
+    inferred = _infer_repo_from_task(claimed)
+    repo = owp.resolve_worktree_repo(claimed, inferred=inferred)
+    if owp.sanitize_repo_field(claimed) is None and str(claimed.get("repo") or "").strip():
+        db[OPS_TASKS_COL].update_one(
+            {"task_id": tid, "claim_token": token},
+            {"$set": {"updated_at": now}, "$unset": {"repo": "", "worktree": ""}},
+        )
+        claimed["repo"] = ""
+    elif repo and not str(claimed.get("repo") or "").strip():
+        db[OPS_TASKS_COL].update_one(
+            {"task_id": tid, "claim_token": token},
+            {"$set": {"repo": repo, "updated_at": now}},
+        )
+        claimed["repo"] = repo
     if repo:
         wt = _claim_worktree_with_retry(
             repo=repo,
@@ -365,21 +477,42 @@ def claim_ops_task(
     except Exception:
         pass
     heartbeat_ops_task(tid, actor=prov, phase="claimed", current_step=f"{prov}_interactive", last_progress=f"claim {_host()}")
+    try:
+        from inneros_core_runtime.notifications import inneros_owner_lifecycle as life
+
+        task_claimed = db[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or claimed
+        from inneros_core_runtime import inneros_execution_node as ien
+
+        life.notify_lifecycle(
+            task_claimed,
+            event="claimed",
+            detail=ien.format_taken_by(task_claimed),
+        )
+    except Exception:
+        pass
     from inneros_core_runtime import ops_task_requirements as otr
 
     requirements_checkpoint = otr.process_checkpoint_amendments(tid, actor=prov)
     binding = eb.resolve_execution_binding({**claimed, "owner_approved": True})
     headless_spawn: dict[str, Any] | None = None
     provider_spawn_attempted = False
+    task_now = db[OPS_TASKS_COL].find_one({"task_id": tid}) or claimed
+    payload_now = task_now.get("payload") if isinstance(task_now.get("payload"), dict) else {}
+    suppress_headless = bool(
+        payload_now.get("headless_spawn_suppressed")
+        or payload_now.get("fleet_canary_direct_bounded")
+        or str(task_now.get("from_agent") or "") == "inneros_fleet_canary_matrix"
+    )
     try:
         from inneros_core_runtime import competition_lane_dispatch as cld
 
-        task_now = db[OPS_TASKS_COL].find_one({"task_id": tid}) or claimed
-        headless_spawn = cld.maybe_spawn_after_claim({**task_now, "worktree": worktree_path})
+        if not suppress_headless:
+            headless_spawn = cld.maybe_spawn_after_claim({**task_now, "worktree": worktree_path})
     except Exception:
         pass
     if (
-        prov == "codex"
+        not suppress_headless
+        and prov == "codex"
         and not headless_spawn
         and os.getenv("INNEROS_CODEX_SPAWN_ON_CLAIM", "1").strip().lower() in {"1", "true", "yes", "on"}
     ):
@@ -391,15 +524,24 @@ def claim_ops_task(
         except Exception as exc:
             headless_spawn = {"ok": False, "error": "codex_headless_spawn_failed", "detail": str(exc)[:200]}
     if (
-        prov == "antigravity"
+        not suppress_headless
+        and prov == "antigravity"
         and not headless_spawn
         and os.getenv("INNEROS_ANTIGRAVITY_SPAWN_ON_CLAIM", "1").strip().lower() in {"1", "true", "yes", "on"}
     ):
         provider_spawn_attempted = True
         try:
-            from inneros_core_runtime import antigravity_headless_dispatch as agd
+            from inneros_core_runtime import ops_execution_node_routing as oenr
 
-            headless_spawn = agd.spawn_headless_execute(tid)
+            task_for_route = db[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or claimed
+            oenr.stamp_routing_on_task(tid, provider=prov)
+            allowed, route_reason, _target = oenr.should_claim_on_this_node(task_for_route, prov)
+            if not allowed:
+                headless_spawn = {"ok": False, "error": "deferred_to_peer", "detail": route_reason}
+            else:
+                from inneros_core_runtime import antigravity_headless_dispatch as agd
+
+                headless_spawn = agd.spawn_headless_execute(tid, force_retry=True)
         except Exception as exc:
             headless_spawn = {"ok": False, "error": "antigravity_headless_spawn_failed", "detail": str(exc)[:200]}
     if provider_spawn_attempted:
@@ -431,6 +573,15 @@ def claim_ops_task(
         dispatch_ack = _am.ack_dispatch_messages_for_task(tid, prov)
     except Exception:
         dispatch_ack = {"ok": False, "error": "ack_helper_failed", "acked": []}
+    try:
+        from inneros_core_runtime import ops_coordination_broadcast as ocb
+
+        task_live = db[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or claimed
+        ocb.fanout_ops_phase(task_live, phase="claimed", actor=prov)
+        if str(task_live.get("status") or "") == "in_progress":
+            ocb.fanout_ops_phase(task_live, phase="in_progress", actor=prov)
+    except Exception:
+        pass
     return {
         "ok": True,
         "provider": prov,
@@ -538,9 +689,13 @@ def complete_ops_task(
         actor=prov,
         signal_name=completion_signal,
     )
+    out_status = str(
+        submitted.get("status")
+        or ("verification" if normalized == "completed" else normalized)
+    )
     try:
         oes.refresh_current_execution_state(
-            {**task, "status": "verification"},
+            {**task, "status": out_status},
             event=f"{prov}_execution_complete",
             actor=prov,
         )
@@ -549,13 +704,46 @@ def complete_ops_task(
     try:
         from inneros_core_runtime import productivity_metrics as _pm
 
-        _pm.record_task_completion(task, outcome="verification", requested=status)
+        _pm.record_task_completion(task, outcome=out_status, requested=status)
+    except Exception:
+        pass
+    try:
+        from inneros_core_runtime.notifications import inneros_owner_lifecycle as life
+        from inneros_core_runtime import ops_execution_node_routing as oenr
+
+        task_after = db[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or task
+        out_status = str(task_after.get("status") or out_status)
+        if out_status in ("completed", "done"):
+            ev_key = "completed"
+        elif out_status in ("blocked", "failed", "changes_required", "partial"):
+            ev_key = out_status
+        else:
+            ev_key = "verification"
+        if out_status in ("completed", "done", "verification", "blocked", "failed", "changes_required", "partial"):
+            life.notify_lifecycle(
+                task_after,
+                event=ev_key,
+                detail=oenr.describe_routing(task_after, event=ev_key),
+                force=True,
+            )
+    except Exception:
+        pass
+    try:
+        from inneros_core_runtime import ops_coordination_broadcast as ocb
+
+        task_after = db[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or task
+        ocb.fanout_ops_phase(
+            {**task_after, "evidence": ev},
+            phase="delivered_for_review",
+            actor=prov,
+            extra=ev,
+        )
     except Exception:
         pass
     return {
         "ok": True,
         "task_id": tid,
-        "status": "verification",
+        "status": out_status,
         "provider": prov,
         "temporal": submitted.get("temporal"),
         "temporal_deferred": submitted.get("temporal_deferred"),

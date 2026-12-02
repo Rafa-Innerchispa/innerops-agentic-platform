@@ -272,6 +272,17 @@ def get_coordination_live() -> dict[str, Any]:
         for m in all_msgs if m.get("status") in ["open", "unread", "pending", "delivered"]
     ]
 
+    cluster_deg: dict = {}
+    try:
+        from inneros_core_runtime import ops_peer_degradation as opd
+
+        row = mongo_store.get_coordination_state(opd.COORD_KEY)
+        cluster_deg = (row.get("state") or {}) if row.get("ok") else {}
+        if not cluster_deg.get("mode"):
+            cluster_deg = opd.degradation_snapshot()
+    except Exception as exc:
+        cluster_deg = {"error": str(exc)[:160]}
+
     return {
         "ok": True,
         "revision": rev,
@@ -284,6 +295,7 @@ def get_coordination_live() -> dict[str, Any]:
         "open_ops_count": len(active_tasks) + len(waiting_or_blocked) + len(in_verification),
         "agent_acks": acks,
         "current_priority": st.get("current_priority"),
+        "cluster_degradation": cluster_deg,
         # Consolidated 11 Projection Sections
         "projections": {
             "active_tasks": active_tasks,
@@ -474,6 +486,7 @@ def create_ops_task(
     human_task_id: str | None = None,
     parent_task_id: str | None = None,
     supersedes_task_id: str | None = None,
+    execution_node: str | None = None,
 ) -> dict[str, Any]:
     """Admit a task through Temporal, the only lifecycle authority."""
     title_s = (title or "").strip()
@@ -553,6 +566,56 @@ def create_ops_task(
     }
     if objective:
         doc["objective"] = str(objective)[:8000]
+    if not doc.get("repo"):
+        pid = str(doc.get("related_project") or doc.get("project_id") or "").strip()
+        if pid:
+            try:
+                from inneros_core_runtime import project_runtime_registry as prr
+
+                resolved = prr.resolve_project(project_id=pid)
+                repo_hint = ""
+                if resolved.get("ok"):
+                    project = resolved.get("project") if isinstance(resolved.get("project"), dict) else {}
+                    repo_hint = str(project.get("repo") or "")
+                else:
+                    repo_hint = str(resolved.get("repo") or "")
+                if not repo_hint:
+                    try:
+                        repo_hint = prr._repo("", pid)
+                    except Exception:
+                        repo_hint = ""
+                if repo_hint:
+                    doc["repo"] = _normalize_repo_ref(repo_hint)
+            except Exception:
+                pass
+    if not doc.get("repo") and (objective or title):
+        try:
+            from inneros_core_runtime import interactive_ops_runner as _ior
+            from inneros_core_runtime import ops_worktree_policy as owp
+
+            probe = {
+                "title": title_s,
+                "objective": doc.get("objective") or objective,
+                "payload": doc.get("payload") if isinstance(doc.get("payload"), dict) else {},
+                "task_class": doc.get("task_class"),
+            }
+            if not owp.worktree_explicitly_optional(probe):
+                inferred = _ior._infer_repo_from_task(probe)
+                if inferred and not owp.is_false_repo_slug(inferred):
+                    doc["repo"] = _normalize_repo_ref(inferred)
+        except Exception:
+            pass
+    if doc.get("repo"):
+        try:
+            from inneros_core_runtime import ops_worktree_policy as owp
+
+            clean = owp.sanitize_repo_field(doc)
+            if clean is None:
+                doc.pop("repo", None)
+            else:
+                doc["repo"] = clean
+        except Exception:
+            pass
     if dispatch_mode:
         doc["dispatch_mode"] = dispatch_mode
     if do_not_auto_dispatch is not None:
@@ -587,6 +650,10 @@ def create_ops_task(
     from inneros_core_runtime import human_task_id as hti
 
     hti.attach_human_task_id(doc)
+
+    from inneros_core_runtime import ops_execution_node_routing as oenr
+
+    doc = oenr.apply_execution_node_at_create(doc, execution_node)
 
     from inneros_core_runtime import ops_task_admission as ota
 
@@ -658,7 +725,14 @@ def create_ops_task(
             "execution_binding": binding_preview,
         },
     )
+    try:
+        from inneros_core_runtime import ops_coordination_broadcast as ocb
+
+        ocb.fanout_ops_phase(doc, phase="created", actor=from_agent)
+    except Exception:
+        pass
     bump_revision(reason=f"create_ops_task: {tid}", source=from_agent)
+    owner_ref = hti.owner_reference_bundle(doc)
     return {
         "ok": True,
         "task_id": tid,
@@ -667,6 +741,18 @@ def create_ops_task(
         "authority": "temporal",
         "execution_binding_preview": binding_preview,
         "owner_execution_summary": owner_summary,
+        "execution_node": doc.get("target_execution_node"),
+        "execution_node_reason": doc.get("execution_node_resolved_reason"),
+        "human_task_id": doc.get("human_task_id"),
+        "correlation_id": doc.get("correlation_id"),
+        "source_message_id": doc.get("source_message_id"),
+        "owner_reference": owner_ref,
+        "owner_reference_line": owner_ref.get("line"),
+        "owner_say_to_user_es": owner_ref.get("owner_say_to_user_es")
+        or (
+            f"Orden OPS registrada. Correlación: {owner_ref.get('pocket_line') or owner_ref.get('line')}."
+        ),
+        "owner_pocket_line": owner_ref.get("pocket_line"),
         "task": doc,
     }
 

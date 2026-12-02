@@ -12,6 +12,53 @@ from inneros_core_runtime import execution_binding as eb
 from inneros_core_runtime import dev_swarm_scheduler as dss
 
 
+def test_home_ops_without_repo_does_not_require_worktree():
+    task = {
+        "title": "Antigravity enciende las luces del comedor",
+        "objective": "Usar Home Assistant / GhostBridge, sin tocar GitHub",
+        "task_class": "coding",
+        "execution_lane": "antigravity_interactive",
+        "repo": None,
+        "assignee": "antigravity",
+    }
+    out = ota.normalize_ops_admission(task)
+    assert out["task_class"] == "operational"
+    assert out["execution_lane"] == "capability_runtime"
+    assert out["payload"]["repo_optional"] is True
+    assert out["payload"]["worktree_required"] is False
+
+
+def test_github_capability_mcp_antigravity_no_worktree():
+    task = {
+        "title": "P0 REGRESIÓN MCP — restaurar capacidad directa creación privada GitHub",
+        "objective": "Restaurar github.repo.create.private.v1 vía capability_gateway; ChatGPT crea repo privado",
+        "task_class": "coding",
+        "execution_lane": "antigravity_interactive",
+        "repo": "Rafa-Innerchispa/inneros-buildings-access-one",
+        "assignee": "antigravity",
+    }
+    out = ota.normalize_ops_admission(task)
+    assert out["payload"]["repo_optional"] is True
+    assert out["payload"]["worktree_required"] is False
+    assert out.get("repo") in (None, "")
+    assert out["execution_lane"] == "antigravity_interactive"
+    assert out["admission_normalized"] == "github_capability_no_worktree"
+
+
+def test_coding_on_named_repo_stays_coding():
+    task = {
+        "title": "Implementar operator auth en GhostBridge",
+        "objective": "Cambios en Rafa-Innerchispa/ghostbridge-kiroween-2026",
+        "task_class": "coding",
+        "execution_lane": "internal",
+        "repo": None,
+        "assignee": "antigravity",
+    }
+    out = ota.normalize_ops_admission(task)
+    assert out.get("admission_normalized") != "home_runtime_ops_no_repo"
+    assert out["task_class"] == "coding"
+
+
 def test_device_fabric_read_normalization():
     task = {
         "title": "Bellini III-IV | preflight Kantech EntraPass red 0 (solo lectura)",

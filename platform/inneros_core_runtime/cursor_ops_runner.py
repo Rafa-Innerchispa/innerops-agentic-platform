@@ -557,7 +557,10 @@ def claim_ops_task(
 
     worktree_path = ""
     worktree_error: dict[str, Any] | None = None
-    repo = str(claimed.get("repo") or "").strip()
+    from inneros_core_runtime import interactive_ops_runner as ior
+    from inneros_core_runtime import ops_worktree_policy as owp
+
+    repo = owp.resolve_worktree_repo(claimed, inferred=ior._infer_repo_from_task(claimed))
     if repo:
         from inneros_core_runtime import local_execution_plane as lep
 
@@ -664,7 +667,16 @@ def claim_ops_task(
         "requirements_checkpoint": requirements_checkpoint,
         "dispatch_ack": dispatch_ack,
     }
-    if os.getenv("INNEROS_CURSOR_SPAWN_ON_CLAIM", "1").strip().lower() in {"1", "true", "yes"}:
+    payload = claimed.get("payload") if isinstance(claimed.get("payload"), dict) else {}
+    suppress_headless = bool(
+        payload.get("headless_spawn_suppressed")
+        or payload.get("fleet_canary_direct_bounded")
+        or str(claimed.get("from_agent") or "") == "inneros_fleet_canary_matrix"
+    )
+    if (
+        not suppress_headless
+        and os.getenv("INNEROS_CURSOR_SPAWN_ON_CLAIM", "1").strip().lower() in {"1", "true", "yes"}
+    ):
         from inneros_core_runtime.cursor_headless_dispatch import spawn_headless_execute
 
         result["headless_spawn"] = spawn_headless_execute(tid)

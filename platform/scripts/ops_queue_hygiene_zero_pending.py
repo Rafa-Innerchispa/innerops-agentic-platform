@@ -18,8 +18,10 @@ PAID_IDE = frozenset({"cursor", "codex", "antigravity", "gemini"})
 TERMINAL = frozenset({"completed", "done", "cancelled", "canceled", "superseded", "archived"})
 STALE_TITLE = re.compile(
     r"cross-smoke|quad-canary|rev-parse|competencia/externo|cursor-ha-e2e|"
+    r"owner-notify-canary|ag-notify-canary|notify-canary|\[CANARIO\]|"
     r"integrator|CIERRE TOTAL|re-certific|P0 CURSOR CIERRE|autonomous repair|"
-    r"GitLab \d+ review",
+    r"GitLab \d+ review|Parada identidad|plano de coordinacion|reparacion coordinacion|"
+    r"VERIFY ONLY PR\d+",
     re.I,
 )
 EMAIL_TITLE = re.compile(r"\[Correo/", re.I)
@@ -29,6 +31,7 @@ BENEFICIAL_TITLE = re.compile(
     re.I,
 )
 DEFAULT_PROTECT_TASK_IDS = frozenset({
+    "ops_d635d2904521",  # P0 MSP AMD-only (reintentar cuando owner autorice)
     "ops_d7ac9d1e90ec",  # Codex HA Companion #227
     "ops_e8c6e290c53f",  # P1 Gmail vigilance
     "ops_446a47bf778d",  # WordPress fase 1 local
@@ -111,6 +114,13 @@ def _classify(task: dict, *, protect: frozenset[str]) -> tuple[str, str]:
 
     if assignee in INTERACTIVE and status in {"blocked", "failed", "verification"}:
         return "supersede", "stale_interactive_non_terminal"
+
+    if status == "blocked" and assignee in {"dev_swarm", "dev-swarm", "inneros_orchestrator", None, ""}:
+        if not title.strip() or STALE_TITLE.search(title):
+            return "supersede", "stale_blocked_dev_swarm_or_identity"
+
+    if status == "blocked" and assignee in {"dev_swarm", "dev-swarm"} and STALE_TITLE.search(title):
+        return "supersede", "stale_dev_swarm_blocked"
 
     return "keep", "no_hygiene_rule"
 

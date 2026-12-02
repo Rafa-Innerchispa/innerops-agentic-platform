@@ -7,7 +7,7 @@ import hmac
 import os
 from pathlib import Path
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import RedirectResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
@@ -16,7 +16,13 @@ from raphiia_openai.mcp_catalog import tool_catalog
 from raphiia_openai.mcp_diagnostics import mcp_version
 from raphiia_openai.settings import MCP_API_KEY, OPS_PANEL_PUBLIC_URL, PORTAL_LEGACY_URL
 
-router = APIRouter()
+_OPS_EXEMPT_PATHS = frozenset(
+    {
+        "/api/ops/health",
+        "/api/whatsapp/evolution/webhook",
+        "/api/notion/webhook",
+    }
+)
 
 
 def _memory_review_authorized(request: Request) -> bool:
@@ -26,9 +32,69 @@ def _memory_review_authorized(request: Request) -> bool:
 
 
 def _ops_authorized(request: Request) -> bool:
-    expected = os.getenv("DAILY_MEMORY_REVIEW_TOKEN", "") or MCP_API_KEY
-    supplied = request.headers.get("X-RalfIA-Memory-Review", "") or request.headers.get("X-API-Key", "")
-    return bool(expected and supplied and hmac.compare_digest(expected, supplied))
+    candidates = [
+        os.getenv("DAILY_MEMORY_REVIEW_TOKEN", "").strip(),
+        str(MCP_API_KEY or "").strip(),
+        os.getenv("INNEROS_CC_OWNER_TOKEN", "").strip(),
+    ]
+    expected_keys = [c for c in candidates if c]
+    auth_hdr = request.headers.get("Authorization", "")
+    bearer = auth_hdr[7:].strip() if auth_hdr.lower().startswith("bearer ") else ""
+    supplied = (
+        request.headers.get("X-RalfIA-Memory-Review", "").strip()
+        or request.headers.get("X-API-Key", "").strip()
+        or request.headers.get("X-InnerOS-Token", "").strip()
+        or bearer
+    )
+    if not supplied or not expected_keys:
+        return False
+    return any(hmac.compare_digest(k, supplied) for k in expected_keys)
+
+
+def _portal_admin_session_authorized(request: Request) -> bool:
+    sess_tok = (request.cookies.get("session_token") or "").strip()
+    if not sess_tok:
+        return False
+    client = None
+    try:
+        import pymongo
+
+        client = pymongo.MongoClient("mongodb://localhost:27017/", serverSelectionTimeoutMS=1000)
+        db = client["hackathon_autopilot"]
+        sess = db.sessions.find_one({"session_token": sess_tok})
+        if not sess:
+            return False
+        username = str(sess.get("username") or "")
+        user = db.users.find_one({"username": username}, {"role": 1}) or {}
+        return username in {"admin", "rlopez", "rafagye"} or str(user.get("role") or "").lower() == "admin"
+    except Exception:
+        return False
+    finally:
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass
+
+
+def _require_ops_admin(request: Request) -> None:
+    if "token" in request.query_params:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Insecure access rejected: URL query tokens are forbidden.",
+        )
+    if request.url.path in _OPS_EXEMPT_PATHS:
+        return
+    if _ops_authorized(request) or _portal_admin_session_authorized(request):
+        return
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Unauthorized: admin SSO session or valid InnerOS ops token required.",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+router = APIRouter(dependencies=[Depends(_require_ops_admin)])
 
 
 @router.get("/api/ops/rag-preview")

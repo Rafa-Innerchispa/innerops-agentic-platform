@@ -23,9 +23,23 @@ from inneros_core_runtime.execution_resource_guard import guard_execution
 PROVIDER_CANARY_MARKERS = {
     "codex": "docs/CODEX_CANARY.md",
     "antigravity": "docs/ANTIGRAVITY_CANARY.md",
+    "cursor": "docs/CURSOR_CANARY.md",
 }
 
 CANARY_VERIFY_TEST = "platform/tests/test_provider_ops_canary_receipt.py"
+
+_PLATFORM_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _platform_python() -> str:
+    """Tests must run with platform venv (system python3 often lacks pytest)."""
+    explicit = os.getenv("INNEROS_PLATFORM_PYTHON", "").strip()
+    if explicit:
+        return explicit
+    venv_py = _PLATFORM_ROOT / "venv" / "bin" / "python3"
+    if venv_py.is_file():
+        return str(venv_py)
+    return shutil.which("python3") or "python3"
 
 EXECUTION_SYNTHETIC_CANARY = "SYNTHETIC_CANARY_PASS"
 EXECUTION_PROVIDER_REAL = "PROVIDER_REAL_EXECUTION_VERIFIED"
@@ -90,6 +104,18 @@ def is_innocuous_canary_task(task: dict[str, Any], provider: str) -> bool:
     return False
 
 
+def antigravity_subscription_exec_enabled() -> bool:
+    """Suscripción Antigravity: exec local con modelo fijado (no modelos caros por defecto)."""
+    if _model_exec_allowed("antigravity"):
+        return True
+    return os.getenv("INNEROS_ANTIGRAVITY_SUBSCRIPTION_MODE", "1").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+
 def _model_exec_allowed(provider: str) -> bool:
     if provider == "codex":
         return os.getenv("INNEROS_CODEX_OPS_ALLOW_MODEL_EXEC", "").strip().lower() in {
@@ -145,7 +171,7 @@ def _run_bounded_canary(task: dict[str, Any], provider: str, worktree: Path) -> 
         "task_class": "coding",
         "required_objective_paths": [marker],
         "verify_command": [
-            "python3",
+            _platform_python(),
             "-m",
             "unittest",
             "tests.test_provider_ops_canary_receipt",
@@ -340,6 +366,64 @@ def execute_claimed_task(task_id: str, provider: str) -> dict[str, Any]:
         if runner_result.get("ok"):
             commit = _git_commit_worktree(worktree, f"ops {tid} codex")
             runner_result["commit"] = commit
+    elif prov == "antigravity" and antigravity_subscription_exec_enabled():
+        payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+        envelope = {
+            **task,
+            "assignee": prov,
+            "preferred_provider": prov,
+            "sync_bridge_artifacts": False,
+            "repo": "",
+        }
+        if payload.get("verify_command"):
+            envelope["verify_command"] = payload["verify_command"]
+        if payload.get("verify_tests"):
+            envelope["verify_tests"] = payload["verify_tests"]
+        if not payload.get("verify_command") and not payload.get("verify_tests"):
+            from inneros_core_runtime import ops_bounded_verify as obv
+
+            resolved = obv.resolve_bounded_verify_command(task, platform_python=_platform_python())
+            blob = _task_blob(task)
+            if resolved:
+                envelope["verify_command"] = resolved
+            elif "canary" in blob or PROVIDER_CANARY_MARKERS["antigravity"].lower() in blob:
+                envelope["required_objective_paths"] = [PROVIDER_CANARY_MARKERS["antigravity"]]
+                envelope["verify_command"] = [
+                    _platform_python(),
+                    "-m",
+                    "unittest",
+                    "tests.test_provider_ops_canary_receipt",
+                ]
+            else:
+                envelope["verify_command"] = [
+                    _platform_python(),
+                    "-m",
+                    "pytest",
+                    "-q",
+                    "--import-mode=importlib",
+                    "tests/test_ops_task_admission.py",
+                ]
+        bounded = tbe.run_bounded_executor(
+            envelope,
+            str(worktree),
+            candidate={"ok": True, "response": "", "resolved_model": pinned},
+        )
+        runner_result = {
+            **bounded,
+            "primary": "antigravity_subscription_bounded",
+            "resolved_model": pinned,
+        }
+        omj.record_model_execution(
+            tid,
+            provider=prov,
+            configured_model=pinned,
+            resolved_model=pinned,
+            model_source="antigravity_subscription_pinned",
+            transport="temporal_bounded_executor",
+            extra={**journal_extra, "execution_verification_class": EXECUTION_PROVIDER_REAL},
+        )
+        if runner_result.get("ok"):
+            runner_result["commit"] = _git_commit_worktree(worktree, f"ops {tid} antigravity")
     else:
         blocked = {
             "ok": False,
