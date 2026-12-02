@@ -5,12 +5,14 @@ Runs on AMD (.5); Intel MCP delegates via SSH runner when needed.
 
 from __future__ import annotations
 
+import configparser
 import hashlib
 import json
 import os
 import re
 import secrets
 import socket
+import sqlite3
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -43,6 +45,9 @@ ALLOWED_ACTIONS = frozenset(
         "trigger",
         "outputs",
         "sqs_preflight",
+        "transport_status",
+        "consume_once",
+        "incident_evidence",
     }
 )
 
@@ -54,6 +59,7 @@ DEFAULT_REPO_ROOT = Path(
 )
 AMD_SSH_TARGET = os.getenv("AWS_MSP_AMD_SSH", "rlopez@192.168.1.5")
 DEFAULT_AWS_PROFILE = os.getenv("INNEROS_MSP_AWS_PROFILE", "inneros-msp-deployer").strip()
+CONSUMER_AWS_PROFILE = os.getenv("INNEROS_MSP_CONSUMER_AWS_PROFILE", "inneros-msp-consumer").strip()
 PLATFORM_ROOT = Path(
     os.getenv("INNEROS_PLATFORM_ROOT", "/home/rlopez/inneros/inneros_core/platform")
 )
@@ -62,10 +68,32 @@ METRIC_NAMESPACE = "InnerOS/MSPLab"
 METRIC_NAME = "SyntheticIncident"
 QUEUE_PREFIX = "inneros-msp-lab2026"
 ALARM_NAME = f"{QUEUE_PREFIX}-lab-alarm"
+RULE_NAME = f"{QUEUE_PREFIX}-alarm-rule"
 QUEUE_NAME = f"{QUEUE_PREFIX}-alarm-events"
+EXPECTED_QUEUE_ARN = f"arn:aws:sqs:{EXPECTED_REGION}:{EXPECTED_ACCOUNT}:{QUEUE_NAME}"
 EXPECTED_QUEUE_URL = (
     f"https://sqs.{EXPECTED_REGION}.amazonaws.com/{EXPECTED_ACCOUNT}/{QUEUE_NAME}"
 )
+EXPECTED_CONSUMER_ROLE_NAME = "InnerOSMSPLabConsumerRole"
+EXPECTED_CONSUMER_ROLE_ARN = f"arn:aws:iam::{EXPECTED_ACCOUNT}:role/{EXPECTED_CONSUMER_ROLE_NAME}"
+EXPECTED_CONSUMER_ROLE_PREFIX = (
+    f"arn:aws:sts::{EXPECTED_ACCOUNT}:assumed-role/{EXPECTED_CONSUMER_ROLE_NAME}/"
+)
+CONSUMER_POLICY_REL = "infra/aws/msp-lab-consumer-policy.json"
+CONSUMER_REQUIRED_ACTIONS = (
+    "sqs:GetQueueAttributes",
+    "sqs:ReceiveMessage",
+    "sqs:DeleteMessage",
+)
+LOCAL_QWEN_ENDPOINT = "http://127.0.0.1:8000/v1/chat/completions"
+LOCAL_QWEN_MODEL = "QuantTrio/Qwen3-Coder-30B-A3B-Instruct-AWQ"
+DEFAULT_INCIDENT_DB = Path(
+    os.getenv(
+        "INNEROS_MSP_INCIDENT_DB",
+        str(Path.home() / ".local" / "state" / "inneros-msp" / "lab_incident_journal.sqlite3"),
+    )
+)
+AWS_CONFIG_PATH = Path(os.getenv("AWS_CONFIG_FILE", str(Path.home() / ".aws" / "config")))
 # SHA-256 of the five-resource reviewed template merged in
 # Rafa-Innerchispa/inneros-autonomous-msp PR #15. New IaC requires a new review.
 EXPECTED_TEMPLATE_SHA256 = "641afdc297d52d9a26ba0cf387193aff45ea4d95633f293a735f3d8a2d33560e"
@@ -80,6 +108,7 @@ EXPECTED_RESOURCE_TYPES = {
 _SECRET_KEYS = frozenset(
     {"secret", "token", "password", "credential", "accesskey", "sessiontoken", "authorization"}
 )
+_SAFE_INT_USAGE_KEYS = frozenset({"prompt_tokens", "completion_tokens", "total_tokens"})
 
 
 def _now() -> str:
@@ -90,7 +119,10 @@ def _redact(payload: Any) -> Any:
     if isinstance(payload, dict):
         out: dict[str, Any] = {}
         for k, v in payload.items():
-            if any(s in str(k).lower() for s in _SECRET_KEYS):
+            kl = str(k).lower()
+            if kl in _SAFE_INT_USAGE_KEYS and type(v) is int:
+                out[k] = v
+            elif any(s in kl for s in _SECRET_KEYS):
                 out[k] = "[REDACTED]"
             else:
                 out[k] = _redact(v)
@@ -229,6 +261,328 @@ def _boto_session():
     return boto3.Session(**kwargs), cfg
 
 
+def _consumer_profile_configured() -> bool:
+    """Read-only check whether the dedicated least-privilege consumer profile exists."""
+    if not CONSUMER_AWS_PROFILE or CONSUMER_AWS_PROFILE == DEFAULT_AWS_PROFILE:
+        return False
+    cfg_path = AWS_CONFIG_PATH
+    if not cfg_path.is_file() or cfg_path.is_symlink():
+        return False
+    parser = configparser.RawConfigParser()
+    try:
+        parser.read(cfg_path, encoding="utf-8")
+    except Exception:
+        return False
+    return parser.has_section(f"profile {CONSUMER_AWS_PROFILE}")
+
+
+def _consumer_boto_session():
+    try:
+        import boto3
+        from botocore.config import Config
+    except ImportError as exc:
+        raise RuntimeError("boto3_unavailable") from exc
+    cfg = Config(
+        connect_timeout=5,
+        read_timeout=30,
+        retries={"mode": "standard", "total_max_attempts": 1},
+    )
+    if not CONSUMER_AWS_PROFILE or CONSUMER_AWS_PROFILE == DEFAULT_AWS_PROFILE:
+        raise RuntimeError("consumer_profile_not_distinct")
+    return boto3.Session(region_name=EXPECTED_REGION, profile_name=CONSUMER_AWS_PROFILE), cfg
+
+
+def _blocked_iam_payload(reason: str, *, approval_consumed: bool = False) -> dict[str, Any]:
+    return {
+        "ok": False,
+        "status": "BLOCKED_IAM",
+        "error": "consumer_iam_required",
+        "reason": reason,
+        "required_aws_profile": CONSUMER_AWS_PROFILE,
+        "expected_role_arn": EXPECTED_CONSUMER_ROLE_ARN,
+        "required_policy_path": CONSUMER_POLICY_REL,
+        "required_actions": list(CONSUMER_REQUIRED_ACTIONS),
+        "required_resource_arn": EXPECTED_QUEUE_ARN,
+        "required_region": EXPECTED_REGION,
+        "fallback_refused": "deployer_and_operator_roles_forbidden_for_sqs_consumption",
+        "owner_approval_consumed": approval_consumed,
+    }
+
+
+def _consumer_sts_identity(session: Any) -> dict[str, Any]:
+    """Verify dedicated least-privilege consumer role; never accept deployer/operator/static keys."""
+    try:
+        identity = session.client("sts").get_caller_identity()
+    except Exception as exc:
+        code = _aws_error_code(exc) or type(exc).__name__
+        return _blocked_iam_payload(f"consumer_sts_failed:{code}")
+    account = str(identity.get("Account") or "")
+    arn = str(identity.get("Arn") or "")
+    if account != EXPECTED_ACCOUNT:
+        return _blocked_iam_payload("consumer_account_mismatch")
+    if arn.endswith(":root") or ":root" in arn.split("/")[-1]:
+        return _blocked_iam_payload("consumer_root_principal_denied")
+    if not arn.startswith(EXPECTED_CONSUMER_ROLE_PREFIX):
+        return _blocked_iam_payload("dedicated_consumer_role_required")
+    credentials = session.get_credentials()
+    if credentials is None or credentials.method != "custom-process":
+        return _blocked_iam_payload("consumer_keyless_temporary_provider_required")
+    if not credentials.get_frozen_credentials().token:
+        return _blocked_iam_payload("consumer_temporary_session_required")
+    return {
+        "ok": True,
+        "account": account,
+        "principal_type": "assumed_role",
+        "principal_arn": arn,
+        "aws_profile": CONSUMER_AWS_PROFILE,
+        "provider_type": credentials.method,
+        "region": EXPECTED_REGION,
+    }
+
+
+def _sanitize_reason(reason: Any) -> str:
+    txt = str(reason or "").strip()
+    if not txt:
+        return ""
+    txt = re.sub(r"arn:aws:[A-Za-z0-9:_/\-]+", "[REDACTED_ARN]", txt)
+    txt = re.sub(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", "[REDACTED_IP]", txt)
+    txt = re.sub(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "[REDACTED_EMAIL]", txt)
+    txt = " ".join(txt.split())
+    return txt[:240]
+
+
+def _encode_canonical(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def _verify_incident_evidence_chain(document: dict[str, Any]) -> bool:
+    evidence = document.get("evidence")
+    if not isinstance(evidence, list) or not evidence:
+        return False
+    previous_hash = None
+    for entry in evidence:
+        if (
+            not isinstance(entry, dict)
+            or entry.get("incident_id") != document.get("incident_id")
+            or entry.get("tenant") != document.get("tenant")
+        ):
+            return False
+        if entry.get("prev_sha256") != previous_hash:
+            return False
+        record = {k: v for k, v in entry.items() if k != "sha256"}
+        digest = hashlib.sha256(_encode_canonical(record).encode("utf-8")).hexdigest()
+        if entry.get("sha256") != digest:
+            return False
+        previous_hash = digest
+    return True
+
+
+def _inspect_incident_journal_ro(db_path: Path | None = None) -> dict[str, Any]:
+    """Strictly read-only sanitized inspection of the private SQLite incident journal."""
+    target = db_path if db_path is not None else DEFAULT_INCIDENT_DB
+    if not target.is_absolute() or target.is_symlink() or any(p.is_symlink() for p in target.parents):
+        return {"ok": False, "error": "invalid_journal_path"}
+    if not target.exists():
+        return {
+            "ok": True,
+            "status": "EMPTY",
+            "journal_exists": False,
+            "journal_chain_valid": None,
+            "incident_count": 0,
+            "journal_rows": 0,
+            "latest_incident": None,
+            "qwen_inference_evidenced": False,
+            "qwen_inference": None,
+            "persistence_and_ack": {
+                "persisted_in_sqlite": False,
+                "evidence_chain_valid": None,
+                "ack_recorded": False,
+            },
+            "note": "journal_not_found_and_not_created",
+        }
+    if not target.is_file():
+        return {"ok": False, "error": "journal_not_regular_file"}
+
+    conn = None
+    try:
+        uri = f"file:{target}?mode=ro"
+        conn = sqlite3.connect(uri, uri=True, timeout=5)
+        rows = conn.execute(
+            "SELECT sequence, tenant, incident_id, revision, document, previous_sha256, sha256 "
+            "FROM incident_journal ORDER BY sequence"
+        ).fetchall()
+    except sqlite3.OperationalError as exc:
+        if "no such table" in str(exc).lower():
+            return {
+                "ok": True,
+                "status": "EMPTY",
+                "journal_exists": True,
+                "journal_chain_valid": True,
+                "incident_count": 0,
+                "journal_rows": 0,
+                "latest_incident": None,
+                "qwen_inference_evidenced": False,
+                "qwen_inference": None,
+                "persistence_and_ack": {
+                    "persisted_in_sqlite": False,
+                    "evidence_chain_valid": None,
+                    "ack_recorded": False,
+                },
+            }
+        return {"ok": False, "error": "journal_read_failed", "code": type(exc).__name__}
+    except Exception as exc:
+        return {"ok": False, "error": "journal_read_failed", "code": type(exc).__name__}
+    finally:
+        if conn is not None:
+            conn.close()
+
+    if not rows:
+        return {
+            "ok": True,
+            "status": "EMPTY",
+            "journal_exists": True,
+            "journal_chain_valid": True,
+            "incident_count": 0,
+            "journal_rows": 0,
+            "latest_incident": None,
+            "qwen_inference_evidenced": False,
+            "qwen_inference": None,
+            "persistence_and_ack": {
+                "persisted_in_sqlite": False,
+                "evidence_chain_valid": None,
+                "ack_recorded": False,
+            },
+        }
+
+    latest_by_key: dict[tuple[str, str], tuple[int, str, dict[str, Any], int]] = {}
+    journal_chain_valid = True
+    latest_seq = -1
+    latest_key: tuple[str, str] | None = None
+
+    for seq, tenant, ident, revision, raw_doc, prev_sha, sha in rows:
+        try:
+            doc = json.loads(raw_doc)
+        except Exception:
+            journal_chain_valid = False
+            continue
+        key = (str(tenant), str(ident))
+        prev_entry = latest_by_key.get(key)
+        exp_rev = (prev_entry[0] + 1) if prev_entry else 1
+        exp_prev = prev_entry[1] if prev_entry else None
+        expected_sha = hashlib.sha256(
+            _encode_canonical(
+                {
+                    "tenant": tenant,
+                    "incident_id": ident,
+                    "revision": revision,
+                    "document": doc,
+                    "previous_sha256": prev_sha,
+                }
+            ).encode("utf-8")
+        ).hexdigest()
+        if (
+            doc.get("tenant") != tenant
+            or doc.get("incident_id") != ident
+            or revision != exp_rev
+            or prev_sha != exp_prev
+            or sha != expected_sha
+            or not _verify_incident_evidence_chain(doc)
+        ):
+            journal_chain_valid = False
+        latest_by_key[key] = (int(revision), str(sha), doc, int(seq))
+        if int(seq) > latest_seq:
+            latest_seq = int(seq)
+            latest_key = key
+
+    assert latest_key is not None
+    rev, journal_sha, doc, _seq = latest_by_key[latest_key]
+    evidence = doc.get("evidence") if isinstance(doc.get("evidence"), list) else []
+    ev_chain_valid = _verify_incident_evidence_chain(doc)
+
+    # Extract strictly sanitized event receipts (zero raw payload, prompt, or answer text)
+    sanitized_events: list[dict[str, Any]] = []
+    qwen_info: dict[str, Any] | None = None
+    source_meta: dict[str, Any] = {}
+    for entry in evidence:
+        if not isinstance(entry, dict):
+            continue
+        ev_name = str(entry.get("event") or "")
+        sanitized_events.append(
+            {
+                "event": ev_name,
+                "at": entry.get("at"),
+                "sha256": entry.get("sha256"),
+            }
+        )
+        details = entry.get("details") if isinstance(entry.get("details"), dict) else {}
+        if ev_name == "local_diagnosis":
+            safe_usage: dict[str, int] = {}
+            raw_usage = details.get("usage")
+            if isinstance(raw_usage, dict):
+                for ukey in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                    if isinstance(raw_usage.get(ukey), int):
+                        safe_usage[ukey] = raw_usage[ukey]
+            qwen_info = {
+                "at": entry.get("at"),
+                "available": bool(details.get("available")),
+                "model_id": details.get("model_id"),
+                "model_reported": details.get("model_reported"),
+                "request_id": details.get("request_id"),
+                "response_id_reported": details.get("response_id_reported"),
+                "summary_sha256": details.get("summary_sha256"),
+                "latency_ms": details.get("latency_ms"),
+                "provider_verified": details.get("provider_verified"),
+                "input_mode": details.get("input_mode"),
+                "usage": safe_usage,
+            }
+        elif ev_name == "source_projected":
+            for skey in ("source", "queue_ref_sha256", "message_id_sha256", "alarm_hash"):
+                if details.get(skey) is not None:
+                    source_meta[skey] = details[skey]
+
+    event_names = [e["event"] for e in sanitized_events]
+    qwen_evidenced = bool(
+        qwen_info
+        and qwen_info.get("available")
+        and qwen_info.get("summary_sha256")
+        and qwen_info.get("provider_verified") == "local_http_200"
+    )
+    ack_recorded = bool(
+        ev_chain_valid
+        and journal_chain_valid
+        and any(name in event_names for name in ("awaiting_approval", "local_diagnosis"))
+    )
+
+    return {
+        "ok": True,
+        "status": "EVIDENCE_FOUND" if journal_chain_valid and ev_chain_valid else "INTEGRITY_FAILED",
+        "journal_exists": True,
+        "journal_chain_valid": journal_chain_valid,
+        "incident_count": len(latest_by_key),
+        "journal_rows": len(rows),
+        "latest_incident": {
+            "incident_id": doc.get("incident_id"),
+            "tenant": doc.get("tenant"),
+            "category": doc.get("category"),
+            "status": doc.get("status"),
+            "approval": doc.get("approval"),
+            "revision": rev,
+            "journal_sha256": journal_sha,
+            "latest_receipt_at": sanitized_events[-1]["at"] if sanitized_events else None,
+            "evidence_receipt_count": len(sanitized_events),
+            "events": sanitized_events,
+            "source_metadata": source_meta,
+        },
+        "qwen_inference_evidenced": qwen_evidenced,
+        "qwen_inference": qwen_info,
+        "persistence_and_ack": {
+            "persisted_in_sqlite": True,
+            "evidence_chain_valid": ev_chain_valid,
+            "ack_recorded": ack_recorded,
+        },
+    }
+
+
 def _aws_error_code(exc: Exception) -> str:
     resp = getattr(exc, "response", None)
     if isinstance(resp, dict):
@@ -243,8 +597,8 @@ def _require_action(action: str) -> str:
     return act
 
 
-def _require_deploy_approval(approval_id: str, action: str) -> dict[str, Any]:
-    """Consume one precisely scoped real owner grant atomically before AWS writes."""
+def _validate_owner_approval(approval_id: str, action: str) -> dict[str, Any]:
+    """Read-only validation of an exact-scoped owner host approval without consuming it."""
     if not approval_id:
         return {"ok": False, "error": "owner_approval_required"}
     full_action = f"aws_msp.{action}"
@@ -265,7 +619,11 @@ def _require_deploy_approval(approval_id: str, action: str) -> dict[str, Any]:
         ("node", "amd"),
     )):
         return {"ok": False, "error": "owner_approval_scope_incomplete"}
-    # validate_host_approval checks expiry. The update prevents any replay.
+    return {"ok": True, "full_action": full_action}
+
+
+def _consume_owner_approval(approval_id: str, full_action: str) -> dict[str, Any]:
+    """Atomically mark a validated single-use owner approval consumed to prevent replay."""
     try:
         from raphiia_openai import mongo_store
         collection = mongo_store.get_db()[lep.HOST_APPROVALS_COL]
@@ -285,6 +643,14 @@ def _require_deploy_approval(approval_id: str, action: str) -> dict[str, Any]:
     except Exception:
         return {"ok": False, "error": "owner_approval_consume_failed"}
     return {"ok": True, "owner_approval_consumed": True}
+
+
+def _require_deploy_approval(approval_id: str, action: str) -> dict[str, Any]:
+    """Consume one precisely scoped real owner grant atomically before AWS writes."""
+    valid = _validate_owner_approval(approval_id, action)
+    if not valid.get("ok"):
+        return valid
+    return _consume_owner_approval(approval_id, valid["full_action"])
 
 
 def _delegate_amd(action: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -328,6 +694,124 @@ def _run_local(action: str, **params: Any) -> dict[str, Any]:
     }
 
     try:
+        if act == "incident_evidence":
+            unexpected = sorted(set(params) - set())
+            if unexpected:
+                base.update({"ok": False, "error": "unexpected_parameters_denied", "unexpected": unexpected})
+                return _redact(base)
+            report = _inspect_incident_journal_ro()
+            base.update(report)
+            return _redact(base)
+
+        if act == "consume_once":
+            unexpected = sorted(set(params) - {"approval_id"})
+            if unexpected:
+                base.update({"ok": False, "error": "unexpected_parameters_denied", "unexpected": unexpected})
+                return _redact(base)
+            approval_id = str(params.get("approval_id") or "")
+            valid = _validate_owner_approval(approval_id, "lab_consume_once")
+            if not valid.get("ok"):
+                base.update(valid)
+                return _redact(base)
+            # Verify dedicated least-privilege consumer IAM BEFORE consuming single-use approval.
+            if not _consumer_profile_configured():
+                base.update(_blocked_iam_payload("consumer_profile_not_configured", approval_consumed=False))
+                return _redact(base)
+            try:
+                c_session, _c_cfg = _consumer_boto_session()
+            except Exception as exc:
+                base.update(
+                    _blocked_iam_payload(
+                        f"consumer_session_unavailable:{_aws_error_code(exc) or type(exc).__name__}",
+                        approval_consumed=False,
+                    )
+                )
+                return _redact(base)
+            c_id = _consumer_sts_identity(c_session)
+            if not c_id.get("ok"):
+                base.update(c_id)
+                return _redact(base)
+
+            script = DEFAULT_REPO_ROOT / "scripts" / "sqs_pull_once.py"
+            if not script.is_file() or script.is_symlink():
+                base.update({"ok": False, "error": "sqs_script_missing", "owner_approval_consumed": False})
+                return _redact(base)
+
+            consumed = _consume_owner_approval(approval_id, valid["full_action"])
+            if not consumed.get("ok"):
+                base.update(consumed)
+                return _redact(base)
+
+            db_path = DEFAULT_INCIDENT_DB
+            if not db_path.is_absolute() or db_path.is_symlink() or any(p.is_symlink() for p in db_path.parents):
+                base.update({"ok": False, "error": "invalid_journal_path", "owner_approval_consumed": True})
+                return _redact(base)
+            db_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            os.chmod(db_path.parent, 0o700)
+
+            clean_env = {
+                k: v
+                for k, v in os.environ.items()
+                if k not in {"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_PROFILE"}
+            }
+            clean_env.update(
+                {
+                    "AWS_ACCOUNT_ID_EXPECTED": EXPECTED_ACCOUNT,
+                    "AWS_REGION": EXPECTED_REGION,
+                    "AWS_DEFAULT_REGION": EXPECTED_REGION,
+                    "AWS_PROFILE": CONSUMER_AWS_PROFILE,
+                    "AWS_EC2_METADATA_DISABLED": "true",
+                    "INNEROS_MSP_SQS_URL": EXPECTED_QUEUE_URL,
+                    "INNEROS_MSP_TENANT": "synthetic-tenant",
+                    "INNEROS_MSP_AWS_MODE": "disabled",
+                    "INNEROS_MSP_ENABLE_SQS_POLL": "YES",
+                    "INNEROS_MSP_INCIDENT_DB": str(db_path),
+                    "QWEN_MODEL": LOCAL_QWEN_MODEL,
+                    "QWEN_BASE_URL": LOCAL_QWEN_ENDPOINT,
+                }
+            )
+            proc = subprocess.run(
+                [sys.executable, str(script), "--poll-once"],
+                cwd=str(DEFAULT_REPO_ROOT),
+                env=clean_env,
+                capture_output=True,
+                text=True,
+                timeout=110,
+                check=False,
+            )
+            try:
+                body = json.loads(proc.stdout)
+            except json.JSONDecodeError:
+                body = {"parse_error": True}
+            if body.get("status") == "BLOCKED" and str(body.get("reason") or "") in {
+                "ClientError",
+                "AccessDeniedException",
+                "AccessDenied",
+            }:
+                base.update(_blocked_iam_payload(f"sqs_consume_denied:{body.get('reason')}", approval_consumed=True))
+                base["identity"] = c_id
+                base["exit_code"] = proc.returncode
+                return _redact(base)
+            base.update(
+                {
+                    "ok": proc.returncode == 0 and body.get("status") == "PASS",
+                    "status": body.get("status") or ("PASS" if proc.returncode == 0 else "FAILED"),
+                    "consume_result": _redact(body),
+                    "identity": c_id,
+                    "model": LOCAL_QWEN_MODEL,
+                    "bedrock_enabled": False,
+                    "owner_approval_consumed": True,
+                    "exit_code": proc.returncode,
+                }
+            )
+            return _redact(base)
+
+        if act == "transport_status":
+            unexpected = sorted(set(params) - set())
+            if unexpected:
+                base.update({"ok": False, "error": "unexpected_parameters_denied", "unexpected": unexpected})
+                return _redact(base)
+
         if act in {"deploy", "trigger"}:
             approval_id = str(params.get("approval_id") or "")
             appr = _require_deploy_approval(approval_id, f"lab_{act}")
@@ -341,7 +825,7 @@ def _run_local(action: str, **params: Any) -> dict[str, Any]:
             base.update(id_proof)
             return _redact(base)
 
-        if act in {"status", "validate", "deploy", "outputs", "trigger", "sqs_preflight"}:
+        if act in {"status", "validate", "deploy", "outputs", "trigger", "sqs_preflight", "transport_status"}:
             template_text = _load_template_body()
             template = json.loads(template_text)
             tmpl_check = _validate_template_resources(template)
@@ -351,6 +835,115 @@ def _run_local(action: str, **params: Any) -> dict[str, Any]:
 
         cfn = session.client("cloudformation", config=cfg)
         cw = session.client("cloudwatch", config=cfg)
+
+        if act == "transport_status":
+            partial_errors: dict[str, str] = {}
+            alarm_info: dict[str, Any] = {"alarm_name": ALARM_NAME, "found": False}
+            try:
+                alarms = cw.describe_alarms(AlarmNames=[ALARM_NAME]).get("MetricAlarms") or []
+                if alarms:
+                    a = alarms[0]
+                    updated = a.get("StateUpdatedTimestamp")
+                    alarm_info = {
+                        "alarm_name": a.get("AlarmName") or ALARM_NAME,
+                        "found": True,
+                        "state_value": a.get("StateValue"),
+                        "state_updated_timestamp": updated.isoformat() if hasattr(updated, "isoformat") else str(updated or ""),
+                        "state_reason_summary": _sanitize_reason(a.get("StateReason")),
+                        "actions_enabled": bool(a.get("ActionsEnabled")),
+                    }
+            except Exception as exc:
+                partial_errors["cloudwatch"] = _aws_error_code(exc) or type(exc).__name__
+
+            eb_info: dict[str, Any] = {"rule_name": RULE_NAME, "found": False}
+            try:
+                eb = session.client("events", config=cfg)
+                rule = eb.describe_rule(Name=RULE_NAME)
+                targets_raw = eb.list_targets_by_rule(Rule=RULE_NAME).get("Targets") or []
+                safe_targets = [
+                    {"id": str(t.get("Id") or ""), "arn": str(t.get("Arn") or "")}
+                    for t in targets_raw
+                    if isinstance(t, dict)
+                ]
+                eb_info = {
+                    "rule_name": rule.get("Name") or RULE_NAME,
+                    "found": True,
+                    "state": rule.get("State"),
+                    "arn": rule.get("Arn"),
+                    "target_count": len(safe_targets),
+                    "queue_target_matched": any(t["arn"] == EXPECTED_QUEUE_ARN for t in safe_targets),
+                    "targets": safe_targets,
+                }
+            except Exception as exc:
+                partial_errors["eventbridge"] = _aws_error_code(exc) or type(exc).__name__
+
+            sqs_info: dict[str, Any] = {"queue_arn": EXPECTED_QUEUE_ARN, "found": False}
+            try:
+                sqs = session.client("sqs", config=cfg)
+                attrs = sqs.get_queue_attributes(
+                    QueueUrl=EXPECTED_QUEUE_URL,
+                    AttributeNames=[
+                        "QueueArn",
+                        "SqsManagedSseEnabled",
+                        "KmsMasterKeyId",
+                        "RedrivePolicy",
+                        "ApproximateNumberOfMessages",
+                        "ApproximateNumberOfMessagesNotVisible",
+                        "ApproximateNumberOfMessagesDelayed",
+                        "LastModifiedTimestamp",
+                    ],
+                ).get("Attributes") or {}
+                q_arn = str(attrs.get("QueueArn") or "")
+                if q_arn != EXPECTED_QUEUE_ARN:
+                    partial_errors["sqs"] = "queue_arn_mismatch"
+                else:
+                    dlq_ok = False
+                    max_recv = None
+                    try:
+                        redrive = json.loads(attrs.get("RedrivePolicy") or "{}")
+                        dlq_arn = str(redrive.get("deadLetterTargetArn") or "")
+                        dlq_ok = dlq_arn.startswith(f"arn:aws:sqs:{EXPECTED_REGION}:{EXPECTED_ACCOUNT}:")
+                        max_recv = int(redrive["maxReceiveCount"]) if "maxReceiveCount" in redrive else None
+                    except Exception:
+                        dlq_ok = False
+                    sqs_info = {
+                        "queue_arn": q_arn,
+                        "queue_ref_sha256": hashlib.sha256(q_arn.encode("utf-8")).hexdigest(),
+                        "found": True,
+                        "sqs_managed_sse_enabled": str(attrs.get("SqsManagedSseEnabled", "")).lower() == "true",
+                        "kms_encrypted": bool(attrs.get("KmsMasterKeyId")),
+                        "dlq_configured": dlq_ok,
+                        "dlq_max_receive_count": max_recv,
+                        "approximate_number_of_messages": int(attrs.get("ApproximateNumberOfMessages", 0)),
+                        "approximate_number_of_messages_not_visible": int(attrs.get("ApproximateNumberOfMessagesNotVisible", 0)),
+                        "approximate_number_of_messages_delayed": int(attrs.get("ApproximateNumberOfMessagesDelayed", 0)),
+                        "last_modified_timestamp": attrs.get("LastModifiedTimestamp"),
+                    }
+            except Exception as exc:
+                partial_errors["sqs"] = _aws_error_code(exc) or type(exc).__name__
+
+            consumer_ready = _consumer_profile_configured()
+            base.update(
+                {
+                    "ok": len(partial_errors) == 0,
+                    "read_only": True,
+                    "identity": id_proof,
+                    "alarm": alarm_info,
+                    "eventbridge": eb_info,
+                    "sqs": sqs_info,
+                    "consumer_iam_readiness": {
+                        "status": "CONFIGURED_PROFILE_PRESENT" if consumer_ready else "BLOCKED_IAM",
+                        "required_aws_profile": CONSUMER_AWS_PROFILE,
+                        "expected_role_arn": EXPECTED_CONSUMER_ROLE_ARN,
+                        "required_policy_path": CONSUMER_POLICY_REL,
+                        "required_actions": list(CONSUMER_REQUIRED_ACTIONS),
+                        "required_resource_arn": EXPECTED_QUEUE_ARN,
+                    },
+                }
+            )
+            if partial_errors:
+                base["partial_errors"] = partial_errors
+            return _redact(base)
 
         if act == "status":
             try:
@@ -541,6 +1134,18 @@ def lab_sqs_preflight(**kwargs: Any) -> dict[str, Any]:
     return _run_local("sqs_preflight", **kwargs)
 
 
+def lab_transport_status(**kwargs: Any) -> dict[str, Any]:
+    return _run_local("transport_status", **kwargs)
+
+
+def lab_consume_once(approval_id: str = "", **kwargs: Any) -> dict[str, Any]:
+    return _run_local("consume_once", approval_id=approval_id, **kwargs)
+
+
+def lab_incident_evidence(**kwargs: Any) -> dict[str, Any]:
+    return _run_local("incident_evidence", **kwargs)
+
+
 _ACTION_MAP: dict[str, Callable[..., dict[str, Any]]] = {
     "status": lab_status,
     "validate": lab_validate,
@@ -548,6 +1153,9 @@ _ACTION_MAP: dict[str, Callable[..., dict[str, Any]]] = {
     "trigger": lab_trigger,
     "outputs": lab_outputs,
     "sqs_preflight": lab_sqs_preflight,
+    "transport_status": lab_transport_status,
+    "consume_once": lab_consume_once,
+    "incident_evidence": lab_incident_evidence,
 }
 
 
