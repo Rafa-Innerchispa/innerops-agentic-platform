@@ -35,6 +35,22 @@ def _click(task_id: str) -> str:
     return f"{public_base_url()}/owner-ops/?task_id={task_id}"
 
 
+def _email_lifecycle_noise(task: dict[str, Any]) -> bool:
+    """Correo AG-* no debe inundar el mismo topic que autorizaciones creative/IDE."""
+    title = str(task.get("title") or "")
+    corr = str(task.get("correlation_id") or "").lower()
+    lane = str(task.get("execution_lane") or "").lower()
+    is_email = title.startswith("[Correo/") or corr.startswith("email:") or lane == "email_intelligence"
+    if not is_email:
+        return False
+    return os.getenv("NOTIFY_OPS_LIFECYCLE_EMAIL", "0").strip().lower() not in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+
 def _dedupe_seen(task_id: str, event: str, *, force: bool = False) -> bool:
     if force or not task_id:
         return False
@@ -58,6 +74,8 @@ def notify_lifecycle(
 ) -> dict[str, Any]:
     if not LIFECYCLE_ON() or not ntfy.configured():
         return {"ok": False, "skipped": "inneros_lifecycle_off"}
+    if _email_lifecycle_noise(task):
+        return {"ok": False, "skipped": "email_lifecycle_muted", "task_id": str(task.get("task_id") or "")}
     ev = (event or "").strip().lower() or str(task.get("status") or "update").lower()
     tid = str(task.get("task_id") or "")
     if _dedupe_seen(tid, ev, force=force):

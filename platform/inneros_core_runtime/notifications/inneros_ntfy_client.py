@@ -68,6 +68,21 @@ def publish(
     try:
         r = httpx.post(url, content=(message or title)[:4000].encode(), headers=headers, timeout=15.0)
         ok = r.status_code in (200, 201)
-        return {"ok": ok, "http_status": r.status_code, "topic": _topic(), "url": url}
+        payload: dict[str, Any] = {
+            "ok": ok,
+            "http_status": r.status_code,
+            "topic": _topic(),
+            "url": url,
+        }
+        if ok:
+            try:
+                data = r.json()
+                if isinstance(data, dict) and data.get("id"):
+                    payload["id"] = str(data["id"])
+            except Exception:
+                pass
+        elif r.text:
+            payload["detail"] = r.text[:300]
+        return payload
     except Exception as exc:
         return {"ok": False, "error": type(exc).__name__, "detail": str(exc)[:300]}
