@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, Header, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
@@ -30,6 +31,37 @@ def owner_home():
     if index.is_file():
         return FileResponse(index)
     return HTMLResponse("<h1>InnerOS Owner</h1><p>static missing</p>")
+
+
+_OPS_REF_FIELDS = {
+    "_id": 0,
+    "task_id": 1,
+    "human_task_id": 1,
+    "task_alias": 1,
+    "correlation_id": 1,
+    "source_message_id": 1,
+    "title": 1,
+    "objective": 1,
+    "owner_authorized_at": 1,
+    "status": 1,
+}
+
+
+def _attach_owner_refs(row: dict[str, Any]) -> dict[str, Any]:
+    from inneros_core_runtime import human_task_id as hti
+    from inneros_core_runtime.coordination_live import OPS_TASKS_COL
+    from raphiia_openai import mongo_store
+
+    tid = str(row.get("task_id") or "").strip()
+    task = {}
+    if tid:
+        task = mongo_store.get_db()[OPS_TASKS_COL].find_one({"task_id": tid}, _OPS_REF_FIELDS) or {}
+    merged = {**task, **row, "task_id": tid or task.get("task_id")}
+    refs = hti.owner_reference_bundle(merged)
+    row = {**row, **refs, "owner_reference_line": refs.get("line"), "title": row.get("title") or task.get("title")}
+    if not row.get("objective") and task.get("objective"):
+        row["objective"] = task.get("objective")
+    return row
 
 
 def _list_pending_merged(limit: int = 20) -> list[dict]:
@@ -61,10 +93,7 @@ def _list_pending_merged(limit: int = 20) -> list[dict]:
         tid = str(row.get("task_id") or row.get("_id") or "")
         if not tid or tid in seen:
             continue
-        task = mongo_store.get_db()[OPS_TASKS_COL].find_one(
-            {"task_id": tid},
-            {"_id": 0, "title": 1, "objective": 1, "owner_authorized_at": 1, "status": 1},
-        ) or {}
+        task = mongo_store.get_db()[OPS_TASKS_COL].find_one({"task_id": tid}, _OPS_REF_FIELDS) or {}
         if task.get("owner_authorized_at"):
             continue
         if str(task.get("status") or "") in {"completed", "done", "verification", "cancelled", "archived"}:
@@ -109,7 +138,7 @@ def _list_pending_merged(limit: int = 20) -> list[dict]:
             }
         )
     rows.sort(key=lambda x: float(x.get("created_at") or 0), reverse=True)
-    return rows[:lim]
+    return [_attach_owner_refs(r) for r in rows[:lim]]
 
 
 @app.get("/api/owner-ops/pending")
@@ -153,6 +182,7 @@ def api_active(limit: int = 20):
                 "status": 1,
                 "assignee": 1,
                 "from_agent": 1,
+                "source_message_id": 1,
                 "updated_at": 1,
                 "created_at": 1,
             },
@@ -164,14 +194,54 @@ def api_active(limit: int = 20):
     for t in rows:
         tid = str(t.get("task_id") or "")
         human = str(t.get("human_task_id") or t.get("task_alias") or t.get("correlation_id") or tid)
+        from inneros_core_runtime import human_task_id as hti
+
+        refs = hti.owner_reference_bundle(t)
         out.append(
             {
                 **t,
-                "ops_label": f"{tid} · {human}",
+                **refs,
+                "ops_label": refs.get("short_line") or f"{tid} · {human}",
+                "owner_reference_line": refs.get("line"),
                 "human_task_id": human,
             }
         )
     return {"ok": True, "active": out, "count": len(out), "public_url": public_base_url()}
+
+
+@app.get("/api/owner-ops/lookup")
+def api_lookup(needle: str = Query(..., min_length=4, description="msg_…, ops_…, ref humana o correlación")):
+    """Resolver ids cruzados: pega lo que te dio ChatGPT o lo que ves en ntfy."""
+    from inneros_core_runtime.coordination_live import OPS_TASKS_COL
+    from inneros_core_runtime import human_task_id as hti
+    from raphiia_openai import mongo_store
+
+    q = str(needle or "").strip()
+    col = mongo_store.get_db()[OPS_TASKS_COL]
+    task = (
+        col.find_one({"task_id": q}, {"_id": 0})
+        or col.find_one({"source_message_id": q}, {"_id": 0})
+        or col.find_one({"correlation_id": q}, {"_id": 0})
+        or col.find_one({"human_task_id": q}, {"_id": 0})
+        or col.find_one({"task_alias": q}, {"_id": 0})
+    )
+    if not task and q.startswith("ops_") and len(q) > 12:
+        task = col.find_one({"task_id": {"$regex": f"^{q[:16]}"}}, {"_id": 0})
+    if not task:
+        return {"ok": False, "error": "not_found", "needle": q}
+    refs = hti.owner_reference_bundle(task)
+    return {
+        "ok": True,
+        "needle": q,
+        "task_id": task.get("task_id"),
+        "source_message_id": task.get("source_message_id"),
+        "owner_pocket_line": refs.get("pocket_line"),
+        "owner_reference_line": refs.get("line"),
+        "owner_say_to_user_es": refs.get("owner_say_to_user_es"),
+        "status": task.get("status"),
+        "title": task.get("title"),
+        "human_task_id": task.get("human_task_id"),
+    }
 
 
 @app.get("/api/owner-ops/history")
