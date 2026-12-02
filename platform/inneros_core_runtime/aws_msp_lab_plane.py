@@ -53,7 +53,7 @@ DEFAULT_REPO_ROOT = Path(
     )
 )
 AMD_SSH_TARGET = os.getenv("AWS_MSP_AMD_SSH", "rlopez@192.168.1.5")
-DEFAULT_AWS_PROFILE = os.getenv("INNEROS_MSP_AWS_PROFILE", "innerchispa-msp").strip()
+DEFAULT_AWS_PROFILE = os.getenv("INNEROS_MSP_AWS_PROFILE", "inneros-msp-deployer").strip()
 PLATFORM_ROOT = Path(
     os.getenv("INNEROS_PLATFORM_ROOT", "/home/rlopez/inneros/inneros_core/platform")
 )
@@ -193,10 +193,21 @@ def _sts_identity(session: Any) -> dict[str, Any]:
         principal_type = "iam_user"
     else:
         return {"ok": False, "error": "unsupported_principal_type"}
+    expected_prefix = f"arn:aws:sts::{EXPECTED_ACCOUNT}:assumed-role/InnerOSMSPLabDeployerRole/"
+    if not arn.startswith(expected_prefix):
+        return {"ok": False, "error": "limited_deployer_role_required"}
+    credentials = session.get_credentials()
+    if credentials is None or credentials.method != "custom-process":
+        return {"ok": False, "error": "keyless_temporary_provider_required"}
+    if not credentials.get_frozen_credentials().token:
+        return {"ok": False, "error": "temporary_session_required"}
     return {
         "ok": True,
         "account": account,
         "principal_type": principal_type,
+        "principal_arn": arn,
+        "aws_profile": DEFAULT_AWS_PROFILE,
+        "provider_type": credentials.method,
         "region": EXPECTED_REGION,
     }
 
