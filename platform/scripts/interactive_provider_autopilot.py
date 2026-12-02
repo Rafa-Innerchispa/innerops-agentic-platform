@@ -45,17 +45,34 @@ def _claimed_tasks(provider: str, limit: int = 5) -> list[dict[str, Any]]:
 
 def _auto_claim_batch(provider: str, slots: int) -> dict[str, Any]:
     db = mongo_store.get_db()
+    nudge_ids: list[str] = []
+    try:
+        from inneros_core_runtime import cursor_headless_lanes as chl
+        from inneros_core_runtime import ops_peer_claim_nudge as opcn
+
+        nudge_ids = opcn.drain_nudges_for_this_node(node_role=chl.node_role())
+    except Exception:
+        nudge_ids = []
     listed = ior.list_claimable_ops_tasks(provider=provider, limit=max(slots * 4, 8))
     stubs = listed.get("tasks") or []
     claims: list[dict[str, Any]] = []
     full_tasks: list[dict[str, Any]] = []
-    for stub in stubs:
-        tid = str(stub.get("task_id") or "")
-        if not tid:
+    seen: set[str] = set()
+    for tid in nudge_ids:
+        if tid in seen:
             continue
         full = db[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0})
         if full:
             full_tasks.append(full)
+            seen.add(tid)
+    for stub in stubs:
+        tid = str(stub.get("task_id") or "")
+        if not tid or tid in seen:
+            continue
+        full = db[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0})
+        if full:
+            full_tasks.append(full)
+            seen.add(tid)
     admission = pending_admission_summary(full_tasks, provider=provider, ready=True)
     for full in full_tasks:
         if ipl.available_slots(provider) <= 0:
@@ -73,6 +90,14 @@ def _auto_claim_batch(provider: str, slots: int) -> dict[str, Any]:
             owner_actor=str(os.getenv("RALFIA_OWNER_ID") or "INNEROS_AUTOPILOT"),
         )
         claims.append(claim)
+        if claim.get("ok"):
+            try:
+                from inneros_core_runtime import cursor_headless_lanes as chl
+                from inneros_core_runtime import ops_peer_claim_nudge as opcn
+
+                opcn.acknowledge_peer_claim(tid, target_node=chl.node_role())
+            except Exception:
+                pass
     return {"claims": claims, "admission": admission}
 
 
