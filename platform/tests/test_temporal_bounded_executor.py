@@ -17,6 +17,78 @@ class TemporalBoundedExecutorTests(unittest.TestCase):
             (wt / "tests" / "test_msp.py").write_text("def test_x(): pass\n", encoding="utf-8")
             self.assertEqual(tbe._repo_platform_dir(wt), wt)
 
+    def test_foreign_repo_verifies_its_own_suite(self) -> None:
+        command = tbe._default_verify_command({
+            "repo": "Rafa-Innerchispa/inneros-autonomous-msp",
+            "task_class": "coding",
+        })
+        self.assertEqual(command, ["python3", "-m", "pytest", "-q"])
+        self.assertNotIn("platform/tests/test_temporal_bounded_executor.py", command)
+
+    def test_foreign_repo_never_syncs_platform_bridge_by_default(self) -> None:
+        envelope = {
+            "task_id": "ops_foreign_repo_verification",
+            "repo": "Rafa-Innerchispa/inneros-autonomous-msp",
+            "task_class": "verification",
+            "assignee": "qwen_coding",
+        }
+        with TemporaryDirectory() as tmp:
+            with (
+                patch.object(tbe, "_ensure_repo_worktree", return_value=Path(tmp)),
+                patch.object(tbe, "sync_bridge_artifacts") as sync_bridge,
+                patch.object(tbe, "objective_change_count", return_value=(0, [], [])),
+                patch.object(tbe, "_git_diff_summary", return_value=(0, "")),
+                patch(
+                    "inneros_core_runtime.local_execution_plane.run_command_allowlisted",
+                    return_value={
+                        "ok": True,
+                        "command_result": {"ok": True, "returncode": 0, "stdout": "tests passed"},
+                    },
+                ) as run_cmd,
+            ):
+                result = tbe.run_bounded_executor(envelope, tmp, {})
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["bridge_artifact_paths"], [])
+            sync_bridge.assert_not_called()
+            command = run_cmd.call_args.kwargs["command"]
+            self.assertEqual(command, ["python3", "-m", "pytest", "-q"])
+
+    def test_foreign_repo_generated_tests_omit_platform_bridge_suite(self) -> None:
+        envelope = {
+            "task_id": "ops_foreign_repo_generated_tests",
+            "repo": "Rafa-Innerchispa/inneros-autonomous-msp",
+            "task_class": "coding",
+            "assignee": "qwen_coding",
+        }
+        with TemporaryDirectory() as tmp:
+            worktree = Path(tmp)
+            test_file = worktree / "tests" / "test_consumer_role.py"
+            test_file.parent.mkdir(parents=True)
+            test_file.write_text("def test_valid(): assert True", encoding="utf-8")
+            with (
+                patch.object(tbe, "_ensure_repo_worktree", return_value=worktree),
+                patch.object(tbe, "objective_change_count", return_value=(1, ["tests/test_consumer_role.py"], [])),
+                patch.object(tbe, "_git_diff_summary", return_value=(1, "+ tests/test_consumer_role.py")),
+                patch(
+                    "inneros_core_runtime.governed_model_writes.apply_candidate_response",
+                    return_value={"ok": True, "files_touched": ["tests/test_consumer_role.py"]},
+                ),
+                patch(
+                    "inneros_core_runtime.local_execution_plane.run_command_allowlisted",
+                    return_value={
+                        "ok": True,
+                        "command_result": {"ok": True, "returncode": 0, "stdout": "1 passed"},
+                    },
+                ) as runner,
+            ):
+                result = tbe.run_bounded_executor(
+                    envelope, tmp, {"ok": True, "response": '{"files":[]}'}
+                )
+            self.assertTrue(result["ok"], result)
+            command = runner.call_args.kwargs["command"]
+            self.assertIn("tests/test_consumer_role.py", command)
+            self.assertNotIn("platform/tests/test_temporal_bounded_executor.py", command)
+
     def test_default_work_branch_is_generated(self) -> None:
         branch = tbe.default_work_branch({"task_id": "ops_187da9289132"})
         self.assertTrue(branch.startswith("local-agent/temporal-"))
