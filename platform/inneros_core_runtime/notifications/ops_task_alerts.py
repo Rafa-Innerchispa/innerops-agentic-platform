@@ -130,6 +130,26 @@ def owner_ntfy_delivered(task_id: str) -> bool:
     return False
 
 
+def owner_claim_duplicate_suppressed(task_id: str) -> bool:
+    """Evita ping claim duplicado salvo auth Mongo sin entrega ntfy (reintento)."""
+    tid = str(task_id or "").strip()
+    if not tid:
+        return False
+    if owner_ntfy_delivered(tid):
+        return True
+    try:
+        from inneros_core_runtime import whatsapp_ops_auth_pending as ops_pending
+
+        row = ops_pending.get_by_task_id(tid)
+        if row and str(row.get("status") or "").lower() in {"pending", "cancel_requested"}:
+            return True
+    except Exception:
+        pass
+    if _owner_auth_sent_mongo(tid) and not owner_ntfy_delivered(tid):
+        return False
+    return owner_auth_notified(tid)
+
+
 def owner_auth_notified(task_id: str) -> bool:
     tid = str(task_id or "").strip()
     if not tid:
@@ -541,7 +561,7 @@ def notify_cursor_awaiting_claim(task: dict[str, Any], *, previous_status: str |
         return {"ok": False, "skipped": "no_status_change"}
 
     tid = str(task.get("task_id") or "")
-    if owner_auth_notified(tid) and owner_ntfy_delivered(tid):
+    if owner_claim_duplicate_suppressed(tid):
         return {"ok": False, "skipped": "already_notified_on_create", "task_id": tid}
 
     provider = str(task.get("preferred_provider") or task.get("assignee") or "cursor").lower()
