@@ -64,7 +64,7 @@ class TemporalBoundedExecutorTests(unittest.TestCase):
             worktree = Path(tmp)
             test_file = worktree / "tests" / "test_consumer_role.py"
             test_file.parent.mkdir(parents=True)
-            test_file.write_text("def test_valid(): assert True\\n", encoding="utf-8")
+            test_file.write_text("def test_valid(): assert True", encoding="utf-8")
             with (
                 patch.object(tbe, "_ensure_repo_worktree", return_value=worktree),
                 patch.object(tbe, "objective_change_count", return_value=(1, ["tests/test_consumer_role.py"], [])),
