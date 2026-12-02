@@ -73,6 +73,7 @@ mcp = FastMCP(
         "Orquestador principal AG-25: ralfia_dispatch(mensaje, auto_execute=true). "
         "dispatch_local_agent ejecuta por defecto (dry_run=true solo preview). "
         "Al cerrar: log_coordination_event(agent=CHATGPT) + save_chatgpt_note o chatgpt/OUTBOX vía nota. "
+        "Tras create_ops_task SIEMPRE dile al owner owner_pocket_line o owner_say_to_user_es (msg_↔ops_), nunca solo msg_ o solo ops_. "
         "No hay OpenAI API en el servidor."
     ),
 )

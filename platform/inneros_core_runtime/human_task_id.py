@@ -197,6 +197,14 @@ def owner_reference_bundle(task: dict[str, Any]) -> dict[str, str]:
         parts.append(tid)
     line = " · ".join(parts)
     short = f"{alias} · {tid}" if alias and tid else (tid or alias or corr or msg or "?")
+    if msg and tid:
+        pocket_line = f"{msg} ↔ {tid}"
+    elif msg:
+        pocket_line = msg
+    elif tid:
+        pocket_line = tid
+    else:
+        pocket_line = short
     hint = (
         "En Autorizaciones InnerOS usa la misma línea. "
         "Mensaje (msg_) = tablón de coordinación; OPS (ops_) = orden ejecutable; "
@@ -204,6 +212,11 @@ def owner_reference_bundle(task: dict[str, Any]) -> dict[str, str]:
     )
     if msg:
         hint += f" Vinculado al mensaje {msg}."
+    chatgpt_say = (
+        f"Orden registrada. En el móvil verás la OPS; en este chat el mensaje. "
+        f"Correlación única (copiar tal cual): {pocket_line}. "
+        f"Detalle: {line}."
+    )
     return {
         "human_task_id": alias,
         "correlation_id": corr,
@@ -211,8 +224,10 @@ def owner_reference_bundle(task: dict[str, Any]) -> dict[str, str]:
         "task_id": tid,
         "line": line,
         "short_line": short,
+        "pocket_line": pocket_line,
         "short_ops_suffix": short_tid,
         "hint_es": hint,
+        "owner_say_to_user_es": chatgpt_say,
     }
 
 

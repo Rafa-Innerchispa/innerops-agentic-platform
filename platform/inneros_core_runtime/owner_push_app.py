@@ -208,6 +208,41 @@ def api_active(limit: int = 20):
     return {"ok": True, "active": out, "count": len(out), "public_url": public_base_url()}
 
 
+@app.get("/api/owner-ops/lookup")
+def api_lookup(needle: str = Query(..., min_length=4, description="msg_…, ops_…, ref humana o correlación")):
+    """Resolver ids cruzados: pega lo que te dio ChatGPT o lo que ves en ntfy."""
+    from inneros_core_runtime.coordination_live import OPS_TASKS_COL
+    from inneros_core_runtime import human_task_id as hti
+    from raphiia_openai import mongo_store
+
+    q = str(needle or "").strip()
+    col = mongo_store.get_db()[OPS_TASKS_COL]
+    task = (
+        col.find_one({"task_id": q}, {"_id": 0})
+        or col.find_one({"source_message_id": q}, {"_id": 0})
+        or col.find_one({"correlation_id": q}, {"_id": 0})
+        or col.find_one({"human_task_id": q}, {"_id": 0})
+        or col.find_one({"task_alias": q}, {"_id": 0})
+    )
+    if not task and q.startswith("ops_") and len(q) > 12:
+        task = col.find_one({"task_id": {"$regex": f"^{q[:16]}"}}, {"_id": 0})
+    if not task:
+        return {"ok": False, "error": "not_found", "needle": q}
+    refs = hti.owner_reference_bundle(task)
+    return {
+        "ok": True,
+        "needle": q,
+        "task_id": task.get("task_id"),
+        "source_message_id": task.get("source_message_id"),
+        "owner_pocket_line": refs.get("pocket_line"),
+        "owner_reference_line": refs.get("line"),
+        "owner_say_to_user_es": refs.get("owner_say_to_user_es"),
+        "status": task.get("status"),
+        "title": task.get("title"),
+        "human_task_id": task.get("human_task_id"),
+    }
+
+
 @app.get("/api/owner-ops/history")
 def api_history(limit: int = 40, include_ntfy: bool = True):
     mongo_items = [

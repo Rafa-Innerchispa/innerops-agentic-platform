@@ -748,10 +748,11 @@ def create_ops_task(
         "source_message_id": doc.get("source_message_id"),
         "owner_reference": owner_ref,
         "owner_reference_line": owner_ref.get("line"),
-        "owner_say_to_user_es": (
-            f"Orden OPS registrada. En autorizaciones busca: {owner_ref.get('short_line')}. "
-            f"{'Mismo hilo que mensaje ' + owner_ref['source_message_id'] + '.' if owner_ref.get('source_message_id') else ''}"
-        ).strip(),
+        "owner_say_to_user_es": owner_ref.get("owner_say_to_user_es")
+        or (
+            f"Orden OPS registrada. Correlación: {owner_ref.get('pocket_line') or owner_ref.get('line')}."
+        ),
+        "owner_pocket_line": owner_ref.get("pocket_line"),
         "task": doc,
     }
 
