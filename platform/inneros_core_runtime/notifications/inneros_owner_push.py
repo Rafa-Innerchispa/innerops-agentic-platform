@@ -121,7 +121,12 @@ def notify_ops_owner_authorization(
                 )
         except Exception as exc:
             tg_out = {"ok": False, "error": str(exc)[:200]}
-    ok = bool(ntfy_out.get("ok") or ha_out.get("ok") or tg_out.get("ok"))
+    from inneros_core_runtime import ops_owner_auth_policy as ooap
+
+    ntfy_ok = bool(ntfy_out.get("ok"))
+    ok = bool(ntfy_ok or ha_out.get("ok") or tg_out.get("ok"))
+    if ooap.requires_owner_pwa_authorization(task) and not ntfy_ok and not ha_out.get("ok"):
+        ok = False
     modes = []
     if ntfy_out.get("ok"):
         modes.append("inneros_ntfy")
