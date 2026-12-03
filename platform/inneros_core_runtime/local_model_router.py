@@ -1150,7 +1150,12 @@ def run_local_model(
         backend = "ollama"
     elif node_hint in {"amd", "local-amd-5"}:
         provider_id = "local-amd-5"
-        backend = "vllm" if backend == "vllm" else backend
+        backend = "vllm"
+        if not selected or ":" in str(selected):
+            selected = (
+                os.getenv("AMD_VLLM_DEFAULT_MODEL", "").strip()
+                or "QuantTrio/Qwen3-Coder-30B-A3B-Instruct-AWQ"
+            )
     ollama_url = _ollama_url_for_provider(provider_id)
     vllm_url = _vllm_url_for_provider(provider_id)
     health = local_model_health()
@@ -1221,6 +1226,11 @@ def run_local_model(
             temperature=temperature,
             endpoint=vllm_url,
         )
+        if result.get("ok"):
+            result.setdefault("provider_id", "local-amd-5")
+            result.setdefault("provider", "local-amd-5")
+            result.setdefault("selected_node", "amd")
+            return result
         if not result.get("ok"):
             fb = _safe_local_failover(
                 preferred_provider="local-amd-5",
