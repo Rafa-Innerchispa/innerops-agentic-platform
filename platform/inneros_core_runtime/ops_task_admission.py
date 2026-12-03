@@ -81,7 +81,7 @@ def looks_like_home_or_runtime_ops(task: dict[str, Any]) -> bool:
         return False
     if oec.is_delivery_media_task(task):
         return False
-    if str(task.get("task_class") or "").lower() in {"verification", "coding"}:
+    if str(task.get("task_class") or "").lower() == "verification":
         return False
     if oec.is_home_assistant_control(task):
         return True
