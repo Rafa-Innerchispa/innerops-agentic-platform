@@ -1,0 +1,25 @@
+{
+  "message_id": "msg_4abd40290744d298",
+  "correlation_id": "aws-iam-202111353246-20261201",
+  "root_cause": "Codex envió payload parcial y related_project null; el cuerpo ya traía repo/proyecto en prosa (backticks) pero ingestion solo leía líneas repo: formales. ChatGPT leyó body sin technical_report estructurado.",
+  "omission_layer": "emisor + normalización ingest (no almacenamiento Mongo ni dedupe inbox)",
+  "fix_summary": [
+    "technical_report_envelope enrich en ingest, durable handoff y lectura list/poll",
+    "list_agent_messages filtra related_project y materializa technical_report",
+    "create_durable_message escribe target_agent, payload, related_project",
+    "allowlist acepta venv/bin/python3; verify media usa python3 PATH"
+  ],
+  "provenance_guard": "PASS 08:17 = alarma sintética SQS lab (event_origin aws_msp_lab_synthetic_alarm); no se vincula OPS CloudTrail",
+  "acceptance_controls": {
+    "sqs_received": 1,
+    "sqs_processed": 1,
+    "sqs_deleted": 1,
+    "latency_ms": 4313.9,
+    "tokens_total": 390,
+    "sqlite_incidents": 1,
+    "sqlite_revisions": 4,
+    "ack_recorded": true
+  },
+  "verification_script": "platform/scripts/verify_chatgpt_technical_delivery.py",
+  "tests": "platform/tests/test_technical_report_envelope.py"
+}

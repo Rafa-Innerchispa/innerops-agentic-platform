@@ -355,6 +355,7 @@ def create_agent_message(
     payload: dict[str, Any] | None = None,
     reply_to: str | None = None,
     idempotency_key: str | None = None,
+    related_project: str | None = None,
 ) -> dict[str, Any]:
     """Canal único; instrucciones P0/P1/OPS se normalizan automáticamente a ops_task."""
     from raphiia_openai import coordination_ingest
@@ -370,6 +371,7 @@ def create_agent_message(
         payload=payload,
         reply_to=reply_to,
         idempotency_key=idempotency_key,
+        related_project=related_project,
     )
 
 

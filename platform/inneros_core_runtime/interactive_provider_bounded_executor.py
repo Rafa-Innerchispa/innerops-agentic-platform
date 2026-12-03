@@ -415,11 +415,7 @@ def execute_claimed_task(task_id: str, provider: str) -> dict[str, Any]:
                     envelope["verify_command"] = osr.studio_render_preflight_command()
                     envelope["verify_skip_reason"] = "studio_render_preflight"
                 else:
-                    envelope["verify_command"] = [
-                        _platform_python(),
-                        "-c",
-                        "import sys; sys.exit(0)",
-                    ]
+                    envelope["verify_command"] = ["python3", "-c", "import sys; sys.exit(0)"]
                     envelope["verify_skip_reason"] = "delivery_media_no_generic_bounded_verify"
             elif optional_wt and not task_repo:
                 envelope["verify_command"] = [

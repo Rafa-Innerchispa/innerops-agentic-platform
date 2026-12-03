@@ -23,7 +23,14 @@ _PIPELINE_MARKERS = (
     "text_only_headless",
     "admission",
 )
-_BINDING_MARKERS = ("binding_block", "non_allowlisted", "repo_required", "worktree path")
+_BINDING_MARKERS = (
+    "binding_block",
+    "non_allowlisted",
+    "repo_required",
+    "worktree path",
+    "command_not_allowlisted",
+    "worktree_missing",
+)
 
 
 def _walk_evidence(task: dict[str, Any]) -> dict[str, Any]:
@@ -85,6 +92,13 @@ def owner_next_action(task: dict[str, Any], *, outcome_class: str | None = None)
     if oc == "pipeline_retry":
         return "Error del pipeline (verify/worktree). Tras desplegar fix en platform, re-ejecutar recovery o nueva OPS."
     if oc == "binding_fix":
+        blob = " ".join(str(task.get(k) or "") for k in ("blocker", "title", "objective")).lower()
+        notes = str(ev.get("notes") or "").lower()
+        if "command_not_allowlisted" in blob or "command_not_allowlisted" in notes:
+            return (
+                "Comando de verificación fuera de allowlist del plano local. "
+                "Después de actualizar platform, reintentar la OPS o pedir bounded verify acotado."
+            )
         return "Repo o binding incorrecto. Ajustar la orden (repo InnerChispa) o binding en create_ops_task."
     if oc == "completed_ok":
         return "Nada pendiente de tu parte."
