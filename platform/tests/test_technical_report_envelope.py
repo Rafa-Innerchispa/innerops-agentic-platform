@@ -20,7 +20,8 @@ Se utilizó el mensaje ya existente de la alarma sintética del laboratorio.
 - Request ID: `chatcmpl-98869eccedaf652d`.
 - Latencia: **4.313,9 ms**.
 - Tokens: **106 entrada + 284 salida = 390**.
-- `ack_recorded=true`, `journal_chain_valid=true`.
+- `persisted_in_sqlite=true`, `journal_chain_valid=true`, `evidence_chain_valid=true`, `qwen_inference_evidenced=true`.
+- `ack_recorded=true`.
 
 SQLite: **1 incidente, 4 revisiones/filas**.
 """
@@ -66,6 +67,10 @@ class TechnicalReportEnvelopeTests(unittest.TestCase):
         self.assertEqual(report["inference"]["tokens_total"], 390)
         self.assertEqual(report["sqlite"]["incidents"], 1)
         self.assertEqual(report["sqlite"]["revisions"], 4)
+        self.assertTrue(report["sqlite"]["journal_chain_valid"])
+        self.assertTrue(report["sqlite"]["evidence_chain_valid"])
+        self.assertEqual(report["sqlite"]["field_provenance"]["journal_chain_valid"], "payload")
+        self.assertEqual(report["sqlite"]["field_provenance"]["evidence_chain_valid"], "body")
         self.assertTrue(report["ack"]["recorded"])
         self.assertEqual(report["event_origin"], "aws_msp_lab_synthetic_alarm")
         self.assertTrue(report["provenance"]["do_not_link_cloudtrail_ops"])
@@ -107,6 +112,48 @@ class TechnicalReportEnvelopeTests(unittest.TestCase):
         self.assertFalse(out.get("auto_ack"))
         self.assertEqual(out.get("acknowledged"), [])
         self.assertEqual(fake["status"], status_before)
+
+    def test_chain_fields_independent_no_cross_copy(self) -> None:
+        body = "journal_chain_valid=true evidence_chain_valid=false"
+        report = tre.build_technical_report(
+            body=body,
+            title="t",
+            payload={"journal_chain_valid": True},
+            correlation_id=None,
+        )
+        self.assertTrue(report["sqlite"]["journal_chain_valid"])
+        self.assertFalse(report["sqlite"]["evidence_chain_valid"])
+        self.assertEqual(report["sqlite"]["field_provenance"]["evidence_chain_valid"], "body")
+
+    def test_chain_unknown_when_no_evidence(self) -> None:
+        report = tre.build_technical_report(body="no flags", title="t", payload={}, correlation_id=None)
+        self.assertIsNone(report["sqlite"]["journal_chain_valid"])
+        self.assertIsNone(report["sqlite"]["evidence_chain_valid"])
+
+    def test_chain_payload_body_conflict_visible(self) -> None:
+        body = "evidence_chain_valid=true"
+        report = tre.build_technical_report(
+            body=body,
+            title="t",
+            payload={"evidence_chain_valid": False},
+            correlation_id=None,
+        )
+        self.assertFalse(report["sqlite"]["evidence_chain_valid"])
+        self.assertIn("evidence_chain_valid", report["sqlite"]["conflicts"])
+
+    def test_materialize_refreshes_stale_technical_report_sqlite(self) -> None:
+        doc = {
+            "body": ACCEPTANCE_BODY,
+            "title": "AWS MSP E2E PASS",
+            "payload": {
+                **ACCEPTANCE_PAYLOAD,
+                "technical_report": {
+                    "sqlite": {"journal_chain_valid": True, "evidence_chain_valid": None},
+                },
+            },
+        }
+        out = tre.materialize_for_reader(doc)
+        self.assertTrue(out["technical_report"]["sqlite"]["evidence_chain_valid"])
 
     def test_allowlist_normalizes_venv_python(self) -> None:
         from inneros_core_runtime import local_execution_plane as lep
