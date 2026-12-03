@@ -2,8 +2,29 @@
 from __future__ import annotations
 
 from contextlib import ExitStack
+import importlib.util
 import os
+from pathlib import Path
+import sys
+import sysconfig
 from unittest.mock import MagicMock, patch
+
+
+def _ensure_stdlib_platform() -> None:
+    """Prevent repo-root platform/ from shadowing Python stdlib platform module."""
+    mod = sys.modules.get("platform")
+    if mod is not None and hasattr(mod, "system"):
+        return
+    stdlib_path = Path(sysconfig.get_path("stdlib") or "") / "platform.py"
+    if stdlib_path.is_file():
+        spec = importlib.util.spec_from_file_location("platform", stdlib_path)
+        if spec and spec.loader:
+            stdlib_mod = importlib.util.module_from_spec(spec)
+            sys.modules["platform"] = stdlib_mod
+            spec.loader.exec_module(stdlib_mod)
+
+
+_ensure_stdlib_platform()
 
 import pytest
 

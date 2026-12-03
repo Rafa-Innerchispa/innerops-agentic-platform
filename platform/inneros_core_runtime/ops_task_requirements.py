@@ -179,8 +179,18 @@ def apply_amendment(event_id: str, *, actor: str = "executor") -> dict[str, Any]
         cont = create_continuation_for_amendment(ev, parent=task)
         return {"ok": True, "continuation": cont, "event_id": event_id, "parent_terminal": True}
 
-    base_ver = _task_requirements_version(task)
+    raw_task_req_ver = task.get("requirements_version")
     raw_at_register = ev.get("requirements_version_at_register")
+    if raw_task_req_ver is None:
+        # Mirror/recovery bumps increment task.revision without altering requirements_version.
+        base_ver = int(raw_at_register) if raw_at_register is not None else _task_requirements_version(task)
+        cas_filter: dict[str, Any] = {
+            "task_id": tid,
+            "$or": [{"requirements_version": base_ver}, {"requirements_version": {"$exists": False}}, {"requirements_version": None}],
+        }
+    else:
+        base_ver = int(raw_task_req_ver)
+        cas_filter = {"task_id": tid, "requirements_version": base_ver}
     at_register = base_ver if raw_at_register is None else int(raw_at_register)
     if base_ver != at_register:
         return {
@@ -201,7 +211,7 @@ def apply_amendment(event_id: str, *, actor: str = "executor") -> dict[str, Any]
         }
     )
     applied_task = db[OPS_TASKS_COL].find_one_and_update(
-        {"task_id": tid, "requirements_version": base_ver},
+        cas_filter,
         {"$set": patch, "$inc": {"revision": 1}},
         return_document=True,
     )
