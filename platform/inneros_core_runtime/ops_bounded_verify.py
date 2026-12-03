@@ -72,6 +72,10 @@ def _blob(task: dict[str, Any]) -> str:
 
 def resolve_bounded_verify_command(task: dict[str, Any], *, platform_python: str) -> list[str] | None:
     """None = no forzar verify (runner elige o no corre bounded)."""
+    from inneros_core_runtime import ops_studio_render_routing as osr
+
+    if osr.is_studio_render_task(task):
+        return osr.studio_render_preflight_command()
     payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
     if payload.get("verify_command"):
         raw = payload["verify_command"]

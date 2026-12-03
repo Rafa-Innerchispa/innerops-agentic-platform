@@ -1,0 +1,13 @@
+{
+  "task_id": "ops_baeb4c6a8c3a",
+  "root_cause": "Bounded executor verificaba con pytest de platform (test_temporal_bounded_executor.py) en worktree inneros-local-studio en lugar de preflight render Studio.",
+  "fix_branch": "cursor/studio-render-routing-a8d4",
+  "verify_command_after_fix": ["python3", "-m", "py_compile", "scripts/render_episode.py"],
+  "voice_asset_preserved": "voice_c957f3d43e01",
+  "wan_engine": {
+    "status": "not_certified_on_amd",
+    "owner_next_action": "Completar ComfyUI Wan 2.2 5B (aprovisionamiento separado); gate INNEROS_COMFY_WAN_READY=1 cuando listo."
+  },
+  "antigravity_receipt_note": "Tareas media en local-studio usan studio-render-preflight profile; no command_not_allowlisted por pytest genérico.",
+  "regression_tests": "platform/tests/test_ops_studio_render_routing.py"
+}
