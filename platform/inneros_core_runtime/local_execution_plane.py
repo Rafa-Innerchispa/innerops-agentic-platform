@@ -909,6 +909,7 @@ def _execution_env() -> dict[str, str]:
     ]
     path_parts = [
         *(str(path) for path in ruby_shims if path.is_dir()),
+        str(Path(sys.executable).parent),
         "/home/rlopez/inneros/inneros_core/platform/venv/bin",
         "/home/rlopez/inneros/inneros_core/tools/go/bin",
         "/home/rlopez/.local/opt",
