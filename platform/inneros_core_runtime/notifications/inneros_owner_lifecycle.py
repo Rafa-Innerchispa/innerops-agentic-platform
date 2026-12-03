@@ -133,7 +133,12 @@ def notify_lifecycle(
         click=_click(tid) if tid else "",
         extras={"task_id": tid, "event": ev, "channel": "inneros_lifecycle"},
     )
-    publish_ok = bool(out.get("ok")) and (bool(out.get("id")) or not os.getenv("NTFY_REQUIRE_PUBLISH_ID", "0").strip() in {"1", "true", "yes"})
-    if force or publish_ok:
-        _dedupe_mark_sent(tid, ev, ntfy_id=str(out.get("id") or ""), publish_ok=publish_ok or bool(force))
+    require_id = os.getenv("NTFY_REQUIRE_PUBLISH_ID", "1").strip().lower() in {"1", "true", "yes"}
+    publish_ok = bool(out.get("ok")) and (bool(out.get("id")) or not require_id)
+    if publish_ok:
+        _dedupe_mark_sent(tid, ev, ntfy_id=str(out.get("id") or ""), publish_ok=True)
+    elif force and not require_id and out.get("ok"):
+        _dedupe_mark_sent(tid, ev, ntfy_id=str(out.get("id") or ""), publish_ok=True)
+    out["publish_ok"] = publish_ok
+    out["dedupe_committed"] = publish_ok
     return out
