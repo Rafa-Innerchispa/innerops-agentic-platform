@@ -223,6 +223,12 @@ def submit_completion_with_temporal_fallback(
         else:
             patch = {"status": terminal, "updated_at": now, "updated_by": actor}
             inc_rev = True
+        try:
+            from inneros_core_runtime import ops_owner_terminal_brief as otb
+
+            owner_fields = otb.mongo_terminal_fields(task_before, evidence)
+        except Exception:
+            owner_fields = {}
         patch.update(
             {
                 "executed_at": now,
@@ -231,6 +237,7 @@ def submit_completion_with_temporal_fallback(
                 "candidate_evidence": evidence,
                 "candidate_agent_result": agent_result,
                 "execution_outcome_requested": normalized,
+                **owner_fields,
             }
         )
         if not temporal.get("ok"):

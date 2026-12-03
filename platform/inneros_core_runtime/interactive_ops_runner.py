@@ -691,6 +691,12 @@ def complete_ops_task(
         "antigravity": "cursor_execution_complete",
         "gemini": "cursor_execution_complete",
     }.get(prov, "cursor_execution_complete")
+    try:
+        from inneros_core_runtime import ops_owner_terminal_brief as otb
+
+        ev = {**ev, **{k: v for k, v in otb.mongo_terminal_fields(task, ev).items() if v is not None}}
+    except Exception:
+        pass
     submitted = ol.submit_completion_with_temporal_fallback(
         tid,
         claim_token=tok,
@@ -731,10 +737,23 @@ def complete_ops_task(
         else:
             ev_key = "verification"
         if out_status in ("completed", "done", "verification", "blocked", "failed", "changes_required", "partial"):
+            try:
+                from inneros_core_runtime import ops_owner_terminal_brief as otb
+
+                ev_key = otb.lifecycle_event_key(task_after)
+            except Exception:
+                pass
+            detail_parts = [oenr.describe_routing(task_after, event=ev_key)]
+            try:
+                from inneros_core_runtime import ops_owner_terminal_brief as otb
+
+                detail_parts.append(otb.terminal_detail_block(task_after))
+            except Exception:
+                pass
             life.notify_lifecycle(
                 task_after,
                 event=ev_key,
-                detail=oenr.describe_routing(task_after, event=ev_key),
+                detail="\n".join(detail_parts),
                 force=True,
             )
     except Exception:

@@ -46,7 +46,9 @@ def format_owner_push(
         "running": "En ejecución",
         "completed": "Terminada",
         "failed": "Falló",
+        "failed_pipeline": "Falló (pipeline)",
         "blocked": "Bloqueada",
+        "blocked_owner_action": "Pendiente de ti",
         "cancelled": "Cancelada",
         "stalled": "Sin avance — revisar",
         "verification": "En verificación",
@@ -89,6 +91,13 @@ def format_owner_push(
         lines.append(f"Resumen: {obj[:320]}")
     elif obj and len(obj) < 200:
         lines.append(f"Resumen: {obj}")
+    if event in {"failed", "failed_pipeline", "blocked", "blocked_owner_action", "partial"}:
+        try:
+            from inneros_core_runtime import ops_owner_terminal_brief as otb
+
+            lines.append(otb.terminal_detail_block(task)[:900])
+        except Exception:
+            pass
     if detail:
         lines.append(detail[:400])
     lines.append(f"Situación ahora: {ev_label}")

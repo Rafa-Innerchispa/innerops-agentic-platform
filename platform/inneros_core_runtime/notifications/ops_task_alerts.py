@@ -644,7 +644,17 @@ def notify_ops_transition(
         status, "ℹ️"
     )
     actor_line = f"\nActor: {actor}" if actor else ""
-    blocker_line = f"\nBlocker: {str(blocker or task.get('blocker') or '')[:400]}" if status in {"blocked", "failed"} else ""
+    try:
+        from inneros_core_runtime import ops_owner_terminal_brief as otb
+
+        brief = otb.terminal_detail_block(task) if status in {"blocked", "failed", "partial"} else ""
+    except Exception:
+        brief = ""
+    blocker_line = (
+        f"\n{brief or str(blocker or task.get('blocker') or '')[:400]}"
+        if status in {"blocked", "failed"}
+        else ""
+    )
     ev = evidence or {}
     sha = str(ev.get("commit_sha") or ev.get("sha") or "")[:12]
     branch = str(ev.get("branch") or "")
