@@ -137,6 +137,7 @@ def ingest_agent_message(
     payload: dict[str, Any] | None = None,
     reply_to: str | None = None,
     idempotency_key: str | None = None,
+    related_project: str | None = None,
 ) -> dict[str, Any]:
     """Persist a message and, when explicitly task-like, create a linked ops task."""
     from raphiia_openai.memory import agent_messages
@@ -164,7 +165,8 @@ def ingest_agent_message(
     fields = _body_fields(body_n)
     correlation = (correlation_id or fields.get("correlation_id") or "").strip() or None
     project = (
-        str(
+        str(related_project or "").strip()
+        or str(
             payload_n.get("related_project")
             or payload_n.get("repo")
             or payload_n.get("project")
@@ -178,6 +180,17 @@ def ingest_agent_message(
         or None
     )
     conversation_ref = str(payload_n.get("conversation_ref") or fields.get("conversation_ref") or "").strip() or None
+    from inneros_core_runtime import technical_report_envelope as tre
+
+    payload_n, project_from_report = tre.enrich_inbound_payload(
+        body=body_n,
+        title=title,
+        payload=payload_n,
+        correlation_id=correlation,
+        from_agent=from_identity["mailbox"],
+    )
+    if not project and project_from_report:
+        project = project_from_report
     message = agent_messages.create_agent_message(
         from_agent=from_identity["mailbox"],
         target_agent=target_identity["mailbox"],

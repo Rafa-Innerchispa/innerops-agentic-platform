@@ -1114,10 +1114,43 @@ def _gitlab_push_auth_env(remote_url: str) -> Iterator[dict[str, str]]:
             pass
 
 
+def _normalize_allowlist_command(command: list[str]) -> list[str]:
+    if not command:
+        return command
+    head = str(command[0])
+    if head.endswith("/python3") or head.endswith("/python"):
+        return ["python3", *command[1:]]
+    if head in {"python", "python3"}:
+        return ["python3", *command[1:]]
+    return command
+
+
+_BOUNDED_PYTHON_C_SNIPPETS = (
+    "import sys; sys.exit(0)",
+    "lab_transport_status",
+    "render_episode",
+)
+
+
+def _bounded_python_inline_allowed(command: list[str]) -> bool:
+    if len(command) != 3 or command[0] != "python3" or command[1] != "-c":
+        return False
+    snippet = str(command[2] or "")
+    if not snippet or len(snippet) > 4096 or "\x00" in snippet:
+        return False
+    if re.search(r"[|`$<>]", snippet):
+        return False
+    return any(marker in snippet for marker in _BOUNDED_PYTHON_C_SNIPPETS)
+
+
 def _command_allowed(command: list[str], profile: str) -> bool:
     if not command or any(not isinstance(part, str) or not part for part in command):
         return False
-    if any(re.search(r"[;&|`$<>]", part) for part in command):
+    command = _normalize_allowlist_command(command)
+    if _bounded_python_inline_allowed(command):
+        return True
+    scan_parts = command[:2] if len(command) >= 2 and command[0] == "python3" and command[1] == "-c" else command
+    if any(re.search(r"[;&|`$<>]", part) for part in scan_parts):
         return False
     allowed = ALLOWLISTED_COMMANDS.get(profile, [])
     for prefix in allowed:

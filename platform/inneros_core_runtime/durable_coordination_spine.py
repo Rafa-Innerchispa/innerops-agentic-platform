@@ -498,6 +498,37 @@ def create_durable_message(
     now = datetime.now(timezone.utc).isoformat()
     raw_id = idempotency_key or f"{task_id}:{sender}:{recipient}:{now}"
     msg_id = f"msg_{hashlib.sha256(raw_id.encode()).hexdigest()[:16]}"
+    related_project: str | None = None
+    task_row: dict[str, Any] = {}
+    if task_id:
+        try:
+            from inneros_core_runtime.coordination_live import OPS_TASKS_COL
+            from raphiia_openai import mongo_store as _ms
+
+            task_row = _ms.get_db()[OPS_TASKS_COL].find_one({"task_id": task_id}, {"_id": 0}) or {}
+            related_project = str(task_row.get("repo") or task_row.get("related_project") or "").strip() or None
+        except Exception:
+            task_row = {}
+    meta = dict(metadata or {})
+    from inneros_core_runtime import technical_report_envelope as tre
+
+    payload_in = {
+        **meta,
+        "task_id": task_id,
+        "workflow_id": workflow_id,
+        "run_id": run_id,
+        "handoff": bool(meta.get("handoff")),
+        "phase": meta.get("phase"),
+    }
+    payload_enriched, project_from_report = tre.enrich_inbound_payload(
+        body=content,
+        title=subject,
+        payload=payload_in,
+        correlation_id=correlation_id,
+        from_agent=sender,
+    )
+    if not related_project:
+        related_project = project_from_report
     doc = {
         "_id": msg_id,
         "message_id": msg_id,
@@ -520,7 +551,15 @@ def create_durable_message(
         "acknowledged_by": None,
         "consumed_at": None,
         "idempotency_key": idempotency_key or None,
-        "metadata": metadata or {}
+        "metadata": metadata or {},
+        "from_agent": str(sender or "").upper(),
+        "target_agent": str(recipient or "").lower(),
+        "title": subject,
+        "payload": payload_enriched,
+        "related_project": related_project,
+        "type": "handoff" if meta.get("handoff") else "message",
+        "schema_version": 3,
+        "enrichment_applied_at": now,
     }
     try:
         with MongoClient(mongo_uri, serverSelectionTimeoutMS=2000) as client:
