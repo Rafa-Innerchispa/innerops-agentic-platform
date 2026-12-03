@@ -185,6 +185,13 @@ ALLOWLISTED_COMMANDS: dict[str, list[tuple[str, ...]]] = {
         ("git", "diff", "--stat"),
         ("git", "diff", "--name-only"),
     ],
+    "studio-render-preflight": [
+        ("python3", "-m", "py_compile"),
+        ("python", "-m", "py_compile"),
+        ("git", "status", "--short", "--branch"),
+        ("git", "diff", "--stat"),
+        ("git", "diff", "--name-only"),
+    ],
 }
 
 DEFAULT_REPO_PROFILES = {
@@ -210,6 +217,22 @@ DEFAULT_REPO_PROFILES = {
     "Rafa-Innerchispa/ralfi-ia-platform": {
         "profile": "ecosystem-core-docs",
         "allowed_paths": ["companies", "docs"],
+    },
+    "Rafa-Innerchispa/inneros-local-studio": {
+        "profile": "studio-render-preflight",
+        "source_path": "/home/rlopez/inneros/inneros_core/workspaces/inneros-local-studio",
+        "package_roots": ["."],
+        "allowed_paths": [
+            "docs",
+            "episodes",
+            "scripts",
+            "src",
+            "tests",
+            "assets",
+            "README.md",
+            "pyproject.toml",
+            "requirements.txt",
+        ],
     },
     "Rafa-Innerchispa/innerspark-workforce-ai": {
         "profile": "node-tests",

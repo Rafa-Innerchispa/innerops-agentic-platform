@@ -307,6 +307,10 @@ def is_read_only_audit_task(envelope_dict: Dict[str, Any]) -> bool:
 
 
 def _default_verify_command(envelope_dict: Dict[str, Any]) -> List[str]:
+    from inneros_core_runtime import ops_studio_render_routing as osr
+
+    if osr.is_studio_render_task(envelope_dict):
+        return osr.studio_render_preflight_command()
     custom = envelope_dict.get("verify_command")
     if isinstance(custom, list) and custom:
         return [str(part) for part in custom]
@@ -370,6 +374,30 @@ def run_bounded_executor(
     repo = str(envelope_dict.get("repo") or "").strip()
     work_branch = default_work_branch(envelope_dict)
     wt_path = _ensure_repo_worktree(envelope_dict, worktree)
+
+    from inneros_core_runtime import ops_studio_render_routing as osr
+
+    engine_block = osr.render_engine_blocker(envelope_dict)
+    if engine_block:
+        return {
+            **engine_block,
+            "task_id": envelope_dict.get("task_id"),
+            "repo": repo,
+            "worktree": str(wt_path),
+            "work_branch": work_branch,
+            "bridge_artifact_paths": [],
+            "test_results": {
+                "exit_code": 2,
+                "ok": False,
+                "reason": engine_block.get("reason"),
+                "command": osr.studio_render_preflight_command(),
+                "bounded_executor": True,
+            },
+            "files_count": 0,
+            "code_diff": "",
+            "candidate_only": False,
+            "requires_bounded_executor": False,
+        }
 
     model_text = str(candidate.get("response") or candidate.get("text") or "").strip()
     materialization: dict[str, Any] = {}

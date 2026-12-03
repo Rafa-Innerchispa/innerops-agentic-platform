@@ -409,12 +409,18 @@ def execute_claimed_task(task_id: str, provider: str) -> dict[str, Any]:
                     "tests.test_provider_ops_canary_receipt",
                 ]
             elif verify_policy == "skip_generic_pytest" or oec.is_delivery_media_task(task):
-                envelope["verify_command"] = [
-                    _platform_python(),
-                    "-c",
-                    "import sys; sys.exit(0)",
-                ]
-                envelope["verify_skip_reason"] = "delivery_media_no_generic_bounded_verify"
+                from inneros_core_runtime import ops_studio_render_routing as osr
+
+                if osr.is_studio_render_task(task):
+                    envelope["verify_command"] = osr.studio_render_preflight_command()
+                    envelope["verify_skip_reason"] = "studio_render_preflight"
+                else:
+                    envelope["verify_command"] = [
+                        _platform_python(),
+                        "-c",
+                        "import sys; sys.exit(0)",
+                    ]
+                    envelope["verify_skip_reason"] = "delivery_media_no_generic_bounded_verify"
             elif optional_wt and not task_repo:
                 envelope["verify_command"] = [
                     _platform_python(),
