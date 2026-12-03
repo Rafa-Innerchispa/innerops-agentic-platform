@@ -36,6 +36,10 @@ SQS_COUNTERS_RE = re.compile(
 )
 SQLITE_INCIDENTS_RE = re.compile(r"\*\*(\d+)\s*incidente,\s*(\d+)\s*revisiones", re.IGNORECASE)
 EXEC_ID_RE = re.compile(r"(exec_[0-9a-f]{10,})", re.IGNORECASE)
+CHAIN_BOOL_RE = re.compile(
+    r"(journal_chain_valid|evidence_chain_valid)\s*=\s*(true|false)",
+    re.IGNORECASE,
+)
 
 
 def _parse_latency_ms(text: str) -> float | None:
@@ -51,6 +55,31 @@ def _parse_latency_ms(text: str) -> float | None:
         return float(raw)
     except ValueError:
         return None
+
+
+def _parse_body_chain_bool(text: str, field: str) -> bool | None:
+    """Independently parse journal vs evidence flags from markdown/backtick body."""
+    want = field.lower()
+    for match in CHAIN_BOOL_RE.finditer(text or ""):
+        if match.group(1).lower() != want:
+            continue
+        return _tri_state_bool(match.group(2))
+    return None
+
+
+def _resolve_chain_bool(
+    field: str, *, text: str, payload: dict[str, Any]
+) -> tuple[bool | None, str | None, bool | None]:
+    """Precedence: explicit payload wins; else body; conflicts keep payload and expose body value."""
+    from_payload = _tri_state_bool(payload.get(field))
+    from_body = _parse_body_chain_bool(text, field)
+    if from_payload is not None and from_body is not None and from_payload != from_body:
+        return from_payload, "payload", from_body
+    if from_payload is not None:
+        return from_payload, "payload", None
+    if from_body is not None:
+        return from_body, "body", None
+    return None, None, None
 
 
 def _tri_state_bool(value: Any) -> bool | None:
@@ -143,13 +172,33 @@ def build_technical_report(
         "provider": payload.get("inference_provider") or ("local_http_200" if "local_http_200" in text else None),
     }
 
-    sqlite = {
+    journal_v, journal_src, journal_conflict = _resolve_chain_bool("journal_chain_valid", text=text, payload=payload)
+    evidence_v, evidence_src, evidence_conflict = _resolve_chain_bool("evidence_chain_valid", text=text, payload=payload)
+    sqlite: dict[str, Any] = {
         "incidents": _int_or_none(payload.get("sqlite_incidents")) if payload.get("sqlite_incidents") is not None else (_int_or_none(sqlite_m.group(1)) if sqlite_m else None),
         "revisions": _int_or_none(payload.get("sqlite_revisions")) if payload.get("sqlite_revisions") is not None else (_int_or_none(sqlite_m.group(2)) if sqlite_m else None),
-        "journal_chain_valid": _tri_state_bool(payload.get("journal_chain_valid")),
-        "evidence_chain_valid": _tri_state_bool(payload.get("evidence_chain_valid")),
+        "journal_chain_valid": journal_v,
+        "evidence_chain_valid": evidence_v,
         "ack_recorded": _tri_state_bool(payload.get("ack_recorded")),
     }
+    chain_provenance = {
+        k: v
+        for k, v in (
+            ("journal_chain_valid", journal_src),
+            ("evidence_chain_valid", evidence_src),
+        )
+        if v
+    }
+    conflicts: dict[str, Any] = {}
+    if journal_conflict is not None:
+        conflicts["journal_chain_valid"] = {"payload": journal_v, "body": journal_conflict}
+    if evidence_conflict is not None:
+        conflicts["evidence_chain_valid"] = {"payload": evidence_v, "body": evidence_conflict}
+    if chain_provenance:
+        sqlite["field_provenance"] = chain_provenance
+        sqlite["precedence"] = "payload_over_body_on_conflict"
+    if conflicts:
+        sqlite["conflicts"] = conflicts
 
     origin = _event_origin(text, title, payload)
     related = extract_related_project(body=text, title=title, payload=payload, correlation_id=correlation_id)
@@ -234,13 +283,12 @@ def materialize_for_reader(doc: dict[str, Any]) -> dict[str, Any]:
         related = extract_related_project(body=body, title=title, payload=payload, correlation_id=corr)
         if related:
             out["related_project"] = related
-    if "technical_report" not in payload:
-        merged, related = enrich_inbound_payload(
-            body=body, title=title, payload=payload, correlation_id=corr, from_agent=from_agent
-        )
-        payload = merged
-        if related and not out.get("related_project"):
-            out["related_project"] = related
+    merged, related = enrich_inbound_payload(
+        body=body, title=title, payload=payload, correlation_id=corr, from_agent=from_agent
+    )
+    payload = merged
+    if related and not out.get("related_project"):
+        out["related_project"] = related
     out["payload"] = payload
     out["technical_report"] = payload.get("technical_report")
     return out
