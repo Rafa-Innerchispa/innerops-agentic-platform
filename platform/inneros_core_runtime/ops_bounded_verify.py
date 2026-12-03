@@ -77,6 +77,13 @@ def resolve_bounded_verify_command(task: dict[str, Any], *, platform_python: str
         raw = payload["verify_command"]
         return list(raw) if isinstance(raw, list) else None
     text = _blob(task)
+    if "sin worktree ni pytest" in text or "orden de host" in text:
+        return [
+            platform_python,
+            "-c",
+            "from inneros_core_runtime.aws_msp_lab_plane import lab_transport_status; "
+            "import json,sys; r=lab_transport_status(); sys.exit(0 if r.get('ok') else 2)",
+        ]
     if "github.repo" in text or "capability_gateway_github" in text or "regresión mcp" in text or "regresion mcp" in text:
         return [
             platform_python,
