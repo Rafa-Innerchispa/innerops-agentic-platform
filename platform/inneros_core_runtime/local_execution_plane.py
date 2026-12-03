@@ -897,6 +897,8 @@ def _require_metadata(actor: str, task_id: str, correlation_id: str, idempotency
 
 
 def _execution_env() -> dict[str, str]:
+    import sys
+
     env = dict(os.environ)
     # Include existing user-local Ruby managers before system binaries. No installs or
     # interactive shell activation are required for systemd/service execution.
@@ -909,6 +911,7 @@ def _execution_env() -> dict[str, str]:
     ]
     path_parts = [
         *(str(path) for path in ruby_shims if path.is_dir()),
+        str(Path(sys.executable).parent),
         "/home/rlopez/inneros/inneros_core/platform/venv/bin",
         "/home/rlopez/inneros/inneros_core/tools/go/bin",
         "/home/rlopez/.local/opt",
@@ -925,12 +928,54 @@ def _execution_env() -> dict[str, str]:
     return env
 
 
+def _is_python_or_pytest_argv(argv: list[str]) -> bool:
+    if not argv:
+        return False
+    first = Path(str(argv[0])).name.lower()
+    return first in {"python", "python3", "pytest"} or first.startswith("python3.")
+
+
 def _run(argv: list[str], cwd: Path, *, timeout_seconds: int = 120, max_output_bytes: int = MAX_OUTPUT_BYTES_DEFAULT) -> dict[str, Any]:
     timeout = max(1, min(int(timeout_seconds or 120), MAX_TIMEOUT_SECONDS))
+    run_env = _execution_env()
+    run_cwd = cwd
+    run_argv = list(argv)
+    # Prevent repo-root platform/ directory (e.g. innerops-agentic-platform) from
+    # shadowing Python's stdlib 'platform' module when running python/pytest.
+    platform_subdir = cwd / "platform"
+    if _is_python_or_pytest_argv(run_argv) and (platform_subdir / "inneros_core_runtime").is_dir():
+        run_env["PYTHONSAFEPATH"] = "1"
+        existing_pp = run_env.get("PYTHONPATH", "").strip()
+        p_str = str(platform_subdir)
+        parts = [p for p in existing_pp.split(os.pathsep) if p and p != p_str and p != str(cwd)]
+        run_env["PYTHONPATH"] = os.pathsep.join([p_str, *parts])
+        if any(a == "pytest" or Path(str(a)).name == "pytest" for a in run_argv[:3]):
+            run_cwd = platform_subdir
+            rewritten: list[str] = []
+            has_import_mode = False
+            for arg in run_argv:
+                if arg == "--rootdir=platform":
+                    rewritten.append(f"--rootdir={p_str}")
+                    continue
+                if arg.startswith("--import-mode"):
+                    has_import_mode = True
+                if arg.startswith("platform/"):
+                    rewritten.append(arg[len("platform/") :])
+                else:
+                    rewritten.append(arg)
+            if not has_import_mode:
+                try:
+                    idx = next(
+                        i for i, a in enumerate(rewritten) if a == "pytest" or Path(str(a)).name == "pytest"
+                    )
+                    rewritten.insert(idx + 1, "--import-mode=importlib")
+                except StopIteration:
+                    pass
+            run_argv = rewritten
     proc = subprocess.run(
-        argv,
-        cwd=str(cwd),
-        env=_execution_env(),
+        run_argv,
+        cwd=str(run_cwd),
+        env=run_env,
         capture_output=True,
         text=True,
         timeout=timeout,

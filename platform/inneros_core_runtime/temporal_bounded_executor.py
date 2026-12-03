@@ -297,6 +297,15 @@ def _git_diff_summary(worktree: Path, objective_paths: list[str] | None = None) 
         return 0, ""
 
 
+def is_read_only_audit_task(envelope_dict: Dict[str, Any]) -> bool:
+    """Return True when task explicitly forbids writes (e.g. payload.read_only=True)."""
+    payload = envelope_dict.get("payload") if isinstance(envelope_dict.get("payload"), dict) else {}
+    if payload.get("read_only") is True or envelope_dict.get("read_only") is True:
+        return True
+    task_class = str(envelope_dict.get("task_class") or "").strip().lower()
+    return task_class in {"read_only", "audit"}
+
+
 def _default_verify_command(envelope_dict: Dict[str, Any]) -> List[str]:
     custom = envelope_dict.get("verify_command")
     if isinstance(custom, list) and custom:
@@ -312,10 +321,11 @@ def _default_verify_command(envelope_dict: Dict[str, Any]) -> List[str]:
         # External product repositories must verify their own tests instead.
         paths = list(DEFAULT_OFFLINE_VERIFY) if "innerops-agentic-platform" in repo_name else []
     repo = str(envelope_dict.get("repo") or "")
-    cmd = ["python3", "-m", "pytest", *paths, "-q"]
     if "innerops-agentic-platform" in repo:
-        cmd.extend(["--rootdir=platform"])
-    return cmd
+        # --import-mode=importlib + PYTHONSAFEPATH prevents repo-root platform/ from
+        # shadowing stdlib platform or causing platform.tests conftest collisions.
+        return ["python3", "-m", "pytest", "--import-mode=importlib", *paths, "-q", "--rootdir=platform"]
+    return ["python3", "-m", "pytest", *paths, "-q"]
 
 
 def _ensure_repo_worktree(envelope_dict: Dict[str, Any], worktree: str) -> Path:
@@ -356,13 +366,14 @@ def run_bounded_executor(
     """Run allowlisted verification and collect real execution evidence."""
     candidate = candidate or {}
     task_class = (envelope_dict.get("task_class") or "coding").lower()
+    read_only_audit = is_read_only_audit_task(envelope_dict)
     repo = str(envelope_dict.get("repo") or "").strip()
     work_branch = default_work_branch(envelope_dict)
     wt_path = _ensure_repo_worktree(envelope_dict, worktree)
 
     model_text = str(candidate.get("response") or candidate.get("text") or "").strip()
     materialization: dict[str, Any] = {}
-    if model_text and candidate.get("ok"):
+    if model_text and candidate.get("ok") and not read_only_audit:
         from inneros_core_runtime import governed_model_writes as gmw
 
         materialization = gmw.apply_candidate_response(
@@ -371,15 +382,14 @@ def run_bounded_executor(
             model_text=model_text,
             actor=str(envelope_dict.get("assignee") or "temporal_bounded"),
         )
+    elif read_only_audit:
+        materialization = {"ok": True, "skipped": "read_only_audit", "files_touched": []}
 
-    # Bridge sync is not a substitute for product code from the model.
-    # Never copy the platform Temporal runtime into an unrelated product repo
-    # merely because a task has no model output. That was polluting AWS MSP worktrees.
-    sync_bridge = bool(envelope_dict.get("sync_bridge_artifacts", "innerops-agentic-platform" in repo))
-    if task_class == "coding" and model_text:
-        sync_bridge = bool(envelope_dict.get("sync_bridge_artifacts", False))
+    # Never copy Temporal runtime bridge files implicitly into worktrees unless explicitly requested,
+    # and never mutate files during read-only audit tasks.
+    sync_bridge = (not read_only_audit) and (envelope_dict.get("sync_bridge_artifacts") is True)
     touched = sync_bridge_artifacts(wt_path) if repo and sync_bridge else []
-    marker_writes = _apply_required_objective_markers(envelope_dict, wt_path)
+    marker_writes = [] if read_only_audit else _apply_required_objective_markers(envelope_dict, wt_path)
     required_objective = _parse_required_objective_paths(envelope_dict)
     verify_envelope = envelope_dict
     if not envelope_dict.get("verify_command") and not envelope_dict.get("verify_tests"):
@@ -504,35 +514,45 @@ def run_bounded_executor(
         "antigravity",
         "cursor",
     }
-    if task_class == "coding" and ok and objective_count == 0:
-        markers_ok = bool(required_objective and marker_writes and not missing_required)
-        markers_ok = markers_ok and all((wt_path / rel).is_file() for rel in required_objective)
-        if innocuous_provider_canary and markers_ok:
-            objective_count = len(required_objective)
-            objective_paths = list(required_objective)
-        else:
+    if read_only_audit:
+        # Read-only tasks must not mutate files and must produce a real model audit response.
+        if objective_count > 0 or bridge_paths:
             ok = False
-            test_results["reason"] = "coding_task_requires_non_bridge_objective_diff"
-    if task_class == "coding" and ok and required_objective and missing_required:
-        ok = False
-        test_results["reason"] = "required_objective_paths_missing"
-        test_results["missing_required_objective_paths"] = missing_required
-    if task_class == "coding" and ok and required_objective and not satisfied_required:
-        ok = False
-        test_results["reason"] = "required_objective_not_in_objective_diff"
-        test_results["required_objective_paths"] = required_objective
-        test_results["objective_paths"] = objective_paths
-    if task_class == "coding" and ok and files_count == 0 and not code_diff and objective_count == 0:
-        ok = False
-        test_results["reason"] = "coding_task_requires_diff_or_files"
+            test_results["reason"] = "read_only_task_unexpected_worktree_changes"
+        elif not candidate.get("ok") or not model_text:
+            ok = False
+            test_results["reason"] = "read_only_task_missing_model_response"
+    else:
+        if task_class == "coding" and ok and objective_count == 0:
+            markers_ok = bool(required_objective and marker_writes and not missing_required)
+            markers_ok = markers_ok and all((wt_path / rel).is_file() for rel in required_objective)
+            if innocuous_provider_canary and markers_ok:
+                objective_count = len(required_objective)
+                objective_paths = list(required_objective)
+            else:
+                ok = False
+                test_results["reason"] = "coding_task_requires_non_bridge_objective_diff"
+        if task_class == "coding" and ok and required_objective and missing_required:
+            ok = False
+            test_results["reason"] = "required_objective_paths_missing"
+            test_results["missing_required_objective_paths"] = missing_required
+        if task_class == "coding" and ok and required_objective and not satisfied_required:
+            ok = False
+            test_results["reason"] = "required_objective_not_in_objective_diff"
+            test_results["required_objective_paths"] = required_objective
+            test_results["objective_paths"] = objective_paths
+        if task_class == "coding" and ok and files_count == 0 and not code_diff and objective_count == 0:
+            ok = False
+            test_results["reason"] = "coding_task_requires_diff_or_files"
 
-    if task_class == "coding" and model_text and materialization and not materialization.get("ok"):
-        ok = False
-        test_results["reason"] = test_results.get("reason") or "model_materialization_failed"
-        test_results["materialization"] = materialization
+        if task_class == "coding" and model_text and materialization and not materialization.get("ok"):
+            ok = False
+            test_results["reason"] = test_results.get("reason") or "model_materialization_failed"
+            test_results["materialization"] = materialization
 
     return {
         "ok": ok,
+        "read_only": read_only_audit,
         "files_count": files_count,
         "objective_files_count": objective_count,
         "objective_paths": objective_paths[:50],
@@ -543,6 +563,11 @@ def run_bounded_executor(
         "code_diff": code_diff,
         "test_results": test_results,
         "response": candidate.get("response") or candidate.get("text") or "",
+        "inference_evidence": candidate.get("inference_evidence") or {},
+        "worker_host": candidate.get("worker_host"),
+        "inference_host": candidate.get("inference_host"),
+        "model": candidate.get("model"),
+        "provider": candidate.get("provider"),
         "model_materialization": materialization,
         "worktree": str(wt_path),
         "candidate_only": False,
@@ -550,6 +575,7 @@ def run_bounded_executor(
         "bounded_executor": {
             "repo": repo,
             "work_branch": work_branch,
+            "read_only": read_only_audit,
             "artifacts_synced": touched,
             "command_audit": {
                 "ok": command_audit.get("ok"),

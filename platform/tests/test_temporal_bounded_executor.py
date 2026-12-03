@@ -203,6 +203,106 @@ class TemporalBoundedExecutorTests(unittest.TestCase):
         self.assertTrue(result.get("ok"))
         self.assertIn("model_materialization", result)
 
+    def test_pytest_execution_does_not_shadow_stdlib_platform(self) -> None:
+        """Regression test for AttributeError: module 'platform' has no attribute 'system'."""
+        from inneros_core_runtime import local_execution_plane as lep
+
+        with TemporaryDirectory() as tmp:
+            wt = Path(tmp)
+            (wt / "platform" / "inneros_core_runtime").mkdir(parents=True)
+            (wt / "platform" / "tests").mkdir(parents=True)
+            (wt / "platform" / "tests" / "test_stdlib_platform.py").write_text(
+                "import platform\n\ndef test_stdlib_system():\n    assert bool(platform.system())\n",
+                encoding="utf-8",
+            )
+            cmd = tbe._default_verify_command(
+                {
+                    "repo": "Rafa-Innerchispa/innerops-agentic-platform",
+                    "verify_tests": ["platform/tests/test_stdlib_platform.py"],
+                }
+            )
+            self.assertIn("--import-mode=importlib", cmd)
+            res = lep._run(cmd, wt, timeout_seconds=30)
+            self.assertTrue(res["ok"], f"pytest failed: {res.get('stderr')} {res.get('stdout')}")
+
+    def test_read_only_coding_task_makes_no_writes_and_passes_gate(self) -> None:
+        """Regression test for task_class=coding + payload.read_only=True incompatibility."""
+        import asyncio
+        from inneros_core_runtime.temporal_activities import activity_validate_completion_gate
+
+        envelope = {
+            "task_id": "ops_1ecfd620b613",
+            "correlation_id": "REVENUE-ENGINE-FUNNEL-20261202",
+            "repo": "Rafa-Innerchispa/innerops-agentic-platform",
+            "task_class": "coding",
+            "execution_lane": "internal",
+            "assignee": "ralfia",
+            "base_ref": "main",
+            "payload": {"read_only": True, "target_execution_node": "amd"},
+        }
+        candidate = {
+            "ok": True,
+            "response": '{"summary":"CommerceOps read-only audit complete","audit_findings":["ok"]}',
+            "worker_host": "ralphi-ia-ver-10",
+            "inference_host": "ralfiia-amd",
+            "model": "QuantTrio/Qwen3-Coder-30B-A3B-Instruct-AWQ",
+            "provider": "local-amd-5",
+            "inference_evidence": {"worker_host": "ralphi-ia-ver-10", "inference_host": "ralfiia-amd"},
+        }
+        with TemporaryDirectory() as tmp:
+            wt = Path(tmp)
+            with (
+                patch.object(tbe, "_ensure_repo_worktree", return_value=wt),
+                patch.object(tbe, "sync_bridge_artifacts") as sync_mock,
+                patch.object(tbe, "objective_change_count", return_value=(0, [], [])),
+                patch.object(tbe, "_git_diff_summary", return_value=(0, "")),
+                patch("inneros_core_runtime.governed_model_writes.apply_candidate_response") as apply_mock,
+                patch(
+                    "inneros_core_runtime.local_execution_plane.run_command_allowlisted",
+                    return_value={"ok": True, "command_result": {"ok": True, "returncode": 0, "stdout": "1 passed"}},
+                ),
+            ):
+                result = tbe.run_bounded_executor(envelope, str(wt), candidate)
+            sync_mock.assert_not_called()
+            apply_mock.assert_not_called()
+            self.assertTrue(result["ok"], result)
+            self.assertTrue(result["read_only"])
+            self.assertEqual(result["files_count"], 0)
+            self.assertEqual(result["worker_host"], "ralphi-ia-ver-10")
+            self.assertEqual(result["inference_host"], "ralfiia-amd")
+
+            with patch(
+                "inneros_core_runtime.ops_global_completion_gate.shared_pre_temporal_denials",
+                return_value=[],
+            ):
+                gate = asyncio.run(activity_validate_completion_gate(envelope, result))
+            self.assertTrue(gate["passed"], gate)
+            self.assertEqual(gate["mode"], "read_only_local_audit")
+
+    def test_coding_task_does_not_sync_bridge_artifacts_by_default(self) -> None:
+        envelope = {
+            "task_id": "ops_no_bridge_pollute",
+            "correlation_id": "corr-nobridge",
+            "repo": "Rafa-Innerchispa/innerops-agentic-platform",
+            "task_class": "coding",
+            "assignee": "dev_swarm",
+            "base_ref": "main",
+        }
+        with TemporaryDirectory() as tmp:
+            wt = Path(tmp)
+            with (
+                patch.object(tbe, "_ensure_repo_worktree", return_value=wt),
+                patch.object(tbe, "sync_bridge_artifacts") as sync_mock,
+                patch.object(tbe, "objective_change_count", return_value=(0, [], [])),
+                patch.object(tbe, "_git_diff_summary", return_value=(0, "")),
+                patch(
+                    "inneros_core_runtime.local_execution_plane.run_command_allowlisted",
+                    return_value={"ok": True, "command_result": {"ok": True, "returncode": 0}},
+                ),
+            ):
+                tbe.run_bounded_executor(envelope, str(wt), {"ok": False, "response": ""})
+            sync_mock.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

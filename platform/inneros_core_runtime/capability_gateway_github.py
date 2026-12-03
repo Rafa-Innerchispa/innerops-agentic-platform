@@ -448,10 +448,176 @@ def github_repo_visibility_handler(parameters: Dict[str, Any], context: Dict[str
 
 
 # ----------------------------------------------------------------------
+# 5. Manifest: github.repo.file.upsert.v1 (GOVERNED PRIVATE FILE WRITE)
+# ----------------------------------------------------------------------
+GITHUB_REPO_FILE_UPSERT_MANIFEST: Dict[str, Any] = {
+    "capability_id": "github.repo.file.upsert.v1",
+    "version": "1.0.0",
+    "title": "GitHub Private Repository Governed File Upsert",
+    "domain": "developer_tools",
+    "risk_class": "high",
+    "mode": "gated_mutation",
+    "description": (
+        "Create or update a file inside an allowlisted PRIVATE GitHub repository via GitHub Contents API. "
+        "Verifies live that the target repository is private before any write, blocks path traversal and "
+        "secret literals, supports dry_run preview, and returns the exact commit SHA."
+    ),
+    "keywords": ["github", "github.repo", "file", "upsert", "write", "update", "docs", "governance", "private"],
+    "parameters_schema": {
+        "type": "object",
+        "properties": {
+            "name": {"type": "string", "description": "Target private repository name"},
+            "owner": {"type": "string", "default": "Rafa-Innerchispa", "description": "Allowlisted GitHub owner"},
+            "path": {"type": "string", "description": "Relative POSIX file path inside repository (e.g. docs/GOV-01-contrato.md)"},
+            "content": {"type": "string", "description": "UTF-8 file content to write (no secrets/tokens)"},
+            "message": {"type": "string", "description": "Git commit message"},
+            "branch": {"type": "string", "default": "main", "description": "Target branch name"},
+            "dry_run": {"type": "boolean", "default": False, "description": "Preview validation without writing to GitHub"},
+        },
+        "required": ["name", "path", "content", "message"],
+        "additionalProperties": False,
+    },
+    "required_scopes": ["ralfia:agents"],
+}
+
+_UPSERT_SECRET_RE = __import__("re").compile(
+    r"(sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]+PRIVATE KEY-----)",
+)
+
+
+def _sanitize_repo_file_path(raw: str) -> str:
+    cleaned = (raw or "").replace("\\", "/").strip()
+    if not cleaned or cleaned.startswith("/") or len(cleaned) > 200:
+        raise ValueError("invalid_file_path")
+    parts = [p for p in cleaned.split("/") if p]
+    if not parts or any(p in {".", "..", ".git"} for p in parts):
+        raise ValueError("path_traversal_forbidden")
+    if any(p == ".env" or p.startswith(".env.") for p in parts):
+        raise ValueError("sensitive_env_path_forbidden")
+    return "/".join(parts)
+
+
+def github_repo_file_upsert_handler(parameters: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
+    """Governed create/update of a file inside an allowlisted private repository."""
+    import base64
+    import subprocess
+
+    name = str(parameters.get("name") or "").strip()
+    owner = str(parameters.get("owner") or "Rafa-Innerchispa").strip()
+    branch = str(parameters.get("branch") or "main").strip() or "main"
+    message = str(parameters.get("message") or "").strip()
+    content = str(parameters.get("content") or "")
+    dry_run = bool(parameters.get("dry_run", False))
+
+    try:
+        owner_clean, name_clean = gh_auth.validate_owner_repo(owner, name)
+        rel_path = _sanitize_repo_file_path(str(parameters.get("path") or ""))
+    except Exception as exc:
+        return {"ok": False, "status": 400, "error": "INVALID_SCOPE_OR_PATH", "message": str(exc)}
+
+    if not message:
+        return {"ok": False, "status": 400, "error": "COMMIT_MESSAGE_REQUIRED", "message": "Parameter 'message' is required."}
+    if _UPSERT_SECRET_RE.search(content):
+        return {
+            "ok": False,
+            "status": 403,
+            "error": "SECRET_DETECTED",
+            "message": "Write rejected: content matches a secret/credential pattern.",
+        }
+
+    full = f"{owner_clean}/{name_clean}"
+    if dry_run:
+        return {
+            "ok": True,
+            "dry_run": True,
+            "repo": full,
+            "path": rel_path,
+            "branch": branch,
+            "bytes": len(content.encode("utf-8")),
+            "message": f"Dry-run validation passed for {full}:{rel_path} on branch '{branch}' (private-only enforced).",
+        }
+
+    status = github_repo_status_handler({"owner": owner_clean, "name": name_clean}, {})
+    if not status.get("ok") or not status.get("exists"):
+        return {
+            "ok": False,
+            "status": 404,
+            "error": "REPO_NOT_FOUND",
+            "repo": full,
+            "message": f"Repository '{full}' does not exist or is not accessible.",
+        }
+    if not status.get("private"):
+        return {
+            "ok": False,
+            "status": 403,
+            "error": "PUBLIC_REPO_WRITE_FORBIDDEN",
+            "repo": full,
+            "message": f"Write rejected: '{full}' is not private; governed file upsert is restricted to private repositories.",
+        }
+
+    gh_path = local_github_plane.shutil_which("gh")
+    if not gh_path:
+        return {"ok": False, "status": 500, "error": "GH_CLI_NOT_FOUND", "message": "gh CLI is not available in PATH."}
+
+    # Check if file already exists on branch to fetch blob sha for idempotent updates
+    existing_sha = None
+    get_res = local_github_plane._run(
+        [gh_path, "api", f"repos/{full}/contents/{rel_path}?ref={branch}"],
+        timeout=20,
+    )
+    if get_res.get("ok") and get_res.get("stdout"):
+        try:
+            existing_sha = json.loads(get_res["stdout"]).get("sha")
+        except Exception:
+            existing_sha = None
+
+    body_payload: Dict[str, Any] = {
+        "message": message[:200],
+        "content": base64.b64encode(content.encode("utf-8")).decode("ascii"),
+        "branch": branch,
+    }
+    if existing_sha:
+        body_payload["sha"] = existing_sha
+
+    proc = subprocess.run(
+        [gh_path, "api", "-X", "PUT", f"repos/{full}/contents/{rel_path}", "--input", "-"],
+        input=json.dumps(body_payload),
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return {
+            "ok": False,
+            "status": 502,
+            "error": "GITHUB_CONTENTS_UPSERT_FAILED",
+            "repo": full,
+            "path": rel_path,
+            "stderr": (proc.stderr or "")[:400],
+        }
+    parsed = json.loads(proc.stdout or "{}")
+    commit_info = parsed.get("commit") or {}
+    content_info = parsed.get("content") or {}
+    return {
+        "ok": True,
+        "action": "updated" if existing_sha else "created",
+        "repo": full,
+        "private": True,
+        "branch": branch,
+        "path": rel_path,
+        "commit_sha": commit_info.get("sha"),
+        "blob_sha": content_info.get("sha"),
+        "html_url": content_info.get("html_url"),
+        "completed_at": _now_iso(),
+    }
+
+
+# ----------------------------------------------------------------------
 # Registration Function
 # ----------------------------------------------------------------------
 def register_github_capabilities(register_capability: Optional[Callable] = None) -> int:
-    """Register all 4 GitHub governed capabilities into the Capability Gateway."""
+    """Register all 5 GitHub governed capabilities into the Capability Gateway."""
     if register_capability is None:
         from inneros_core_runtime import capability_gateway as cg
 
@@ -462,6 +628,7 @@ def register_github_capabilities(register_capability: Optional[Callable] = None)
         (GITHUB_REPO_CREATE_PRIVATE_MANIFEST, github_repo_create_private_handler),
         (GITHUB_REPO_AUTHORIZATION_MANIFEST, github_repo_authorization_handler),
         (GITHUB_REPO_VISIBILITY_MANIFEST, github_repo_visibility_handler),
+        (GITHUB_REPO_FILE_UPSERT_MANIFEST, github_repo_file_upsert_handler),
     )
     for manifest, handler in specs:
         register_capability(manifest, handler)

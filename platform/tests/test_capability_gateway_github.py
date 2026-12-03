@@ -305,6 +305,70 @@ class CapabilityGatewayGithubTests(unittest.TestCase):
         )
         self.assertTrue(post["ok"])
 
+    @patch.object(gh_cap, "github_repo_status_handler")
+    def test_governed_file_upsert_private_only_and_security_guards(self, mock_status) -> None:
+        desc = cg.capability_describe("github.repo.file.upsert.v1")
+        self.assertTrue(desc.get("ok"))
+
+        # Dry-run succeeds cleanly
+        dry = gh_cap.github_repo_file_upsert_handler(
+            {
+                "owner": "Rafa-Innerchispa",
+                "name": "innerchispa-governance-compliance",
+                "path": "docs/GOV-01-contrato.md",
+                "content": "# BORRADOR GOV-01\n",
+                "message": "docs: add GOV-01 draft",
+                "dry_run": True,
+            },
+            {},
+        )
+        self.assertTrue(dry["ok"])
+        self.assertTrue(dry["dry_run"])
+
+        # Path traversal blocked
+        bad_path = gh_cap.github_repo_file_upsert_handler(
+            {
+                "owner": "Rafa-Innerchispa",
+                "name": "innerchispa-governance-compliance",
+                "path": "../secrets.txt",
+                "content": "hello",
+                "message": "bad",
+            },
+            {},
+        )
+        self.assertFalse(bad_path["ok"])
+        self.assertEqual(bad_path["status"], 400)
+
+        # Secret content blocked
+        bad_secret = gh_cap.github_repo_file_upsert_handler(
+            {
+                "owner": "Rafa-Innerchispa",
+                "name": "innerchispa-governance-compliance",
+                "path": "docs/test.md",
+                "content": "token = ghp_1234567890abcdef1234567890abcdef",
+                "message": "bad",
+            },
+            {},
+        )
+        self.assertFalse(bad_secret["ok"])
+        self.assertEqual(bad_secret["error"], "SECRET_DETECTED")
+
+        # Public repository write forbidden
+        mock_status.return_value = {"ok": True, "exists": True, "private": False}
+        pub_block = gh_cap.github_repo_file_upsert_handler(
+            {
+                "owner": "Rafa-Innerchispa",
+                "name": "innerchispa-governance-compliance",
+                "path": "docs/GOV-01-contrato.md",
+                "content": "# Draft",
+                "message": "docs: draft",
+            },
+            {},
+        )
+        self.assertFalse(pub_block["ok"])
+        self.assertEqual(pub_block["status"], 403)
+        self.assertEqual(pub_block["error"], "PUBLIC_REPO_WRITE_FORBIDDEN")
+
 
 if __name__ == "__main__":
     unittest.main()
