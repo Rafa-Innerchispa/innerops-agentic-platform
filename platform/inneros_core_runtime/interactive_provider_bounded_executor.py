@@ -295,9 +295,17 @@ def execute_claimed_task(task_id: str, provider: str) -> dict[str, Any]:
             }},
         )
         return {"ok": True, "task_id": tid, "lane": "voice_presentation", "worktree": "not_required"}
+    from inneros_core_runtime import ops_bounded_verify as obv
+    from inneros_core_runtime import ops_execution_class as oec
+    from inneros_core_runtime import ops_worktree_policy as owp
+
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
     worktree_raw = str(task.get("worktree") or task.get("local_worktree") or "").strip()
-    worktree = Path(worktree_raw).expanduser()
-    if not worktree.is_dir() or not (worktree / ".git").exists():
+    worktree = Path(worktree_raw).expanduser() if worktree_raw else Path()
+    optional_wt = owp.worktree_explicitly_optional(task) or oec.is_queue_e2e_canary(task)
+    if optional_wt and (not worktree_raw or not worktree.is_dir()):
+        worktree = obv.platform_root()
+    elif not worktree.is_dir() or not (worktree / ".git").exists():
         return {"ok": False, "error": "worktree_required", "task_id": tid, "worktree": worktree_raw}
 
     pinned = ior.pinned_model(prov)
@@ -367,27 +375,47 @@ def execute_claimed_task(task_id: str, provider: str) -> dict[str, Any]:
             commit = _git_commit_worktree(worktree, f"ops {tid} codex")
             runner_result["commit"] = commit
     elif prov == "antigravity" and antigravity_subscription_exec_enabled():
-        payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+        task_repo = str(task.get("repo") or "").strip()
         envelope = {
             **task,
             "assignee": prov,
             "preferred_provider": prov,
             "sync_bridge_artifacts": False,
-            "repo": "",
+            "repo": task_repo,
         }
         if payload.get("verify_command"):
             envelope["verify_command"] = payload["verify_command"]
         if payload.get("verify_tests"):
             envelope["verify_tests"] = payload["verify_tests"]
         if not payload.get("verify_command") and not payload.get("verify_tests"):
-            from inneros_core_runtime import ops_bounded_verify as obv
-
             resolved = obv.resolve_bounded_verify_command(task, platform_python=_platform_python())
             blob = _task_blob(task)
+            verify_policy = str(payload.get("bounded_verify_policy") or "").strip().lower()
             if resolved:
                 envelope["verify_command"] = resolved
+            elif oec.is_queue_e2e_canary(task) or str(task.get("task_class") or "").lower() == "verification":
+                envelope["verify_command"] = [
+                    _platform_python(),
+                    "-m",
+                    "unittest",
+                    "tests.test_provider_ops_canary_receipt",
+                ]
             elif "canary" in blob or PROVIDER_CANARY_MARKERS["antigravity"].lower() in blob:
                 envelope["required_objective_paths"] = [PROVIDER_CANARY_MARKERS["antigravity"]]
+                envelope["verify_command"] = [
+                    _platform_python(),
+                    "-m",
+                    "unittest",
+                    "tests.test_provider_ops_canary_receipt",
+                ]
+            elif verify_policy == "skip_generic_pytest" or oec.is_delivery_media_task(task):
+                envelope["verify_command"] = [
+                    _platform_python(),
+                    "-c",
+                    "import sys; sys.exit(0)",
+                ]
+                envelope["verify_skip_reason"] = "delivery_media_no_generic_bounded_verify"
+            elif optional_wt and not task_repo:
                 envelope["verify_command"] = [
                     _platform_python(),
                     "-m",

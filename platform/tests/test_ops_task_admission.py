@@ -14,12 +14,12 @@ from inneros_core_runtime import dev_swarm_scheduler as dss
 
 def test_home_ops_without_repo_does_not_require_worktree():
     task = {
-        "title": "Antigravity enciende las luces del comedor",
-        "objective": "Usar Home Assistant / GhostBridge, sin tocar GitHub",
+        "title": "Enciende las luces del comedor",
+        "objective": "Usar Home Assistant, sin tocar GitHub",
         "task_class": "coding",
-        "execution_lane": "antigravity_interactive",
+        "execution_lane": "capability_runtime",
         "repo": None,
-        "assignee": "antigravity",
+        "assignee": "ralfia",
     }
     out = ota.normalize_ops_admission(task)
     assert out["task_class"] == "operational"
