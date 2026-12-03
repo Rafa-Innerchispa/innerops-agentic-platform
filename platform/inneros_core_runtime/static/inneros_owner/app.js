@@ -52,6 +52,16 @@ async function loadPending() {
       status.textContent = "API pendientes: " + data.error;
     }
     empty.style.display = items.length ? "none" : "block";
+    let activeHint = document.getElementById("pending-active-hint");
+    if (!activeHint) {
+      activeHint = document.createElement("div");
+      activeHint.id = "pending-active-hint";
+      activeHint.className = "card";
+      activeHint.style.display = "none";
+      activeHint.style.borderColor = "#0284c7";
+      list.parentElement.insertBefore(activeHint, list);
+    }
+    activeHint.style.display = "none";
     for (const item of items) {
       const tid = item.task_id || item._id;
       const nonce = item.nonce;
@@ -80,6 +90,25 @@ async function loadPending() {
       list.appendChild(card);
     }
     status.textContent = `Pendientes: ${items.length} · ${fmtTime(Date.now() / 1000)}`;
+    if (!items.length) {
+      try {
+        const ar = await fetch("/api/owner-ops/active");
+        const ad = await ar.json();
+        const act = (ad.active || []).filter((x) =>
+          String(x.assignee || "").toLowerCase() === "antigravity"
+        );
+        if (act.length) {
+          activeHint.style.display = "block";
+          activeHint.innerHTML = `
+            <div class="provider">Antigravity <span class="badge ok">en curso</span></div>
+            <div class="msg">No hay nada pendiente de aprobar: ya autorizaste. Hay <strong>${act.length}</strong> orden(es) Antigravity esperando ejecución — mira la pestaña <strong>En curso</strong>.</div>
+            <div class="row"><a class="btn approve" href="#" onclick="switchTab('active');return false;">Ver En curso</a></div>
+          `;
+        }
+      } catch (_) {
+        /* ignore */
+      }
+    }
   } catch (e) {
     status.textContent = "Error: " + e.message;
   }
