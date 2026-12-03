@@ -897,6 +897,8 @@ def _require_metadata(actor: str, task_id: str, correlation_id: str, idempotency
 
 
 def _execution_env() -> dict[str, str]:
+    import sys
+
     env = dict(os.environ)
     # Include existing user-local Ruby managers before system binaries. No installs or
     # interactive shell activation are required for systemd/service execution.
