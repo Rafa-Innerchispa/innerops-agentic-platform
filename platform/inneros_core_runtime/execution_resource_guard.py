@@ -356,7 +356,7 @@ def guard_local_inference(fn):
             if current:
                 row = db[TASKS].find_one_and_update({
                     "task_id": current["task_id"], "resource_guard.active_token": current["token"],
-                    "status": {"$in": ["proposed", "claimed", "in_progress", "running"]},
+                    "status": {"$in": ["proposed", "claimed", "in_progress", "running", "dispatched", "worker_starting"]},
                     "execution_stop": {"$exists": False},
                     "$or": [{"resource_guard.model_calls": {"$exists": False}},
                             {"resource_guard.model_calls": {"$lt": MAX_MODEL_CALLS}}],

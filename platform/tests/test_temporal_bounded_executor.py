@@ -306,3 +306,38 @@ class TemporalBoundedExecutorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+def test_guard_local_inference_admits_worker_starting_status(monkeypatch):
+    from inneros_core_runtime import execution_resource_guard as erg
+
+    captured = {}
+
+    class _FakeCol:
+        def find_one(self, *a, **kw):
+            return {}
+        def update_one(self, *a, **kw):
+            return None
+        def find_one_and_update(self, query, update, **kw):
+            if "task_id" in query:
+                captured["query"] = query
+                return {"task_id": query["task_id"], "status": "worker_starting"}
+            return {"_id": "slot0"}
+
+    class _FakeDB:
+        def __getitem__(self, name):
+            return _FakeCol()
+
+    monkeypatch.setattr(erg.mongo_store, "get_db", lambda: _FakeDB())
+    tok = erg._context.set({"task_id": "ops_test_ws", "token": "tok123"})
+    try:
+        @erg.guard_local_inference
+        def _dummy():
+            return {"ok": True, "model": "qwen"}
+
+        res = _dummy()
+    finally:
+        erg._context.reset(tok)
+
+    assert res["ok"] is True
+    assert "worker_starting" in captured["query"]["status"]["$in"]
+    assert "dispatched" in captured["query"]["status"]["$in"]

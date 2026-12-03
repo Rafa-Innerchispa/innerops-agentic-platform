@@ -870,6 +870,7 @@ async def _execute_budgeted_internal_graph(envelope_dict: Dict[str, Any], worktr
         "endpoint": res.get("endpoint"),
         "preferred_node": target_node or None,
         "ok": bool(res.get("ok")),
+        "error": res.get("error"),
     }
     candidate = {
         "ok": bool(res.get("ok")),
