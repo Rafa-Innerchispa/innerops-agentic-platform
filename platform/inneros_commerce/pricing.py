@@ -27,6 +27,8 @@ class PricingEngine:
             if line.quantity < 1 or line.quantity > 99:
                 raise ValueError("invalid_quantity")
             item = self.catalog.assert_seller_match(line.sku, seller_entity)
+            if item.inventory is not None and line.quantity > item.inventory:
+                raise ValueError("insufficient_inventory")
             if currency is None:
                 currency = item.currency
             elif item.currency != currency:

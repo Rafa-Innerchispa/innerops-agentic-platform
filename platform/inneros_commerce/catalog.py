@@ -38,6 +38,9 @@ class CatalogService:
     def __init__(self, items: dict[str, CatalogItem] | None = None) -> None:
         self._items = dict(items or DEFAULT_CATALOG)
 
+    def tracked_skus(self) -> list[tuple[str, int]]:
+        return [(sku, item.inventory) for sku, item in self._items.items() if item.inventory is not None]
+
     def get(self, sku: str) -> CatalogItem | None:
         return self._items.get(sku)
 

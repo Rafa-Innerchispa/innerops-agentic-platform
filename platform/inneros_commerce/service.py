@@ -28,7 +28,9 @@ from inneros_commerce.providers.stripe_checkout import (
 from inneros_commerce.provisioning import provision_from_order
 from inneros_commerce.store import CommerceStore
 from inneros_commerce.money import d
-from inneros_commerce.credentials import EnvCredentialBroker, OwnerVaultCredentialBroker
+from inneros_commerce.credentials import OwnerVaultCredentialBroker
+from inneros_commerce.entitlements import persist_entitlement
+from inneros_commerce.finance_engine import DATAFAST_UNKNOWN, FinanceEngine, STRIPE_US_CARD_DOMESTIC
 
 
 def _now() -> str:
@@ -59,7 +61,11 @@ class CommerceService:
         self.stripe = stripe_provider or StripeCheckoutProvider()
         self.guardian = guardian or PaymentGuardian(self.store)
         self.local_providers = DisabledLocalProviders()
+        self.finance = FinanceEngine()
         self._fulfillment_lock = threading.Lock()
+        for sku, qty in self.catalog.tracked_skus():
+            if qty is not None:
+                self.store.seed_catalog_inventory(sku, int(qty))
 
     def list_catalog(self, seller_entity: SellerEntity) -> list[dict[str, Any]]:
         return [
@@ -123,6 +129,9 @@ class CommerceService:
             "updated_at": now,
         }
         with self.store.transaction() as conn:
+            for line in cart:
+                if not self.store.reserve_inventory(conn, line.sku, line.quantity):
+                    return {"ok": False, "error": "insufficient_inventory", "sku": line.sku}
             self.store.create_order(conn, order_row)
             self.store.record_terms(conn, order_id, terms_version, buyer_email)
         return {"ok": True, "order": self.store.get_order(order_id), "quote": quote}
@@ -278,16 +287,30 @@ class CommerceService:
                 self.store.update_order_status(conn, order_id, OrderStatus.PAID)
                 ent_id = f"ent_{hashlib.sha256(order_id.encode()).hexdigest()[:16]}"
                 inserted = self.store.record_fulfillment(conn, order_id, ent_id, actor)
+                order_snapshot = self.store.get_order(order_id) or {}
+                provision = provision_from_order(order_snapshot)
+                module_ids = list(provision.get("module_ids") or [])
+                entitlement_row: dict[str, Any] | None = None
                 if inserted:
                     self.store.update_order_status(conn, order_id, OrderStatus.FULFILLED)
-            order = self.store.get_order(order_id) or {}
-            provision = provision_from_order(order)
+                    entitlement_row = persist_entitlement(
+                        entitlement_id=ent_id,
+                        order_id=order_id,
+                        tenant_id=str(order_snapshot.get("tenant_id", "")),
+                        seller_entity=str(order_snapshot.get("seller_entity", "")),
+                        module_ids=module_ids,
+                        provision=provision,
+                        buyer_email=str(order_snapshot.get("buyer_email", "")),
+                        conn=conn,
+                    )
+            order = order_snapshot if order_snapshot else (self.store.get_order(order_id) or {})
             return {
                 "ok": True,
                 "fulfilled": True,
                 "order_id": order_id,
                 "entitlement_id": ent_id,
                 "provision": provision,
+                "entitlement": entitlement_row,
             }
 
     def _mark_refunded(self, event: dict[str, Any]) -> dict[str, Any]:
@@ -307,6 +330,7 @@ class CommerceService:
             return {"ok": True, "note": "dispute_without_order_link"}
         with self.store.transaction() as conn:
             self.store.update_order_status(conn, order_id, OrderStatus.DISPUTED)
+            self.store.store_chargeback_evidence(conn, order_id, "charge.dispute.created", event)
         return {"ok": True, "order_id": order_id, "status": "disputed"}
 
     def emergency_stop(self, enabled: bool) -> dict[str, Any]:
@@ -318,6 +342,37 @@ class CommerceService:
             "datafast": self.local_providers.status(PaymentProvider.DATAFAST),
             "payphone": self.local_providers.status(PaymentProvider.PAYPHONE),
         }
+
+    def finance_quote(
+        self, *, amount: Decimal, currency: str = "USD", direct_cost: Decimal | None = None
+    ) -> dict[str, Any]:
+        dc = direct_cost if direct_cost is not None else d("0")
+        stripe_bd = self.finance.compute(
+            gross=amount,
+            currency=currency,
+            schedule=STRIPE_US_CARD_DOMESTIC,
+            direct_cost=dc,
+            sales_commission=d("0"),
+        )
+        providers = self.finance.compare_providers(
+            amount,
+            currency,
+            [STRIPE_US_CARD_DOMESTIC, DATAFAST_UNKNOWN],
+            direct_cost=dc,
+            sales_commission=d("0"),
+        )
+        return {
+            "ok": True,
+            "stripe": {
+                "net_liquid": str(stripe_bd.net_liquid),
+                "payment_fees": str(stripe_bd.payment_fees),
+                "warnings": stripe_bd.warnings,
+            },
+            "providers": providers,
+        }
+
+    def list_tenant_entitlements(self, tenant_id: str) -> list[dict[str, Any]]:
+        return self.store.list_entitlements(tenant_id)
 
     def reconcile_order(self, order_id: str, tenant_id: str) -> dict[str, Any] | None:
         order = self.store.get_order(order_id)

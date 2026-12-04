@@ -98,6 +98,28 @@ class CommerceStore:
                 accepted_at TEXT NOT NULL,
                 buyer_email TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS commerce_entitlements (
+                entitlement_id TEXT PRIMARY KEY,
+                order_id TEXT NOT NULL UNIQUE,
+                tenant_id TEXT NOT NULL,
+                seller_entity TEXT NOT NULL,
+                module_ids_json TEXT NOT NULL,
+                provision_json TEXT NOT NULL,
+                buyer_email TEXT NOT NULL,
+                status TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS chargeback_evidence (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                order_id TEXT NOT NULL,
+                provider_event TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                stored_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS catalog_inventory (
+                sku TEXT PRIMARY KEY,
+                quantity INTEGER NOT NULL
+            );
             """
         )
         cur = self._conn.execute("SELECT value FROM commerce_settings WHERE key='payments_enabled'")
@@ -278,6 +300,43 @@ class CommerceStore:
             (bucket, window_key, count, _now(), count, _now()),
         )
         return count, count <= limit
+
+    def seed_catalog_inventory(self, sku: str, quantity: int) -> None:
+        with self.transaction():
+            self._conn.execute(
+                """
+                INSERT INTO catalog_inventory (sku, quantity) VALUES (?,?)
+                ON CONFLICT(sku) DO UPDATE SET quantity=excluded.quantity
+                """,
+                (sku, quantity),
+            )
+
+    def reserve_inventory(self, conn: sqlite3.Connection, sku: str, qty: int) -> bool:
+        row = conn.execute("SELECT quantity FROM catalog_inventory WHERE sku=?", (sku,)).fetchone()
+        if row is None:
+            return True
+        available = int(row["quantity"])
+        if available < qty:
+            return False
+        conn.execute(
+            "UPDATE catalog_inventory SET quantity = quantity - ? WHERE sku=?",
+            (qty, sku),
+        )
+        return True
+
+    def list_entitlements(self, tenant_id: str, *, limit: int = 50) -> list[dict[str, Any]]:
+        from inneros_commerce.entitlements import list_entitlements_for_tenant
+
+        return list_entitlements_for_tenant(self._conn, tenant_id, limit=limit)
+
+    def store_chargeback_evidence(self, conn: sqlite3.Connection, order_id: str, provider_event: str, payload: dict[str, Any]) -> None:
+        conn.execute(
+            """
+            INSERT INTO chargeback_evidence (order_id, provider_event, payload_json, stored_at)
+            VALUES (?,?,?,?)
+            """,
+            (order_id, provider_event, json.dumps(payload), _now()),
+        )
 
     def audit_guardian(self, scope: str, decision: str, risk_score: int, reasons: list[str], context: dict[str, Any]) -> None:
         with self.transaction():

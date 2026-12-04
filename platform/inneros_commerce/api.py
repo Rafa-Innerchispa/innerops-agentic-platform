@@ -121,6 +121,29 @@ async def stripe_webhook(
     return result
 
 
+class FinanceQuoteBody(BaseModel):
+    amount: str
+    currency: str = "USD"
+    direct_cost: str | None = None
+
+
+@router.post("/finance/quote")
+def finance_quote(body: FinanceQuoteBody) -> dict[str, Any]:
+    from decimal import Decimal
+
+    direct = Decimal(body.direct_cost) if body.direct_cost else None
+    return get_service().finance_quote(
+        amount=Decimal(body.amount),
+        currency=body.currency,
+        direct_cost=direct,
+    )
+
+
+@router.get("/entitlements")
+def entitlements(tenant_id: str) -> dict[str, Any]:
+    return {"items": get_service().list_tenant_entitlements(tenant_id)}
+
+
 @router.get("/orders/{order_id}")
 def get_order(order_id: str, tenant_id: str) -> dict[str, Any]:
     rec = get_service().reconcile_order(order_id, tenant_id)
