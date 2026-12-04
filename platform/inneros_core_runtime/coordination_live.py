@@ -109,16 +109,9 @@ def _task_id() -> str:
 
 def _normalize_repo_ref(repo: str | None) -> str | None:
     """Accept owner/name or https://github.com/owner/name(.git) for execution plane."""
-    if not repo:
-        return None
-    ref = str(repo).strip().rstrip("/")
-    for prefix in ("https://github.com/", "http://github.com/", "git@github.com:"):
-        if ref.startswith(prefix):
-            ref = ref[len(prefix) :]
-            break
-    if ref.endswith(".git"):
-        ref = ref[:-4]
-    return ref or None
+    from inneros_core_runtime import ops_create_binding_validate as ocbv
+
+    return ocbv.canonicalize_repo_ref(repo)
 
 
 def bump_revision(*, reason: str, source: str = "system", current_priority: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -591,12 +584,29 @@ def create_ops_task(
     if not doc.get("repo") and (objective or title):
         try:
             from inneros_core_runtime import interactive_ops_runner as _ior
+            from inneros_core_runtime import ops_worktree_policy as owp
 
-            inferred = _ior._infer_repo_from_task(
-                {"objective": doc.get("objective") or objective, "title": title_s}
-            )
-            if inferred:
-                doc["repo"] = _normalize_repo_ref(inferred)
+            probe = {
+                "title": title_s,
+                "objective": doc.get("objective") or objective,
+                "payload": doc.get("payload") if isinstance(doc.get("payload"), dict) else {},
+                "task_class": doc.get("task_class"),
+            }
+            if not owp.worktree_explicitly_optional(probe):
+                inferred = _ior._infer_repo_from_task(probe)
+                if inferred and not owp.is_false_repo_slug(inferred):
+                    doc["repo"] = _normalize_repo_ref(inferred)
+        except Exception:
+            pass
+    if doc.get("repo"):
+        try:
+            from inneros_core_runtime import ops_worktree_policy as owp
+
+            clean = owp.sanitize_repo_field(doc)
+            if clean is None:
+                doc.pop("repo", None)
+            else:
+                doc["repo"] = clean
         except Exception:
             pass
     if dispatch_mode:
@@ -641,6 +651,23 @@ def create_ops_task(
     from inneros_core_runtime import ops_task_admission as ota
 
     doc = ota.normalize_ops_admission(doc)
+
+    from inneros_core_runtime import ops_create_binding_validate as ocbv
+
+    binding_val = ocbv.validate_ops_binding(doc)
+    doc = binding_val.get("task") or doc
+    if not binding_val.get("ok"):
+        blockers = binding_val.get("blockers") or []
+        primary = str((blockers[0] or {}).get("code") or "binding_blocked")
+        doc["status"] = "blocked"
+        doc["claim_error"] = primary
+        doc["binding_blockers"] = blockers
+        doc["do_not_auto_dispatch"] = True
+        payload = dict(doc.get("payload") or {})
+        payload["binding_validation"] = binding_val
+        doc["payload"] = payload
+    elif str(doc.get("status") or "").lower() == "queued":
+        doc.setdefault("status", "queued")
 
     from inneros_core_runtime import durable_coordination_spine
 
@@ -715,6 +742,7 @@ def create_ops_task(
     except Exception:
         pass
     bump_revision(reason=f"create_ops_task: {tid}", source=from_agent)
+    owner_ref = hti.owner_reference_bundle(doc)
     return {
         "ok": True,
         "task_id": tid,
@@ -725,6 +753,16 @@ def create_ops_task(
         "owner_execution_summary": owner_summary,
         "execution_node": doc.get("target_execution_node"),
         "execution_node_reason": doc.get("execution_node_resolved_reason"),
+        "human_task_id": doc.get("human_task_id"),
+        "correlation_id": doc.get("correlation_id"),
+        "source_message_id": doc.get("source_message_id"),
+        "owner_reference": owner_ref,
+        "owner_reference_line": owner_ref.get("line"),
+        "owner_say_to_user_es": owner_ref.get("owner_say_to_user_es")
+        or (
+            f"Orden OPS registrada. Correlación: {owner_ref.get('pocket_line') or owner_ref.get('line')}."
+        ),
+        "owner_pocket_line": owner_ref.get("pocket_line"),
         "task": doc,
     }
 

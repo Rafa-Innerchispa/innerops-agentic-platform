@@ -345,6 +345,8 @@ def list_agent_messages(
     statuses: list[str] | tuple[str, ...] | None = None,
     limit: int = 20,
     role: str = "inbox",
+    related_project: str | None = None,
+    correlation_id: str | None = None,
 ) -> dict[str, Any]:
     """Lista mensajes. role=inbox (recibidos) | sent | all."""
     db = mongo_store.get_db()
@@ -355,7 +357,11 @@ def list_agent_messages(
         au = agent.strip().upper()
         role_n = (role or "inbox").strip().lower()
         if role_n == "inbox":
-            filt["target_agent"] = {"$in": [a, a.upper()]}
+            filt["$or"] = [
+                {"target_agent": {"$in": [a, a.upper(), a.lower()]}},
+                {"recipient": {"$in": [a, a.upper(), a.lower()]}},
+                {"to": {"$in": [a, a.upper(), a.lower()]}},
+            ]
         elif role_n == "sent":
             filt["$or"] = [{"from_agent": au}, {"agent": au}]
         else:
@@ -366,9 +372,25 @@ def list_agent_messages(
             filt["status"] = {"$in": normalized} if len(normalized) > 1 else normalized[0]
     elif status:
         filt["status"] = status.strip().lower()
+    if related_project:
+        proj = related_project.strip()
+        filt["$and"] = filt.get("$and", []) + [
+            {
+                "$or": [
+                    {"related_project": proj},
+                    {"payload.related_project": proj},
+                    {"payload.technical_report.related_project": proj},
+                ]
+            }
+        ]
+    if correlation_id:
+        cid = correlation_id.strip()
+        filt["$and"] = filt.get("$and", []) + [{"correlation_id": cid}]
     # Prefer created_at; legacy docs use ts
     cursor = db[COL_AGENT_MESSAGES].find(filt).sort([("created_at", -1), ("ts", -1)]).limit(limit)
-    items = [mongo_store._serialize(d) for d in cursor]
+    from inneros_core_runtime import technical_report_envelope as tre
+
+    items = [tre.materialize_for_reader(mongo_store._serialize(d)) for d in cursor]
     # Normalize display fields for legacy docs
     for item in items:
         if not item.get("from_agent") and item.get("agent"):

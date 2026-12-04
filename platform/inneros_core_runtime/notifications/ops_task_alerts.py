@@ -115,6 +115,41 @@ def _mark_owner_auth_sent_mongo(task_id: str) -> None:
         pass
 
 
+def owner_ntfy_delivered(task_id: str) -> bool:
+    tid = str(task_id or "").strip()
+    if not tid:
+        return False
+    try:
+        from inneros_core_runtime import owner_push_history as inbox
+
+        for row in inbox.list_inbox(limit=25, kinds=["auth_request"]):
+            if str(row.get("task_id") or "") == tid and str(row.get("ntfy_id") or "").strip():
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def owner_claim_duplicate_suppressed(task_id: str) -> bool:
+    """Evita ping claim duplicado salvo auth Mongo sin entrega ntfy (reintento)."""
+    tid = str(task_id or "").strip()
+    if not tid:
+        return False
+    if owner_ntfy_delivered(tid):
+        return True
+    try:
+        from inneros_core_runtime import whatsapp_ops_auth_pending as ops_pending
+
+        row = ops_pending.get_by_task_id(tid)
+        if row and str(row.get("status") or "").lower() in {"pending", "cancel_requested"}:
+            return True
+    except Exception:
+        pass
+    if _owner_auth_sent_mongo(tid) and not owner_ntfy_delivered(tid):
+        return False
+    return owner_auth_notified(tid)
+
+
 def owner_auth_notified(task_id: str) -> bool:
     tid = str(task_id or "").strip()
     if not tid:
@@ -235,6 +270,7 @@ def notify_ops_owner_authorization_request(
     if not NOTIFY_OPS_TASKS or not NOTIFY_OPS_CREATE_AUTH:
         return {"ok": False, "skipped": "notifications_disabled"}
 
+    from inneros_core_runtime import ops_owner_auth_policy as ooap
     from inneros_core_runtime.notifications import inneros_ntfy_client as _ntfy
     from inneros_core_runtime.notifications import inneros_owner_push as _iop
     from inneros_core_runtime.notifications import ops_ha_owner_auth as ops_ha
@@ -310,6 +346,10 @@ def notify_ops_owner_authorization_request(
         headline = "OPS · autorización requerida"
 
     tid = str(task.get("task_id") or "")
+    if owner_auth_notified(tid) and owner_ntfy_delivered(tid):
+        return {"ok": False, "skipped": "already_notified_on_create", "task_id": tid}
+    if owner_auth_notified(tid) and not owner_ntfy_delivered(tid):
+        force = True
     objective = str(task.get("objective") or task.get("title") or "")[:280]
     why = str(summary.get("why_not_internal") or "")[:320]
     action = str(summary.get("owner_action_hint") or "")[:240]
@@ -380,7 +420,8 @@ def notify_ops_owner_authorization_request(
             headline=f"{icon} {headline}",
             body=body,
         )
-        if push_out.get("ok"):
+        ntfy_ok = bool((push_out.get("ntfy") or {}).get("ok")) or bool((push_out.get("ntfy") or {}).get("id"))
+        if push_out.get("ok") and (ntfy_ok or not ooap.requires_owner_pwa_authorization(task)):
             _mark_sent("owner_auth", alias)
             _mark_owner_auth_sent_mongo(tid)
         return {
@@ -520,7 +561,7 @@ def notify_cursor_awaiting_claim(task: dict[str, Any], *, previous_status: str |
         return {"ok": False, "skipped": "no_status_change"}
 
     tid = str(task.get("task_id") or "")
-    if owner_auth_notified(tid):
+    if owner_claim_duplicate_suppressed(tid):
         return {"ok": False, "skipped": "already_notified_on_create", "task_id": tid}
 
     provider = str(task.get("preferred_provider") or task.get("assignee") or "cursor").lower()
@@ -603,7 +644,17 @@ def notify_ops_transition(
         status, "ℹ️"
     )
     actor_line = f"\nActor: {actor}" if actor else ""
-    blocker_line = f"\nBlocker: {str(blocker or task.get('blocker') or '')[:400]}" if status in {"blocked", "failed"} else ""
+    try:
+        from inneros_core_runtime import ops_owner_terminal_brief as otb
+
+        brief = otb.terminal_detail_block(task) if status in {"blocked", "failed", "partial"} else ""
+    except Exception:
+        brief = ""
+    blocker_line = (
+        f"\n{brief or str(blocker or task.get('blocker') or '')[:400]}"
+        if status in {"blocked", "failed"}
+        else ""
+    )
     ev = evidence or {}
     sha = str(ev.get("commit_sha") or ev.get("sha") or "")[:12]
     branch = str(ev.get("branch") or "")

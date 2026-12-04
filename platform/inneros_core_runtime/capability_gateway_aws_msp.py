@@ -45,6 +45,7 @@ def _manifest(
             "type": "object",
             "properties": properties,
             "required": required or [],
+            "additionalProperties": False,
         },
         "required_scopes": required_scopes or ["ralfia:read"],
         "execution_node_hint": "ralfiia-amd",
@@ -61,7 +62,7 @@ def _handler(fn: Callable[..., dict[str, Any]]) -> Callable[[dict[str, Any], dic
 def register_aws_msp_lab_capabilities() -> int:
     global _REGISTERED
     if _REGISTERED:
-        return 6
+        return 9
     specs: list[tuple[dict[str, Any], Callable[..., dict[str, Any]]]] = [
         (
             _manifest(
@@ -138,6 +139,57 @@ def register_aws_msp_lab_capabilities() -> int:
                 required_scopes=["ralfia:agents"],
             ),
             _handler(aws_lab.lab_trigger),
+        ),
+        (
+            _manifest(
+                "aws_msp.lab_transport_status.v1",
+                title="AWS MSP lab transport status (CloudWatch, EventBridge, SQS)",
+                description=(
+                    "Read-only status for CloudWatch alarm inneros-msp-lab2026-lab-alarm, "
+                    "EventBridge rule inneros-msp-lab2026-alarm-rule, and SQS queue attributes "
+                    "on AMD. Never emits metrics or calls ReceiveMessage."
+                ),
+                keywords=["transport", "alarm", "eventbridge", "rule", "sqs", "queue attributes", "depth"],
+                mode="read_only",
+                risk_class="low",
+                properties={},
+            ),
+            _handler(aws_lab.lab_transport_status),
+        ),
+        (
+            _manifest(
+                "aws_msp.lab_consume_once.v1",
+                title="AWS MSP lab one-shot SQS consume with local Qwen (gated)",
+                description=(
+                    "Process at most one SQS message from the fixed synthetic lab queue using local Qwen on AMD "
+                    "via scripts/sqs_pull_once.py --poll-once (no Bedrock). Requires single-use owner approval "
+                    "(action=aws_msp.lab_consume_once, repo=Rafa-Innerchispa/inneros-autonomous-msp, node=amd) "
+                    "and dedicated least-privilege consumer IAM role (returns BLOCKED_IAM if missing)."
+                ),
+                keywords=["consume", "poll", "sqs", "qwen", "inference", "receive message", "e2e"],
+                mode="gated_mutation",
+                risk_class="high",
+                properties={"approval_id": {"type": "string"}},
+                required=["approval_id"],
+                required_scopes=["ralfia:agents"],
+            ),
+            _handler(aws_lab.lab_consume_once),
+        ),
+        (
+            _manifest(
+                "aws_msp.lab_incident_evidence.v1",
+                title="AWS MSP lab SQLite incident evidence (read-only)",
+                description=(
+                    "Read-only sanitized inspection of the private SQLite incident journal on AMD: "
+                    "latest synthetic incident ID/status/timestamps, SHA-256 chain verification, "
+                    "and local Qwen inference receipt metadata (never writes or creates DB; zero PII/prompts)."
+                ),
+                keywords=["incident", "evidence", "sqlite", "journal", "qwen", "inference", "hash chain"],
+                mode="read_only",
+                risk_class="low",
+                properties={},
+            ),
+            _handler(aws_lab.lab_incident_evidence),
         ),
     ]
     for manifest, handler in specs:

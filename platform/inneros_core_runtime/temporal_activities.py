@@ -422,18 +422,28 @@ async def activity_validate_completion_gate(envelope_dict: Dict[str, Any], agent
         exit_code = tests.get("exit_code")
         objective_files = int(agent_result.get("objective_files_count") or 0)
         objective_paths = list(agent_result.get("objective_paths") or [])
-        mutating_class = task_class in {"coding", "platform"}
+        payload_ro = isinstance(envelope_dict.get("payload"), dict) and envelope_dict["payload"].get("read_only") is True
+        is_ro = bool(agent_result.get("read_only")) or payload_ro or task_class in {"read_only", "audit"}
+        mutating_class = (task_class in {"coding", "platform"}) and not is_ro
         if (
             exit_code is not None
             and int(exit_code) == 0
             and tests.get("ok") is True
-            and (not mutating_class or (objective_files > 0 and objective_paths))
+            and (
+                (is_ro and objective_files == 0 and bool(str(agent_result.get("response") or "").strip()))
+                or (not mutating_class and not is_ro)
+                or (mutating_class and objective_files > 0 and objective_paths)
+            )
         ):
             return {
                 "passed": True,
-                "mode": "dev_swarm_pytest_pass",
+                "mode": "read_only_local_audit" if is_ro else "dev_swarm_pytest_pass",
                 "test_results": tests,
                 "objective_files_count": objective_files,
+                "read_only": is_ro,
+                "worker_host": agent_result.get("worker_host"),
+                "inference_host": agent_result.get("inference_host"),
+                "model": agent_result.get("model"),
             }
 
     interactive_channels = {
@@ -797,34 +807,82 @@ async def activity_execute_agent_graph(envelope_dict: Dict[str, Any], worktree_i
     return await _execute_budgeted_internal_graph(envelope_dict, worktree_info)
 
 
+def _resolve_inference_host(res: Dict[str, Any], worker_host: str) -> str:
+    provider = str(res.get("provider") or res.get("provider_id") or "").strip().lower()
+    endpoint = str(res.get("endpoint") or "").strip().lower()
+    if "amd" in provider or "192.168.1.5" in endpoint or ":18000" in endpoint or ("vllm" in provider) or (":8000" in endpoint and "amd" in worker_host.lower()):
+        return "ralfiia-amd"
+    if "intel" in provider or "192.168.1.4" in endpoint or ":11434" in endpoint:
+        return "ralphi-ia-ver-10"
+    return worker_host
+
+
 @guard_execution("temporal", "envelope_dict")
 async def _execute_budgeted_internal_graph(envelope_dict: Dict[str, Any], worktree_info: Dict[str, Any]) -> Dict[str, Any]:
+    import socket
+    from inneros_core_runtime import temporal_bounded_executor
+
     envelope = TaskEnvelopeV1.from_dict(envelope_dict)
     worktree = worktree_info.get("worktree", "")
+    read_only_audit = temporal_bounded_executor.is_read_only_audit_task(envelope_dict)
     prompt_body = envelope.objective or envelope.title
     if envelope.checklist:
         prompt_body = f"{prompt_body}\n\nChecklist:\n" + "\n".join(f"- {item}" for item in envelope.checklist[:40])
     model_kw: dict[str, Any] = {}
     if envelope.preferred_model:
         model_kw["model"] = envelope.preferred_model
-    structured_prompt = (
-        f"Task {envelope.task_id}: {prompt_body}\n\n"
-        "Return ONLY one JSON object (no markdown fences) with schema:\n"
-        '{"summary":"...", "files":[{"path":"tests/test_example.py","content":"full file source"}]}\n'
-        "For innerops-agentic-platform the worktree root IS platform/: use tests/, inneros_core_runtime/, scripts/ — not platform/tests/."
-    )
+    payload = envelope_dict.get("payload") if isinstance(envelope_dict.get("payload"), dict) else {}
+    target_node = str(
+        envelope_dict.get("target_execution_node")
+        or payload.get("target_execution_node")
+        or payload.get("execution_node")
+        or ""
+    ).strip().lower()
+    if target_node in {"amd", "intel", "local-amd-5", "local-intel-4"}:
+        model_kw["preferred_node"] = target_node
+
+    if read_only_audit:
+        structured_prompt = (
+            f"READ-ONLY AUDIT TASK {envelope.task_id} (DO NOT MODIFY FILES OR REQUEST FILE WRITES):\n"
+            f"{prompt_body}\n\n"
+            "Return ONLY one JSON object (no markdown fences) with schema:\n"
+            '{"summary":"...", "audit_findings":["..."], "integration_contract":{}, "risks_and_blockers":["..."], "recommended_handoff":"..."}'
+        )
+    else:
+        structured_prompt = (
+            f"Task {envelope.task_id}: {prompt_body}\n\n"
+            "Return ONLY one JSON object (no markdown fences) with schema:\n"
+            '{"summary":"...", "files":[{"path":"tests/test_example.py","content":"full file source"}]}\n'
+            "For innerops-agentic-platform the worktree root IS platform/: use tests/, inneros_core_runtime/, scripts/ — not platform/tests/."
+        )
     res = local_model_router.run_local_model(
-        task_type=envelope.task_class or "coding",
+        task_type="audit" if read_only_audit else (envelope.task_class or "coding"),
         prompt=structured_prompt,
         **model_kw,
     )
+    worker_host = socket.gethostname()
+    inference_host = _resolve_inference_host(res, worker_host)
+    inference_evidence = {
+        "worker_host": worker_host,
+        "inference_host": inference_host,
+        "model": res.get("model"),
+        "provider": res.get("provider") or res.get("provider_id"),
+        "endpoint": res.get("endpoint"),
+        "preferred_node": target_node or None,
+        "ok": bool(res.get("ok")),
+        "error": res.get("error"),
+    }
     candidate = {
         "ok": bool(res.get("ok")),
         "response": res.get("response") or res.get("text") or "",
         "candidate_only": True,
         "requires_bounded_executor": True,
+        "worker_host": worker_host,
+        "inference_host": inference_host,
+        "model": res.get("model"),
+        "provider": res.get("provider") or res.get("provider_id"),
+        "inference_evidence": inference_evidence,
     }
-    from inneros_core_runtime import temporal_bounded_executor
 
     return temporal_bounded_executor.run_bounded_executor(
         envelope_dict,

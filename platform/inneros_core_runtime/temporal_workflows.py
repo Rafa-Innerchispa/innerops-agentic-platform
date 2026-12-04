@@ -285,13 +285,37 @@ class OpsTaskWorkflow:
             retry_policy=STANDARD_RETRY_POLICY,
         )
 
-        # 4. Hydrate worktree
-        wt = await workflow.execute_activity(
-            activity_hydrate_worktree,
-            envelope_dict,
-            start_to_close_timeout=timedelta(seconds=60),
-            retry_policy=STANDARD_RETRY_POLICY,
-        )
+        # 4. Hydrate worktree (mirror hydration failures to Mongo so task is never orphaned)
+        try:
+            wt = await workflow.execute_activity(
+                activity_hydrate_worktree,
+                envelope_dict,
+                start_to_close_timeout=timedelta(seconds=60),
+                retry_policy=STANDARD_RETRY_POLICY,
+            )
+        except ActivityError as ae:
+            self.status = "failed"
+            self.phase = "worktree_hydration_failed"
+            self.evidence = {
+                "failed_at": workflow.now().isoformat(),
+                "workflow_id": workflow.info().workflow_id,
+                "run_id": workflow.info().run_id,
+                "hydration_error": str(ae),
+                "attempt": self.attempt,
+            }
+            await workflow.execute_activity(
+                activity_publish_nats_event,
+                args=["task.failed", envelope_dict, "failed", self.evidence],
+                start_to_close_timeout=timedelta(seconds=15),
+                retry_policy=STANDARD_RETRY_POLICY,
+            )
+            await workflow.execute_activity(
+                activity_sync_mongo_mirror,
+                args=[envelope_dict, "failed", self.evidence],
+                start_to_close_timeout=timedelta(seconds=30),
+                retry_policy=STANDARD_RETRY_POLICY,
+            )
+            return {"status": "failed", "error": "worktree_hydration_failed", "evidence": self.evidence}
 
         # 5. Check for cancellation
         if self.cancelled:

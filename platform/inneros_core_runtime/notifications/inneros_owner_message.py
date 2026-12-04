@@ -46,7 +46,9 @@ def format_owner_push(
         "running": "En ejecución",
         "completed": "Terminada",
         "failed": "Falló",
+        "failed_pipeline": "Falló (pipeline)",
         "blocked": "Bloqueada",
+        "blocked_owner_action": "Pendiente de ti",
         "cancelled": "Cancelada",
         "stalled": "Sin avance — revisar",
         "verification": "En verificación",
@@ -61,15 +63,25 @@ def format_owner_push(
 
         node_line = ien.format_taken_by(task)
 
-    title = f"{tid} · {provider} · {ev_label}"
-    if corr and corr != "?" and corr != tid:
-        title = f"{tid} · {corr[:36]} · {ev_label}"[:120]
+    try:
+        from inneros_core_runtime import human_task_id as hti
 
+        refs = hti.owner_reference_bundle(task)
+        ref_line = refs.get("line") or corr
+        pocket = refs.get("pocket_line") or tid
+    except Exception:
+        ref_line = corr
+        pocket = tid
+    msg = str(task.get("source_message_id") or "").strip()
+    title = f"{pocket} · {ev_label}"[:120]
+    if not msg:
+        title = f"{tid} · {provider} · {ev_label}"[:120]
     lines = [
-        f"Línea de seguimiento (igual en todos los avisos): {corr}",
+        f"Correlación ChatGPT↔móvil: {pocket}",
+        f"Línea completa: {ref_line}",
     ]
     if short and short != corr:
-        lines.append(f"Nombre interno: {short}")
+        lines.append(f"Ref corta: {short}")
     lines.append(f"Qué es: {title_raw[:200]}")
     lines.append(f"Quién pide: {from_agent} · Agente asignado: {provider}")
     lines.append(node_line)
@@ -79,6 +91,13 @@ def format_owner_push(
         lines.append(f"Resumen: {obj[:320]}")
     elif obj and len(obj) < 200:
         lines.append(f"Resumen: {obj}")
+    if event in {"failed", "failed_pipeline", "blocked", "blocked_owner_action", "partial"}:
+        try:
+            from inneros_core_runtime import ops_owner_terminal_brief as otb
+
+            lines.append(otb.terminal_detail_block(task)[:900])
+        except Exception:
+            pass
     if detail:
         lines.append(detail[:400])
     lines.append(f"Situación ahora: {ev_label}")

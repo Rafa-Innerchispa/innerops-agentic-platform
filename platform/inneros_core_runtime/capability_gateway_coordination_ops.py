@@ -119,6 +119,103 @@ def coordination_ops_create_task_handler(
     }
 
 
+RECOVER_TASK_MANIFEST: dict[str, Any] = {
+    "capability_id": "coordination.ops.recover_task.v1",
+    "version": "1.0.0",
+    "title": "Targeted Single-Task OPS Recovery (Preflight, Dry-Run, Lock & Audit)",
+    "domain": "coordination",
+    "risk_class": "high",
+    "mode": "gated_mutation",
+    "description": (
+        "Recover ONE orphaned/dead-workflow OPS task via canonical transition with expected_revision "
+        "optimistic locking, Temporal running-state guard, preflight checks, dry_run simulation (default true), "
+        "idempotency_key replay protection, per-task lock, and audit trail. Never performs global resets."
+    ),
+    "keywords": [
+        "ops",
+        "recover",
+        "recovery",
+        "orphan",
+        "worker_starting",
+        "hydrating",
+        "coordination",
+        "temporal",
+        "preflight",
+        "dry_run",
+        "idempotency",
+        "revision",
+    ],
+    "parameters_schema": {
+        "type": "object",
+        "properties": {
+            "task_id": {
+                "type": "string",
+                "description": "Single concrete ops_<id> task identifier to recover.",
+            },
+            "expected_revision": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Expected current Mongo revision for optimistic concurrency.",
+            },
+            "dry_run": {
+                "type": "boolean",
+                "default": True,
+                "description": "When true (default), run preflight and return planned transition without mutating.",
+            },
+            "idempotency_key": {
+                "type": "string",
+                "description": "Idempotency key (required when dry_run=false).",
+            },
+            "repo_override": {
+                "type": "string",
+                "description": "Optional allowlisted owner/repo to replace an invalid inferred repo slug.",
+            },
+            "clear_invalid_repo": {
+                "type": "boolean",
+                "default": False,
+                "description": "Clear an invalid false-slug repo when no repo_override is supplied.",
+            },
+            "re_dispatch": {
+                "type": "boolean",
+                "default": True,
+                "description": "Start a fresh canonical Temporal workflow run after recovering Mongo state.",
+            },
+            "reason": {
+                "type": "string",
+                "description": "Human-readable audit reason for recovery.",
+            },
+        },
+        "required": ["task_id", "expected_revision"],
+        "additionalProperties": False,
+    },
+    "required_scopes": ["ralfia:write"],
+}
+
+
+def coordination_ops_recover_task_handler(
+    parameters: dict[str, Any],
+    context: dict[str, Any],
+) -> dict[str, Any]:
+    from inneros_core_runtime import ops_task_recovery as otr
+
+    actor = str(context.get("actor") or context.get("caller") or "chatgpt").strip()
+    dry_run = parameters.get("dry_run")
+    if dry_run is None:
+        dry_run = True
+    return otr.recover_single_ops_task(
+        task_id=str(parameters.get("task_id") or "").strip(),
+        expected_revision=parameters.get("expected_revision"),
+        actor=actor,
+        dry_run=bool(dry_run),
+        idempotency_key=str(parameters.get("idempotency_key") or "").strip(),
+        repo_override=parameters.get("repo_override"),
+        clear_invalid_repo=bool(parameters.get("clear_invalid_repo", False)),
+        re_dispatch=bool(parameters.get("re_dispatch", True)),
+        reason=str(parameters.get("reason") or "").strip(),
+    )
+
+
 def register_coordination_ops_capabilities() -> int:
     register_capability(MANIFEST, coordination_ops_create_task_handler)
-    return 1
+    register_capability(RECOVER_TASK_MANIFEST, coordination_ops_recover_task_handler)
+    return 2

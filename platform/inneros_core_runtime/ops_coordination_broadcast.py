@@ -64,6 +64,7 @@ def format_ops_report(
         "task_id": task.get("task_id"),
         "correlation_id": task.get("correlation_id"),
         "human_task_id": task.get("human_task_id"),
+        "source_message_id": task.get("source_message_id"),
         "assignee": _mailbox(task),
         "preferred_provider": task.get("preferred_provider"),
         "status": task.get("status"),
@@ -83,20 +84,33 @@ def format_ops_report(
         if isinstance(merged_ev.get("test_results"), dict)
         else None,
     }
+    try:
+        from inneros_core_runtime import human_task_id as hti
+
+        owner_line = hti.owner_reference_bundle(task).get("line")
+    except Exception:
+        owner_line = ""
     lines = [
         f"OPS_COORDINATION v1 · {phase.upper()}",
+        f"owner_reference_line: {owner_line or summary.get('correlation_id')}",
         f"task_id: {summary['task_id']}",
         f"correlation_id: {summary['correlation_id']}",
-        f"assignee: {summary['assignee']} · status: {summary['status']}",
-        f"execution_node: {summary['execution_node'] or '—'}",
-        f"owner_authorized: {'yes' if summary['owner_authorized'] else 'no'}",
-        f"external_spend: {'yes' if summary['requires_owner_spend'] else 'no'}",
-        f"next_action: {summary['next_action']}",
-        "",
-        str(summary["title"]),
-        "",
-        json.dumps(summary, ensure_ascii=False, indent=2)[:MAX_BODY],
     ]
+    if summary.get("source_message_id"):
+        lines.append(f"source_message_id: {summary['source_message_id']}")
+    lines.extend(
+        [
+            f"assignee: {summary['assignee']} · status: {summary['status']}",
+            f"execution_node: {summary['execution_node'] or '—'}",
+            f"owner_authorized: {'yes' if summary['owner_authorized'] else 'no'}",
+            f"external_spend: {'yes' if summary['requires_owner_spend'] else 'no'}",
+            f"next_action: {summary['next_action']}",
+            "",
+            str(summary["title"]),
+            "",
+            json.dumps(summary, ensure_ascii=False, indent=2)[:MAX_BODY],
+        ]
+    )
     return "\n".join(lines)[:MAX_BODY]
 
 

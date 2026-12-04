@@ -1,0 +1,36 @@
+{
+  "title": "InnerSpark — ¿Qué harías si recuperaras una hora?",
+  "private_urls_lan": {
+    "mp4": "http://192.168.1.4:8793/innerspark_una_hora.mp4",
+    "srt": "http://192.168.1.4:8793/innerspark_una_hora.srt",
+    "receipt": "http://192.168.1.4:8793/innerspark_una_hora_receipt.json"
+  },
+  "paths": {
+    "bundle_dir": "/home/rlopez/data/ralfia/studio_outputs/delivery/innerspark-una-hora-20261204"
+  },
+  "sha256_mp4": "6a0a19283a135d2005bc972abf09e714d00fbbaac8cdcca88e35985a9b014531",
+  "duration_seconds": 35.87,
+  "resolution": "1080x1920",
+  "voice": {
+    "job_id": "voice_c957f3d43e01",
+    "node": "intel-1.4",
+    "wav_sha256": "a97dd55b5824aba2075876c478ae0eee13d195cdfd346beb92cc0080a486f746"
+  },
+  "render": {
+    "node": "amd-1.5",
+    "script": "scripts/render_innerspark_short.py",
+    "branch": "cursor/innerspark-short-70b2"
+  },
+  "temporal_routing": {
+    "ops_baeb4c6a8c3a": "bounded_executor ok=True command=py_compile scripts/render_episode.py",
+    "fixes": [
+      "ops_studio_render_routing render_engine_blocker",
+      "project_runtime_registry studio-render-preflight",
+      "DEFAULT_REPO_PROFILES overrides generic registry profile"
+    ]
+  },
+  "antigravity": {
+    "ops_d866683552ab": "render entregado por Cursor; no relanzar duplicado",
+    "wan_comfy": "no requerido para este MP4; ComfyUI AMD :8188 disponible sin pesos Wan certificados"
+  }
+}

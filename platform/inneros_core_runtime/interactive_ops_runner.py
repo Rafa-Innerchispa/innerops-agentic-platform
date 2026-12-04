@@ -70,11 +70,22 @@ def _infer_repo_from_task(task: dict[str, Any]) -> str:
     repo = str(task.get("repo") or "").strip()
     if repo:
         return repo
-    blob = " ".join(str(task.get(key) or "") for key in ("objective", "title", "description"))
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    for key in ("canonical_repo", "binding_repo", "related_project"):
+        hint = str(payload.get(key) or "").strip()
+        if hint and "/" in hint:
+            return hint
+    blob = "\n".join(str(task.get(key) or "") for key in ("objective", "title", "description"))
+    explicit = re.search(
+        r"(?:^|\n)\s*(?:repo|repository)\s*:\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)",
+        blob,
+        re.I,
+    )
+    if explicit:
+        return explicit.group(1).strip().rstrip(").,;")
     patterns = (
-        r"(?:repo|repository|private repo)\s+([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)",
         r"github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)",
-        r"\b([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)\b",
+        r"(?:repo|repository|private repo)\s+([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)",
     )
     for pat in patterns:
         m = re.search(pat, blob, re.I)
@@ -82,7 +93,7 @@ def _infer_repo_from_task(task: dict[str, Any]) -> str:
             candidate = m.group(1).strip().rstrip(").,;")
             if "/" in candidate and not candidate.startswith("http"):
                 owner, name = candidate.split("/", 1)
-                if owner.lower() in {"competencia", "carril", "correo", "fleet", "canary"}:
+                if owner.lower() in {"competencia", "carril", "correo", "fleet", "canary", "home", "owner"}:
                     continue
                 if not re.fullmatch(r"^[A-Za-z0-9_.-]+$", owner):
                     continue
@@ -203,6 +214,13 @@ def authorize_ops_task(
         )
         if isinstance(existing, dict) and existing.get("owner_authorized_at"):
             try:
+                from inneros_core_runtime import ops_queue_reliability as oqr
+
+                oqr.project_claimable_status(tid)
+                oqr.stamp_coding_claim_routing(tid)
+            except Exception:
+                pass
+            try:
                 from inneros_core_runtime import ops_deploy_execution_pause as odep
 
                 odep.unlock_owner_autonomous_dispatch(tid)
@@ -229,6 +247,13 @@ def authorize_ops_task(
             return {"ok": True, "task_id": tid, "provider": owner, "duplicate": True}
         return {"ok": False, "error": "task_not_found", "task_id": tid}
     out = {"ok": True, "task_id": tid, "provider": normalize_provider(provider)}
+    try:
+        from inneros_core_runtime import ops_queue_reliability as oqr
+
+        out["status_projection"] = oqr.project_claimable_status(tid)
+        out["claim_routing"] = oqr.stamp_coding_claim_routing(tid)
+    except Exception:
+        pass
     try:
         from inneros_core_runtime import ops_deploy_execution_pause as odep
 
@@ -404,8 +429,17 @@ def claim_ops_task(
         _release_claim(db, tid, reason=str(model_err.get("error")), details=model_err)
         return {**model_err, "task_id": tid}
     worktree_path = ""
-    repo = _infer_repo_from_task(claimed)
-    if repo and not str(claimed.get("repo") or "").strip():
+    from inneros_core_runtime import ops_worktree_policy as owp
+
+    inferred = _infer_repo_from_task(claimed)
+    repo = owp.resolve_worktree_repo(claimed, inferred=inferred)
+    if owp.sanitize_repo_field(claimed) is None and str(claimed.get("repo") or "").strip():
+        db[OPS_TASKS_COL].update_one(
+            {"task_id": tid, "claim_token": token},
+            {"$set": {"updated_at": now}, "$unset": {"repo": "", "worktree": ""}},
+        )
+        claimed["repo"] = ""
+    elif repo and not str(claimed.get("repo") or "").strip():
         db[OPS_TASKS_COL].update_one(
             {"task_id": tid, "claim_token": token},
             {"$set": {"repo": repo, "updated_at": now}},
@@ -657,6 +691,12 @@ def complete_ops_task(
         "antigravity": "cursor_execution_complete",
         "gemini": "cursor_execution_complete",
     }.get(prov, "cursor_execution_complete")
+    try:
+        from inneros_core_runtime import ops_owner_terminal_brief as otb
+
+        ev = {**ev, **{k: v for k, v in otb.mongo_terminal_fields(task, ev).items() if v is not None}}
+    except Exception:
+        pass
     submitted = ol.submit_completion_with_temporal_fallback(
         tid,
         claim_token=tok,
@@ -697,10 +737,23 @@ def complete_ops_task(
         else:
             ev_key = "verification"
         if out_status in ("completed", "done", "verification", "blocked", "failed", "changes_required", "partial"):
+            try:
+                from inneros_core_runtime import ops_owner_terminal_brief as otb
+
+                ev_key = otb.lifecycle_event_key(task_after)
+            except Exception:
+                pass
+            detail_parts = [oenr.describe_routing(task_after, event=ev_key)]
+            try:
+                from inneros_core_runtime import ops_owner_terminal_brief as otb
+
+                detail_parts.append(otb.terminal_detail_block(task_after))
+            except Exception:
+                pass
             life.notify_lifecycle(
                 task_after,
                 event=ev_key,
-                detail=oenr.describe_routing(task_after, event=ev_key),
+                detail="\n".join(detail_parts),
                 force=True,
             )
     except Exception:

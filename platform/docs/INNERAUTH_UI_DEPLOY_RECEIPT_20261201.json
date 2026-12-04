@@ -1,0 +1,16 @@
+{
+  "component": "innerauth-ui",
+  "github_main_merge_commit": "1eb62012e95a5667e1c1326776f1329110f56906",
+  "pr": "https://github.com/Rafa-Innerchispa/innerops-agentic-platform/pull/319",
+  "deployed_at_utc": "2025-12-01T05:00:25Z",
+  "production_host": "ralphi-ia-ver-10",
+  "runtime_path": "/home/rlopez/inneros/inneros_core/platform",
+  "services_restarted": ["ralfia-auth.service", "ralfia-portal.service"],
+  "public_verification": {
+    "auth.pcdoctor.ai/health": 200,
+    "auth.pcdoctor.ai/privacy": 200,
+    "pcdoctor.ai/privacy": "301 then 200",
+    "www.pcdoctor.ai/terms": "301 then 200"
+  },
+  "amd_note": "ralfia-auth inactive on ralfiia-amd (192.168.1.5); auth público vía túnel en nodo Intel"
+}

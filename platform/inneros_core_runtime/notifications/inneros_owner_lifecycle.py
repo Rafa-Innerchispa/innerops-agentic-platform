@@ -24,7 +24,9 @@ EVENT_LABELS = {
     "in_progress": ("Ejecutando", "default", ["hourglass_flowing_sand"]),
     "completed": ("Terminada", "default", ["white_check_mark"]),
     "failed": ("Falló", "high", ["x"]),
+    "failed_pipeline": ("Falló (pipeline)", "high", ["wrench"]),
     "blocked": ("Bloqueada", "high", ["no_entry"]),
+    "blocked_owner_action": ("Pendiente de ti", "max", ["raising_hand"]),
     "cancelled": ("Cancelada", "low", ["no_entry_sign"]),
     "stalled": ("Atascada / sin avance", "high", ["warning"]),
     "verification": ("En verificación", "default", ["mag"]),
@@ -35,17 +37,56 @@ def _click(task_id: str) -> str:
     return f"{public_base_url()}/owner-ops/?task_id={task_id}"
 
 
-def _dedupe_seen(task_id: str, event: str, *, force: bool = False) -> bool:
-    if force or not task_id:
+def _email_lifecycle_noise(task: dict[str, Any]) -> bool:
+    """Correo AG-* no debe inundar el mismo topic que autorizaciones creative/IDE."""
+    title = str(task.get("title") or "")
+    corr = str(task.get("correlation_id") or "").lower()
+    lane = str(task.get("execution_lane") or "").lower()
+    is_email = title.startswith("[Correo/") or corr.startswith("email:") or lane == "email_intelligence"
+    if not is_email:
+        return False
+    return os.getenv("NOTIFY_OPS_LIFECYCLE_EMAIL", "0").strip().lower() not in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+
+def _dedupe_seen(task_id: str, event: str) -> bool:
+    if not task_id:
         return False
     from raphiia_openai import mongo_store
 
     col = mongo_store.get_db()["ralfia_owner_push_dedupe"]
     key = f"{task_id}:{event}"
+    return col.find_one({"_id": key}) is not None
+
+
+def _dedupe_mark_sent(
+    task_id: str,
+    event: str,
+    *,
+    ntfy_id: str = "",
+    publish_ok: bool = False,
+) -> None:
+    if not task_id or not publish_ok:
+        return
+    from raphiia_openai import mongo_store
+
+    col = mongo_store.get_db()["ralfia_owner_push_dedupe"]
+    key = f"{task_id}:{event}"
     if col.find_one({"_id": key}):
-        return True
-    col.insert_one({"_id": key, "task_id": task_id, "event": event, "created_at": __import__("time").time()})
-    return False
+        return
+    col.insert_one(
+        {
+            "_id": key,
+            "task_id": task_id,
+            "event": event,
+            "ntfy_id": ntfy_id or None,
+            "created_at": __import__("time").time(),
+        }
+    )
 
 
 def notify_lifecycle(
@@ -58,9 +99,11 @@ def notify_lifecycle(
 ) -> dict[str, Any]:
     if not LIFECYCLE_ON() or not ntfy.configured():
         return {"ok": False, "skipped": "inneros_lifecycle_off"}
+    if _email_lifecycle_noise(task):
+        return {"ok": False, "skipped": "email_lifecycle_muted", "task_id": str(task.get("task_id") or "")}
     ev = (event or "").strip().lower() or str(task.get("status") or "update").lower()
     tid = str(task.get("task_id") or "")
-    if _dedupe_seen(tid, ev, force=force):
+    if not force and _dedupe_seen(tid, ev):
         return {"ok": False, "skipped": "duplicate_lifecycle", "task_id": tid, "event": ev}
     label, priority, tags = EVENT_LABELS.get(ev, ("OPS", "default", ["bell"]))
     alias = msgfmt.task_code(task)
@@ -82,7 +125,7 @@ def notify_lifecycle(
             )
     except Exception:
         pass
-    return ntfy.publish(
+    out = ntfy.publish(
         msg[:3800],
         title=title,
         tags=tags,
@@ -90,3 +133,12 @@ def notify_lifecycle(
         click=_click(tid) if tid else "",
         extras={"task_id": tid, "event": ev, "channel": "inneros_lifecycle"},
     )
+    require_id = os.getenv("NTFY_REQUIRE_PUBLISH_ID", "1").strip().lower() in {"1", "true", "yes"}
+    publish_ok = bool(out.get("ok")) and (bool(out.get("id")) or not require_id)
+    if publish_ok:
+        _dedupe_mark_sent(tid, ev, ntfy_id=str(out.get("id") or ""), publish_ok=True)
+    elif force and not require_id and out.get("ok"):
+        _dedupe_mark_sent(tid, ev, ntfy_id=str(out.get("id") or ""), publish_ok=True)
+    out["publish_ok"] = publish_ok
+    out["dedupe_committed"] = publish_ok
+    return out

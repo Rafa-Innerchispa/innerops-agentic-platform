@@ -1,0 +1,30 @@
+{
+  "message_id": "msg_4abd40290744d298",
+  "correlation_id": "aws-iam-202111353246-20261201",
+  "root_cause": "evidence_chain_valid=null: build_technical_report solo leía journal_chain_valid y evidence_chain_valid desde payload; el emisor Codex puso journal en payload pero evidence solo en el cuerpo (`evidence_chain_valid=true` en línea backtick). Además materialize_for_reader omitía re-enriquecer cuando payload.technical_report ya existía (stale null tras primer backfill).",
+  "fix_file": "platform/inneros_core_runtime/technical_report_envelope.py",
+  "precedence": "payload explícito > cuerpo (journal_chain_valid|evidence_chain_valid); conflictos expuestos en sqlite.conflicts; campos independientes (sin copia cruzada).",
+  "provenance_guard": "PASS laboratorio = alarma sintética SQS (event_origin aws_msp_lab_synthetic_alarm); exec consume exec_9af33cb6a05c; evidencia exec_f984da468cbe; no OPS CloudTrail.",
+  "acceptance_controls": {
+    "related_project": "Rafa-Innerchispa/inneros-autonomous-msp",
+    "event_origin": "aws_msp_lab_synthetic_alarm",
+    "stage_status": "PASS",
+    "sqs_received": 1,
+    "sqs_processed": 1,
+    "sqs_deleted": 1,
+    "sqs_duplicates": 0,
+    "sqs_retry_pending": 0,
+    "request_id": "chatcmpl-98869eccedaf652d",
+    "latency_ms": 4313.9,
+    "tokens_in": 106,
+    "tokens_out": 284,
+    "tokens_total": 390,
+    "sqlite_incidents": 1,
+    "sqlite_revisions": 4,
+    "journal_chain_valid": true,
+    "evidence_chain_valid": true,
+    "ack_recorded": true
+  },
+  "verification_script": "platform/scripts/verify_chatgpt_technical_delivery.py",
+  "tests": "platform/tests/test_technical_report_envelope.py"
+}

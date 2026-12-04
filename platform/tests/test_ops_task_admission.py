@@ -14,18 +14,35 @@ from inneros_core_runtime import dev_swarm_scheduler as dss
 
 def test_home_ops_without_repo_does_not_require_worktree():
     task = {
-        "title": "Antigravity enciende las luces del comedor",
-        "objective": "Usar Home Assistant / GhostBridge, sin tocar GitHub",
+        "title": "Enciende las luces del comedor",
+        "objective": "Usar Home Assistant, sin tocar GitHub",
         "task_class": "coding",
-        "execution_lane": "antigravity_interactive",
+        "execution_lane": "capability_runtime",
         "repo": None,
-        "assignee": "antigravity",
+        "assignee": "ralfia",
     }
     out = ota.normalize_ops_admission(task)
     assert out["task_class"] == "operational"
     assert out["execution_lane"] == "capability_runtime"
     assert out["payload"]["repo_optional"] is True
     assert out["payload"]["worktree_required"] is False
+
+
+def test_github_capability_mcp_antigravity_no_worktree():
+    task = {
+        "title": "P0 REGRESIÓN MCP — restaurar capacidad directa creación privada GitHub",
+        "objective": "Restaurar github.repo.create.private.v1 vía capability_gateway; ChatGPT crea repo privado",
+        "task_class": "coding",
+        "execution_lane": "antigravity_interactive",
+        "repo": "Rafa-Innerchispa/inneros-buildings-access-one",
+        "assignee": "antigravity",
+    }
+    out = ota.normalize_ops_admission(task)
+    assert out["payload"]["repo_optional"] is True
+    assert out["payload"]["worktree_required"] is False
+    assert out.get("repo") in (None, "")
+    assert out["execution_lane"] == "antigravity_interactive"
+    assert out["admission_normalized"] == "github_capability_no_worktree"
 
 
 def test_coding_on_named_repo_stays_coding():

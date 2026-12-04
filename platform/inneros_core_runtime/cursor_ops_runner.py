@@ -557,7 +557,10 @@ def claim_ops_task(
 
     worktree_path = ""
     worktree_error: dict[str, Any] | None = None
-    repo = str(claimed.get("repo") or "").strip()
+    from inneros_core_runtime import interactive_ops_runner as ior
+    from inneros_core_runtime import ops_worktree_policy as owp
+
+    repo = owp.resolve_worktree_repo(claimed, inferred=ior._infer_repo_from_task(claimed))
     if repo:
         from inneros_core_runtime import local_execution_plane as lep
 

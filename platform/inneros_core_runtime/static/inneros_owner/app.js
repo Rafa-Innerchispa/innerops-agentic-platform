@@ -6,6 +6,27 @@ function fmtTime(ts) {
   return d.toLocaleString("es-EC", { timeZone: TZ, dateStyle: "short", timeStyle: "short" }) + " (Guayaquil)";
 }
 
+function formatPocket(item) {
+  const msg = item.source_message_id || "";
+  const ops = item.task_id || "";
+  if (msg && ops) return `${msg} ↔ ${ops}`;
+  return ops || msg || "?";
+}
+
+function formatOwnerRef(item) {
+  if (item.owner_pocket_line) return item.owner_pocket_line;
+  const pocket = formatPocket(item);
+  if (item.owner_reference_line) {
+    return `${pocket}\n${item.owner_reference_line}`;
+  }
+  const parts = [];
+  if (item.human_task_id) parts.push(item.human_task_id);
+  if (item.correlation_id && item.correlation_id !== item.task_id) parts.push(item.correlation_id);
+  if (item.source_message_id) parts.push(item.source_message_id);
+  if (item.task_id) parts.push(item.task_id);
+  return `${pocket}\n${parts.join(" · ") || "?"}`;
+}
+
 function switchTab(name) {
   document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
   document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("on", p.id === `panel-${name}`));
@@ -31,6 +52,16 @@ async function loadPending() {
       status.textContent = "API pendientes: " + data.error;
     }
     empty.style.display = items.length ? "none" : "block";
+    let activeHint = document.getElementById("pending-active-hint");
+    if (!activeHint) {
+      activeHint = document.createElement("div");
+      activeHint.id = "pending-active-hint";
+      activeHint.className = "card";
+      activeHint.style.display = "none";
+      activeHint.style.borderColor = "#0284c7";
+      list.parentElement.insertBefore(activeHint, list);
+    }
+    activeHint.style.display = "none";
     for (const item of items) {
       const tid = item.task_id || item._id;
       const nonce = item.nonce;
@@ -42,10 +73,13 @@ async function loadPending() {
       card.className = "card";
       const provider = item.provider || "?";
       const alias = item.human_task_id || "";
+      const pocket = formatPocket(item);
+      const subtitle = item.human_task_id || item.correlation_id || "";
       card.innerHTML = `
         <div class="provider">${provider}<span class="badge pend">pendiente</span></div>
-        <div class="tid">${tid}</div>
-        ${alias ? `<div class="msg" style="margin-top:0.25rem">${alias}</div>` : ""}
+        <div class="tid" style="font-size:0.95rem;line-height:1.35">${pocket}</div>
+        <div class="msg" style="font-size:0.78rem;color:var(--muted);margin-top:0.35rem">${subtitle}</div>
+        <div class="when" style="margin-top:0.25rem">Correlación corta = misma que ChatGPT debe citar</div>
         <div class="msg">${(item.title || item.objective || "Autorizar ejecución IDE").toString().slice(0, 280)}</div>
         <div class="when">${fmtTime(item.created_at)}</div>
         <div class="row">
@@ -56,6 +90,25 @@ async function loadPending() {
       list.appendChild(card);
     }
     status.textContent = `Pendientes: ${items.length} · ${fmtTime(Date.now() / 1000)}`;
+    if (!items.length) {
+      try {
+        const ar = await fetch("/api/owner-ops/active");
+        const ad = await ar.json();
+        const act = (ad.active || []).filter((x) =>
+          String(x.assignee || "").toLowerCase() === "antigravity"
+        );
+        if (act.length) {
+          activeHint.style.display = "block";
+          activeHint.innerHTML = `
+            <div class="provider">Antigravity <span class="badge ok">en curso</span></div>
+            <div class="msg">No hay nada pendiente de aprobar: ya autorizaste. Hay <strong>${act.length}</strong> orden(es) Antigravity esperando ejecución — mira la pestaña <strong>En curso</strong>.</div>
+            <div class="row"><a class="btn approve" href="#" onclick="switchTab('active');return false;">Ver En curso</a></div>
+          `;
+        }
+      } catch (_) {
+        /* ignore */
+      }
+    }
   } catch (e) {
     status.textContent = "Error: " + e.message;
   }
@@ -99,10 +152,11 @@ async function loadActive() {
       card.className = "card";
       const provider = String(item.assignee || "?").toUpperCase();
       const st = item.status || "?";
+      const pocket = formatPocket(item);
       card.innerHTML = `
         <div class="provider">${provider}<span class="badge ok">${st}</span></div>
-        <div class="tid">${item.task_id || "?"}</div>
-        <div class="msg">${item.human_task_id || item.correlation_id || ""}</div>
+        <div class="tid" style="font-size:0.95rem">${pocket}</div>
+        <div class="msg" style="font-size:0.78rem;color:var(--muted)">${item.human_task_id || item.correlation_id || ""}</div>
         <div class="msg" style="margin-top:0.35rem">${(item.title || "").slice(0, 220)}</div>
         <div class="when">Desde: ${item.from_agent || "?"} · ${fmtTime(item.updated_at || item.created_at)}</div>
       `;

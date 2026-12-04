@@ -51,12 +51,13 @@ def claim_admission(
         return denied("terminal_task")
     if status in PAUSED:
         return denied("execution_paused_awaiting_owner")
-    if bool(task.get("do_not_auto_dispatch")) or bool(payload.get("do_not_auto_dispatch")):
-        return denied("manual_dispatch_only")
-
     from inneros_core_runtime import ops_deploy_execution_pause as odep
     from inneros_core_runtime.ops_headless_execution_policy import PAID_HEADLESS_PROVIDERS, headless_denial
     from inneros_core_runtime.ops_local_execution_policy import local_execution_denial
+
+    manual_only = bool(task.get("do_not_auto_dispatch")) or bool(payload.get("do_not_auto_dispatch"))
+    if manual_only and not odep.owner_autonomous_dispatch_unlocked(task):
+        return denied("manual_dispatch_only")
 
     if odep.execution_automation_frozen(task):
         return denied("execution_automation_frozen")

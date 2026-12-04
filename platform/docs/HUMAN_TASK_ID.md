@@ -2,6 +2,16 @@
 
 El propietario opera por **`human_task_id`**; el sistema conserva `task_id`, `correlation_id`, `workflow_id`, `run_id`.
 
+## Mensaje (`msg_`) vs OPS (`ops_`)
+
+| ID | Qué es | Dónde lo ves |
+|----|--------|----------------|
+| `msg_…` | Mensaje durable en el tablón (ChatGPT, Cursor, antigravity) | ChatGPT al decir “orden enviada” / mensaje creado |
+| `ops_…` | Orden formal con Temporal, autorización y claim | Panel InnerOS Owner, ntfy, Mongo `ralfia_ops_tasks` |
+| `human_task_id` / ref | Nombre humano estable para el mismo trabajo | Primera parte de `owner_reference_line` |
+
+**Regla:** Una OPS puede (y debería) enlazar el mensaje con `source_message_id`. ChatGPT debe citar al owner el campo **`owner_say_to_user_es`** o **`owner_reference_line`** devuelto por `create_ops_task`. Si solo hay `msg_` y no hay OPS aún, el panel de autorizaciones no mostrará nada hasta `create_ops_task`.
+
 ## Campos
 
 - `human_task_id` / `task_alias` (espejo) en `ralfia_ops_tasks`

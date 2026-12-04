@@ -50,6 +50,11 @@ class OpsTaskToolResult(TypedDict, total=False):
     task: dict[str, Any]
     task_id: str
     correlation_id: str
+    human_task_id: str
+    source_message_id: str
+    owner_reference_line: str
+    owner_say_to_user_es: str
+    owner_reference: dict[str, Any]
     error: str
 
 
@@ -68,6 +73,7 @@ mcp = FastMCP(
         "Orquestador principal AG-25: ralfia_dispatch(mensaje, auto_execute=true). "
         "dispatch_local_agent ejecuta por defecto (dry_run=true solo preview). "
         "Al cerrar: log_coordination_event(agent=CHATGPT) + save_chatgpt_note o chatgpt/OUTBOX vía nota. "
+        "Tras create_ops_task SIEMPRE dile al owner owner_pocket_line o owner_say_to_user_es (msg_↔ops_), nunca solo msg_ o solo ops_. "
         "No hay OpenAI API en el servidor."
     ),
 )
@@ -349,6 +355,7 @@ def create_agent_message(
     payload: dict[str, Any] | None = None,
     reply_to: str | None = None,
     idempotency_key: str | None = None,
+    related_project: str | None = None,
 ) -> dict[str, Any]:
     """Canal único; instrucciones P0/P1/OPS se normalizan automáticamente a ops_task."""
     from raphiia_openai import coordination_ingest
@@ -364,6 +371,7 @@ def create_agent_message(
         payload=payload,
         reply_to=reply_to,
         idempotency_key=idempotency_key,
+        related_project=related_project,
     )
 
 
@@ -5646,6 +5654,10 @@ def create_ops_task(
     """Admite una orden formal mediante el workflow canónico de Temporal.
 
     execution_node: intel | amd | auto. Omitido → intel (default Antigravity/Codex).
+
+    Si el owner pidió algo en chat, pasa source_message_id del mensaje (msg_…) para que
+  panel de autorizaciones y pushes muestren la misma línea que cites al usuario
+    (owner_reference_line / owner_say_to_user_es en la respuesta).
     """
     from inneros_core_runtime import coordination_live as icl
 

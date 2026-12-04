@@ -1,0 +1,29 @@
+{
+  "status": "PASS",
+  "historical_message_id": "msg_4abd40290744d298",
+  "repair_message_id": "msg_339b64d20a70d360",
+  "repair_correlation_id": "inneros-chatgpt-delivery-repair-20261203",
+  "repair_idempotency_key": "chatgpt-delivery-repair-evidence-chain-20261203",
+  "root_cause": "evidence_chain_valid solo desde payload + technical_report cacheado en materialize_for_reader",
+  "fix_file": "platform/inneros_core_runtime/technical_report_envelope.py",
+  "pr_url": "https://github.com/Rafa-Innerchispa/innerops-agentic-platform/pull/339",
+  "pr_prior_url": "https://github.com/Rafa-Innerchispa/innerops-agentic-platform/pull/338",
+  "head_tested": "de19a27285a4b6c2cbd6d91ae34f44ff30f5600d",
+  "merge_sha": "f483f13b1219e8e87f1cfadce20f20e1adb08c1b",
+  "runtime_intel_sha": "f483f13b1219e8e87f1cfadce20f20e1adb08c1b",
+  "runtime_amd_sha": "f483f13b1219e8e87f1cfadce20f20e1adb08c1b",
+  "historical_before": {"evidence_chain_valid": null, "journal_chain_valid": true},
+  "historical_after_poll": {"evidence_chain_valid": true, "journal_chain_valid": true},
+  "auto_ack_false_ack_unchanged": true,
+  "idempotency_repair_message": true,
+  "ci_pr339": "critical-runtime-contracts pass; GitGuardian pass",
+  "stages": {
+    "fix_and_tests": "PASS",
+    "ci": "PASS",
+    "merge": "PASS",
+    "deploy_intel_amd": "PASS",
+    "historical_inbox_read": "PASS",
+    "new_report_ingest": "PASS",
+    "idempotency": "PASS"
+  }
+}

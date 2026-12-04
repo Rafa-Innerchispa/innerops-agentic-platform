@@ -12,6 +12,22 @@ from . import agent_autonomy_policy
 
 _TASK_TITLE = re.compile(r"^\s*\[(?:OPS|P[0-3]|E2E\s+P[0-3])(?:\s+[^]]*)?\]", re.IGNORECASE)
 _TASK_BODY = re.compile(r"\b(?:INSTRUCCI[ÓO]N|TAREA|ORDEN)\s+P[0-3]\b", re.IGNORECASE)
+_OWNER_EXECUTION_MARKERS = (
+    "orden unica",
+    "correccion:",
+    "corrección:",
+    "entregable ",
+    "habilitar ",
+    "mcp_capability",
+    "implementacion:",
+    "implementación:",
+    "restaurar capacidad",
+    "regresión mcp",
+    "regresion mcp",
+    "reintento ",
+    "no ejecutarlo antigravity",
+    "capability_implementation",
+)
 _FIELD = re.compile(
     r"^\s*(correlation_id|project|project_id|repo|related_project|conversation_ref)\s*:\s*(.+?)\s*$",
     re.IGNORECASE | re.MULTILINE,
@@ -50,15 +66,44 @@ def _checklist_from_body(body: str) -> list[str]:
     return [" ".join(meaningful)[:2000]] if meaningful else []
 
 
-def should_create_task(*, title: str, body: str, message_type: str, payload: dict[str, Any] | None) -> bool:
+def _looks_like_owner_execution_order(
+    *,
+    title: str,
+    body: str,
+    priority: str,
+    payload: dict[str, Any],
+) -> bool:
+    text = f"{title or ''}\n{body or ''}".lower()
+    if payload.get("request_type") or payload.get("required_ids") or payload.get("mcp_capabilities"):
+        return True
+    if any(marker in text for marker in _OWNER_EXECUTION_MARKERS):
+        return True
+    pri = str(priority or "").strip().lower()
+    if pri in {"p0", "p1", "high", "critical"} and len((body or "").strip()) >= 400:
+        if any(w in text for w in ("antigravity", "implement", "entreg", "restaur", "mcp ", "worktree", "repo ")):
+            return True
+    return False
+
+
+def should_create_task(
+    *,
+    title: str,
+    body: str,
+    message_type: str,
+    payload: dict[str, Any] | None,
+    priority: str = "normal",
+) -> bool:
     payload = payload or {}
     if payload.get("requirements_amendment") is True or payload.get("amends_task_id"):
+        return False
+    if payload.get("coordination_only") is True or payload.get("no_ops_task") is True:
         return False
     return bool(
         str(message_type or "").strip().lower() == "task"
         or payload.get("auto_create_ops_task") is True
         or _TASK_TITLE.search(title or "")
         or _TASK_BODY.search(body or "")
+        or _looks_like_owner_execution_order(title=title, body=body, priority=priority, payload=payload)
     )
 
 
@@ -92,6 +137,7 @@ def ingest_agent_message(
     payload: dict[str, Any] | None = None,
     reply_to: str | None = None,
     idempotency_key: str | None = None,
+    related_project: str | None = None,
 ) -> dict[str, Any]:
     """Persist a message and, when explicitly task-like, create a linked ops task."""
     from raphiia_openai.memory import agent_messages
@@ -104,6 +150,7 @@ def ingest_agent_message(
         body=body,
         message_type=message_type,
         payload=payload_raw,
+        priority=priority,
     )
     payload_n = (
         agent_autonomy_policy.enrich_payload(payload_raw, target=target_identity["mailbox"])
@@ -118,7 +165,8 @@ def ingest_agent_message(
     fields = _body_fields(body_n)
     correlation = (correlation_id or fields.get("correlation_id") or "").strip() or None
     project = (
-        str(
+        str(related_project or "").strip()
+        or str(
             payload_n.get("related_project")
             or payload_n.get("repo")
             or payload_n.get("project")
@@ -132,6 +180,17 @@ def ingest_agent_message(
         or None
     )
     conversation_ref = str(payload_n.get("conversation_ref") or fields.get("conversation_ref") or "").strip() or None
+    from inneros_core_runtime import technical_report_envelope as tre
+
+    payload_n, project_from_report = tre.enrich_inbound_payload(
+        body=body_n,
+        title=title,
+        payload=payload_n,
+        correlation_id=correlation,
+        from_agent=from_identity["mailbox"],
+    )
+    if not project and project_from_report:
+        project = project_from_report
     message = agent_messages.create_agent_message(
         from_agent=from_identity["mailbox"],
         target_agent=target_identity["mailbox"],
@@ -173,7 +232,16 @@ def ingest_agent_message(
         body=body_n,
         message_type=message_type,
         payload=payload_n,
+        priority=priority,
     ):
+        if message.get("ok") and _looks_like_owner_execution_order(
+            title=title, body=body_n, priority=priority, payload=payload_n
+        ):
+            message["ops_task_required"] = True
+            message["ops_task_hint"] = (
+                "Este mensaje es una orden ejecutable pero no generó OPS. "
+                "Vuelve a enviar con message_type=task o invoca create_ops_task directamente."
+            )
         return message
 
     message_id = str(message.get("message_id") or "")
@@ -240,4 +308,24 @@ def ingest_agent_message(
             },
         )
         task["source_message_id"] = message_id
-    return {**message, "normalization": task}
+        try:
+            from inneros_core_runtime import human_task_id as hti
+
+            bundle = hti.owner_reference_bundle({**task, "source_message_id": message_id})
+            task["owner_pocket_line"] = bundle.get("pocket_line")
+            task["owner_say_to_user_es"] = bundle.get("owner_say_to_user_es")
+        except Exception:
+            pass
+    out = {**message, "normalization": task}
+    if task.get("ok") and task.get("task_id"):
+        out["task_id"] = task["task_id"]
+        out["owner_pocket_line"] = task.get("owner_pocket_line")
+        out["owner_say_to_user_es"] = task.get("owner_say_to_user_es")
+        out["orden_enviada"] = (
+            f"Orden registrada: {task.get('owner_pocket_line') or task.get('task_id')}. "
+            "Autoriza en InnerOS Push cuando llegue la notificación."
+        )
+    elif task.get("ok") is False:
+        out["ops_task_required"] = True
+        out["orden_enviada"] = ""
+    return out

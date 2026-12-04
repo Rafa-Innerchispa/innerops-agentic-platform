@@ -156,7 +156,7 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}/platform
           PYTHONDONTWRITEBYTECODE: "1"
-        run: python -m unittest -v test_aws_msp_lab_plane test_aws_msp_runtime_hardening
+        run: python -m unittest -v test_aws_msp_lab_plane test_aws_msp_runtime_hardening test_aws_msp_temporary_profile
       - name: Produce CI-only provenance manifest
         env:
           INNEROS_COMMIT: ${{ github.sha }}

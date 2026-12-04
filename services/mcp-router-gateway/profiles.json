@@ -35,17 +35,20 @@
   },
   "profiles": {
     "chatgpt_compact": {
-      "description": "ChatGPT compact — primary backend AMD (.5), Intel (.4) fallback",
+      "description": "ChatGPT compact — Intel (.4) primary for OAuth/Mongo; AMD (.5) execution fallback",
       "backends": [
-        "inneros_compact_amd",
-        "inneros_compact"
+        "inneros_compact",
+        "inneros_compact_amd"
       ],
-      "default_backend": "inneros_compact_amd",
+      "default_backend": "inneros_compact",
       "allow_all": false,
       "prefixes": [
         "device_fabric_",
         "bellini_",
-        "capability_"
+        "capability_",
+        "voice_",
+        "video_",
+        "media_"
       ],
       "whitelist": [
         "a2a_status",
@@ -74,9 +77,15 @@
         "capability_search",
         "capability_describe",
         "capability_invoke",
-        "capability_execution"
+        "capability_execution",
+        "voice_list_models",
+        "voice_synthesize",
+        "voice_clone_authorized",
+        "video_lipsync",
+        "media_job_status",
+        "media_get_result"
       ],
-      "max_tools": 30,
+      "max_tools": 36,
       "sandbox": {
         "allowed_roots": [
           "/home/rlopez/inneros",
@@ -215,6 +224,40 @@
           "/home/rlopez/inneros",
           "/home/rlopez/projects",
           "/workspace"
+        ],
+        "read_only_required_for_prefixes": []
+      }
+    },
+    "audiovisual_studio": {
+      "description": "Audiovisual Studio & Media Service — XTTS-v2, Piper, Wav2Lip-GAN on RTX 3060",
+      "backends": [
+        "inneros_compact",
+        "inneros_core"
+      ],
+      "default_backend": "inneros_compact",
+      "allow_all": false,
+      "prefixes": [
+        "voice_",
+        "video_",
+        "media_"
+      ],
+      "whitelist": [
+        "mcp_version",
+        "diagnose_mcp_session",
+        "voice_list_models",
+        "voice_synthesize",
+        "voice_clone_authorized",
+        "video_lipsync",
+        "media_job_status",
+        "media_get_result"
+      ],
+      "max_tools": 15,
+      "sandbox": {
+        "allowed_roots": [
+          "/home/rlopez/inneros",
+          "/home/rlopez/projects",
+          "/workspace",
+          "/home/rlopez/data/ralfia"
         ],
         "read_only_required_for_prefixes": []
       }
