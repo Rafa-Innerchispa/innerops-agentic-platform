@@ -85,9 +85,8 @@ def render_engine_blocker(task: dict[str, Any]) -> dict[str, Any] | None:
     payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
     text = _task_blob(task)
     needs_wan = payload.get("require_comfy_wan") is True or payload.get("video_engine") == "comfy_wan"
-    needs_wan = needs_wan or any(
-        m in text for m in ("wan 2.2", "wan2.2", "wan 2", "comfyui", "comfy ui")
-    )
+    # Do not block slide/ffmpeg renders when the objective merely mentions Comfy as fallback.
+    needs_wan = needs_wan or any(m in text for m in ("wan 2.2", "wan2.2", "wan2_2", "ti2v_5b"))
     if not needs_wan:
         return None
     if os.getenv("INNEROS_COMFY_WAN_READY", "").strip().lower() in {"1", "true", "yes", "on"}:

@@ -34,6 +34,16 @@ class OpsStudioRenderRoutingTests(unittest.TestCase):
         cmd = tbe._default_verify_command(task)
         self.assertEqual(cmd[-1], "scripts/render_episode.py")
 
+    def test_baeb4_comfy_mention_does_not_block_without_wan_flag(self) -> None:
+        task = {
+            "task_id": "ops_baeb4c6a8c3a",
+            "repo": "Rafa-Innerchispa/inneros-local-studio",
+            "objective": "Usar ComfyUI en Intel si AMD no tiene modelo; entregar MP4 local",
+            "payload": {"deliverable_type": "mp4"},
+        }
+        with patch.dict(os.environ, {"INNEROS_COMFY_WAN_READY": ""}, clear=False):
+            self.assertIsNone(osr.render_engine_blocker(task))
+
     def test_engine_blocker_when_wan_required_and_not_ready(self) -> None:
         task = {
             "repo": "Rafa-Innerchispa/inneros-local-studio",
