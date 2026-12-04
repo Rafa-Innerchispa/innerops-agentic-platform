@@ -71,6 +71,7 @@ jobs:
             platform/tests/test_global_coordination_guards.py \
             platform/tests/test_peer_ops_runner_contract.py \
             platform/inneros_commerce \
+            platform/inneros_buildings_bridge \
             platform/tests/test_commerce_finance_engine.py \
             platform/tests/test_commerce_secure_payment.py
       - name: Peer Ops and Temporal evidence regression suite
@@ -101,6 +102,7 @@ jobs:
             platform/tests/test_commerce_secure_payment.py
             platform/tests/test_commerce_provisioning.py
             platform/tests/test_commerce_entitlements.py
+            platform/tests/test_buildings_bridge.py
             platform/tests/test_product_modules.py
             platform/tests/test_peer_observability_security_p0.py
             platform/tests/test_local_release_executor_contract.py

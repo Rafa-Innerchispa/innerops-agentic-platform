@@ -1,199 +1,248 @@
-# REUSE_MATRIX — Gate P0 InnerOS (auditoría 2026-12-04)
+# REUSE_MATRIX — Gate P0 InnerOS (auditoría integral)
 
-Evidencia generada en nodos Intel **ralphi-ia-ver-10** y workspaces locales AMD/Intel. Cumple la sección **«Gate P0 de reutilización antes de ampliar desarrollo»** (Notion Baires P0, rev 2026-12-04 ~10:55 GYT). No sustituye certificación de producción.
+**OPS:** `ops_b52c8c841762` (Buildings Baires) + Commerce P0 · **Notion gate:** [Access One P0 — sección reutilización](https://app.notion.com/p/42acb2deeb0f8148b2c8dbfe38a9ba7a) (rev 2026-12-04).  
+**Auditor:** Cursor · nodos **Intel ralphi-ia-ver-10** + paths AMD/Intel locales · **Plataforma rama:** `cursor/secure-commerce-payment-guardian-70b2` @ **`33afc4fc`** (matriz y bridge) · **Buildings rama:** `cursor/buildings-baires-delivery-20261203`.
 
-**Regla:** reutilizar → adaptar → recuperar → solo entonces desarrollar. **Buildings Access One MVP** se preserva; no duplicar auth/tenant/CRM canónicos.
+**Alcance de inspección:** GitHub API (**83** repos `Rafa-Innerchispa` contados), workspaces bajo `/home/rlopez/inneros/inneros_core/workspaces/*` (51 dirs), `inneros_core/modules/*`, ramas Workforce OAuth fetch, Notion page fetch del proyecto P0. **No inspeccionado:** GitLab (MCP **signed out**), volumen completo de 83 árboles, todos los worktrees `.4`/`.5`, Drive federado Notion. **Regla:** ausencia en búsqueda ≠ inexistencia.
 
----
-
-## Resumen ejecutivo
-
-| Área | Decisión dominante | Acción inmediata |
-|------|-------------------|------------------|
-| Auth OAuth/RBAC Workforce | **Reutilizar** rama `codex/oauth-rbac-security-20260830` | No reimplementar JWT en Buildings; planear gateway/handoff |
-| Entitlements `visitors` | **Reutilizar** módulo `inneros_core/modules/visitors` + registry TS | Registrar en `product_modules`; Baires usa repo dedicado |
-| Access One Baires | **Adaptar** MVP `inneros-buildings-access-one` | Mantener PR #1; no nuevo repo |
-| Commerce / Payment Guardian | **Adaptar** nuevo `inneros_commerce` en platform | Integrar vault + `product_modules` (hecho en PR #341) |
-| Tenant factory | **Reutilizar** `product_modules.py` + `tenant_reconciliation.py` | Extender perfiles; no segundo factory |
-| Device Fabric / ADMS | **Reutilizar** `device_fabric.py` | Bellini/Baires edge vía AG-60, no drivers nuevos |
-| GhostBridge correlator | **Reutilizar** repo MIT + read-only en Access One | Sin actuadores |
-| Datafast/Payphone | **BLOQUEADO** | Interfaces disabled hasta contrato |
-| Torres de la Merced histórico | **No reutilizar** como producto | Solo seeds hackathon SwarmOS |
+**Leyenda decisión:** `REUSE_DIRECT` · `REUSE_ADAPT` · `RECOVER` · `NEW_GAP` · `BLOCKED`
 
 ---
 
-## Matriz detallada
+## Índice de capacidades
 
-### 1. Workforce auth & RBAC
-
-| Campo | Valor |
-|-------|--------|
-| **Repo / ruta / SHA** | Local: `inneros/inneros_core/workspaces/innerspark-workforce-ai` HEAD `e1f6254`; remoto rama `codex/oauth-rbac-security-20260830` → **`f9c4e4cdd67fdd6e04dffbd5d33baff531853b85`** |
-| **Implementación** | `services/femar-mvp-core/src/lib/googleAuth.ts`, `sessionAuth.ts`, `entityEntitlements.ts` |
-| **Pruebas** | `googleAuth.test.ts`, `sessionAuth.test.ts`, `entityEntitlements.test.ts` (jest en repo; **no ejecutado** en esta pasada — `jest` no instalado en workspace) |
-| **Dependencias** | Next.js app, cookies sesión, Firestore users |
-| **Compatibilidad** | **Adaptar** para InnerOS portal: handoff cookie → `PrincipalContext` en platform |
-| **Decisión** | **Reutilizar** OAuth/RBAC; Buildings **no** copia estos archivos |
-| **Justificación dev nuevo** | Ninguna para auth Buildings; JWT local en Access One es **staging demo** hasta SSO |
-
-### 2. Módulo `visitors` (entitlement id)
-
-| Campo | Valor |
-|-------|--------|
-| **Repo / ruta / SHA** | Inventario canónico: `moduleInventory.ts` → `corePath` **`/home/rlopez/inneros/inneros_core/modules/visitors`**; entitlement en `entityEntitlements.ts` (`ModuleId 'visitors'`) |
-| **Implementación** | Módulo VigilOS Visitors (garita); separado de Physical Guardian completo |
-| **Pruebas** | No corridas en esta pasada (sin pytest/jest verificado en `modules/visitors`) |
-| **Dependencias** | Module-local SQLite/Postgres según inventario |
-| **Compatibilidad** | **Partial** — tenant isolation `partial`; Bellini piloto alineado a `product_modules` tenant `bellini` |
-| **Decisión** | **Reutilizar** para clientes VigilOS; **Access One** (`inneros-buildings-access-one`) es carril Buildings P0 separado |
-| **Justificación dev nuevo** | Dominio visitas Baires vive en Access One repo por contrato Edificio; converger vía `product_modules.access_one` |
-
-### 3. Access One — Edificio Baires (MVP)
-
-| Campo | Valor |
-|-------|--------|
-| **Repo / ruta / SHA** | `Rafa-Innerchispa/inneros-buildings-access-one` rama `cursor/buildings-baires-delivery-20261203` → **`4d15e5af`** (AMD deploy verificado sesión previa) |
-| **Implementación** | FastAPI + SQLite v2, PWA, Payment N/A; auth JWT demo SYNTHETIC |
-| **Pruebas** | `pytest` **7 passed** (2026-12-04) |
-| **Dependencias** | uvicorn, Tailscale Serve HTTPS |
-| **Compatibilidad** | Migración SQLite v1→v2; no sustituye Workforce SSO aún |
-| **Decisión** | **Preservar y adaptar** — corregir móvil/HTTPS hecho; merge tras gates |
-| **Justificación dev nuevo** | Solo gaps spec v1.0 (offline IndexedDB, tenant factory hook) |
-
-### 4. Torres de la Merced (histórico)
-
-| Campo | Valor |
-|-------|--------|
-| **Repo / ruta / SHA** | `innerops-agentic-platform` `platform/services/swarm_os/scripts/seed_hackathon_demo.py` (demo datos) |
-| **Implementación** | Seeds Mongo demo PoE/switch — **no** Access One productivo |
-| **Pruebas** | Hackathon band — no producto |
-| **Decisión** | **No reutilizar** como base Buildings |
-| **Justificación** | Evitar confundir demo jurado con Baires P0 |
-
-### 5. Bellini piloto visitantes / INCOSERVI / SERVIFRAN
-
-| Campo | Valor |
-|-------|--------|
-| **Bellini** | `product_modules.TENANTS['bellini']` + `device_fabric` Reyee/Ruijie; workspace `bellini-i-ii` **no presente** en path estándar (missing HEAD) |
-| **INCOSERVI / SERVIFRAN** | Referencias en Notion DB08; **sin repo dedicado verificado** en workspace AMD/Intel en esta pasada |
-| **Decisión** | **Reutilizar** `bellini` tenant profile; INCOSERVI/SERVIFRAN → **recuperar** ramas GitLab bajo coordinación |
-| **Pruebas** | `test_product_modules.py` cubre Bellini sites |
-
-### 6. Tenant factory (Bolt/BullTR)
-
-| Campo | Valor |
-|-------|--------|
-| **Repo / ruta / SHA** | `platform/inneros_core_runtime/product_modules.py` (merge f39aac8b+); `tenant_reconciliation.py`; `tenants/*/tenant.yaml` en platform root |
-| **Implementación** | Registry módulos + perfiles tenant/site; reconciliación Mongo read-only |
-| **Pruebas** | `test_product_modules.py` — **ejecutar en CI gate** |
-| **Decisión** | **Reutilizar** — añadidos `access_one`, `commerce_ops`, `visitors`, tenants `innerchispa`, `baires` en esta sesión |
-| **Justificación dev nuevo** | No segundo factory BullTR; persistencia entitlements post-pago vía `inneros_commerce.provisioning` |
-
-### 7. Revenue Engine / CommerceOps
-
-| Campo | Valor |
-|-------|--------|
-| **Repo / ruta / SHA** | `innerops-agentic-platform` PR **#341** → `278e919e` + fix CI posterior |
-| **Implementación** | `platform/inneros_commerce/*` (catálogo, guardian, Stripe sandbox, finance Decimal) |
-| **Pruebas** | **28 passed** commerce + **2** provisioning (local 2026-12-04) |
-| **Dependencias** | `stripe` SDK, Owner Vault opcional |
-| **Decisión** | **Adaptar** (nuevo código acotado, no duplica CRM/Swarm) |
-| **Justificación** | Orden P0 requería motor real tras `ops_4828c5a160b5` fallido |
-
-### 8. Dinero / Finance Guardian
-
-| Campo | Valor |
-|-------|--------|
-| **Repo / ruta / SHA** | Workspace `30x-agentic-finance-guardian` HEAD local; prototipo Notion ZIP histórico |
-| **Implementación canónica platform** | `inneros_commerce/finance_engine.py` |
-| **Pruebas** | 12 tests finance engine + 24 referencia histórica (no re-ejecutada en finance-guardian workspace) |
-| **Decisión** | **Adaptar** motor Decimal en Commerce; **recuperar** UI finance-guardian cuando grant disponible |
-
-### 9. Device Fabric / ADMS / ISAPI
-
-| Campo | Valor |
-|-------|--------|
-| **Repo / ruta / SHA** | `platform/inneros_core_runtime/device_fabric.py` (main platform) |
-| **Implementación** | Dahua/ONVIF/RTSP discovery; Bellini cloud inventory |
-| **Pruebas** | Tests AG-60 / network audit en platform (no re-run completo) |
-| **Decisión** | **Reutilizar** directamente |
-
-### 10. Physical Guardian
-
-| Campo | Valor |
-|-------|--------|
-| **Repo** | `Rafa-Innerchispa/inneros-physical-guardian` (referenciado en `product_modules`) |
-| **Decisión** | **Reutilizar** — no duplicar motor en platform |
-
-### 11. GhostBridge
-
-| Campo | Valor |
-|-------|--------|
-| **Repo / SHA** | `ghostbridge-kiroween-2026` workspace **`b617894`** |
-| **Uso** | Correlador read-only en Access One; MIT público |
-| **Decisión** | **Reutilizar** |
-
-### 12. Service Operations
-
-| Campo | Valor |
-|-------|--------|
-| **Repo / SHA** | `innerops-service-ops` **`9eaab2a`**; `whatsapp_service_ops` en platform |
-| **Decisión** | **Reutilizar** para alertas owner; no duplicar en commerce |
-
-### 13. Audit Fabric
-
-| Campo | Valor |
-|-------|--------|
-| **Implementación** | Documentado ops panorama — dry_run, prod OFF; guardian audit SQLite en commerce |
-| **Decisión** | **Adaptar** — commerce escribe `guardian_audit`; integrar Audit Fabric central después |
-
-### 14. Notificaciones centralizadas
-
-| Campo | Valor |
-|-------|--------|
-| **Implementación** | `smtp2go_service.py`, Owner notify, MCP ports 8101/8102 |
-| **Pruebas** | `test_owner_vault_bridge.py`, whatsapp service ops tests |
-| **Decisión** | **Reutilizar** — commerce no envía email real en staging |
-
-### 15. CreatorCore / Local Studio
-
-| Campo | Valor |
-|-------|--------|
-| **Implementación** | Workspaces separados (`creatorcore-website`, `inneros-local-studio`); **no mezclar** con Commerce carril |
-| **Decisión** | **Reutilizar** vía contrato comercial SKU → Web Factory |
-
-### 16. Vultr Provider / conectividad
-
-| Campo | Valor |
-|-------|--------|
-| **Implementación** | `vultr_cloud_provider.py`, `cloud_provider_fabric.py`; tests `test_vultr_cloud_provider.py` |
-| **Estado** | API 401 IP no autorizada (Notion) — **BLOQUEADO** deploy cloud |
-| **Decisión** | **Reutilizar** código; staging LAN/Tailscale |
-
-### 17. Credential Broker
-
-| Campo | Valor |
-|-------|--------|
-| **Implementación** | `owner_vault.py` + `OwnerVaultCredentialBroker` en commerce (esta sesión) |
-| **Decisión** | **Reutilizar** |
+| # | Capacidad | Decisión |
+|---|-----------|----------|
+| 1 | Workforce OAuth / RBAC / entitlements TS | REUSE_ADAPT |
+| 2 | Módulo entitlement `visitors` (implementación) | RECOVER |
+| 3 | Access One Baires MVP | REUSE_ADAPT |
+| 4 | Access One histórico (Torres Merced, OCR, panel) | RECOVER |
+| 5 | Bellini piloto / INCOSERVI / SERVIFRAN | RECOVER (diseño) + REUSE_ADAPT (Bellini profile) |
+| 6 | Tenant factory Bolt/BullTR | REUSE_DIRECT (platform registry) |
+| 7 | Revenue Engine / CommerceOps | REUSE_ADAPT |
+| 8 | Dinero / Finance Guardian | REUSE_ADAPT |
+| 9 | Device Fabric / ADMS / ISAPI | REUSE_DIRECT |
+| 10 | Physical Guardian | REUSE_DIRECT |
+| 11 | GhostBridge | REUSE_ADAPT (read-only) |
+| 12 | Service Operations | REUSE_ADAPT |
+| 13 | Audit Fabric | REUSE_ADAPT |
+| 14 | Notificaciones centralizadas | REUSE_ADAPT |
+| 15 | CreatorCore / Local Studio | REUSE_DIRECT (assets/QA) |
+| 16 | Vultr Provider / edge deploy | REUSE_DIRECT + BLOCKED API |
+| 17 | Credential Broker / Owner Vault | REUSE_DIRECT |
+| 18 | Buildings ↔ platform bridge | NEW_GAP → **cerrado** `inneros_buildings_bridge` |
 
 ---
 
-## Brechas verificadas → desarrollo en esta sesión (post-auditoría)
+## 1. Workforce auth & RBAC
 
-1. **CI** `critical-runtime-contracts`: línea continuation `compileall` corregida.
-2. **`product_modules`**: registros `access_one`, `commerce_ops`, `visitors`; tenants `innerchispa`, `baires`.
-3. **`inneros_commerce.provisioning`**: handoff post-pago a `resolve_module_launch`.
-4. **Owner Vault** en Stripe broker (fallback env).
-
-## Próximo (orden maestra, sin duplicar)
-
-- SSO Buildings ↔ Workforce OAuth (adaptador, no reescritura).
-- Mongo entitlements persistentes post-pago.
-- INCOSERVI/SERVIFRAN: inventario GitLab con SHA.
-- Ejecutar `jest` Workforce auth en AMD con `npm ci` una vez.
-- Datafast/Payphone: habilitar adaptadores tras PDF técnico.
+| Campo | Detalle |
+|-------|---------|
+| **Repo / ruta / SHA** | `Rafa-Innerchispa/innerspark-workforce-ai` · rama `codex/oauth-rbac-security-20260830` · **`f9c4e4cdd67fdd6e04dffbd5d33baff531853b85`** (fetch gitlab 2026-12-04) · workspace local HEAD **`e1f6254`** |
+| **Implementación** | `services/femar-mvp-core/src/lib/googleAuth.ts`, `sessionAuth.ts`, `entityEntitlements.ts`; tests homónimos `*.test.ts` |
+| **Pruebas** | Local: **`jest: not found`** (sin `npm ci` en nodo auditor). Notion matriz seguridad cita 20 tests PASS históricos. **No re-ejecutadas aquí.** |
+| **Dependencias** | Next.js, Firestore, cookies sesión, `INNEROS_SHELL_HOSTS` |
+| **Compatibilidad** | REUSE_ADAPT → cookie/SSO → `PrincipalContext` platform; **no** copiar JWT demo Buildings |
+| **Decisión** | **REUSE_ADAPT** |
+| **Justificación NEW** | Ninguna para OAuth nuevo; Access One mantiene JWT demo hasta adaptador (`/api/sso/handoff`) |
 
 ---
 
-*Auditor: Cursor Cloud Agent · OPS `ops_4828c5a160b5` / commerce P0 · Rama `cursor/secure-commerce-payment-guardian-70b2`*
+## 2. Módulo `visitors` (entitlement)
+
+| Campo | Detalle |
+|-------|---------|
+| **Repo / ruta / SHA** | Registry: `innerspark-workforce-ai/.../moduleInventory.ts` → `corePath` **`/home/rlopez/inneros/inneros_core/modules/visitors`** · `product_modules.py` registro `visitors` @ platform **`33afc4fc`** |
+| **Implementación** | Directorio `modules/visitors/backend/` existe; **`backend/src/` vacío** en auditoría (solo `.venv`). Código productivo **no localizado** en path canónico. |
+| **Pruebas** | Ninguna ejecutada (sin fuente aplicable local). |
+| **Dependencias** | Inventario declara SQLite/Postgres module-local, auth module-local, aislamiento **partial** |
+| **Compatibilidad** | **RECOVER** desde GitLab/worktree/backup; carril **Access One** (`inneros-buildings-access-one`) cubre dominio Buildings P0 |
+| **Decisión** | **RECOVER** implementación VigilOS visitors; **REUSE_ADAPT** para Baires en repo Buildings |
+| **Justificación NEW** | Visitas Baires en MVP Buildings no reexportan módulo legacy hasta merge de contratos |
+
+---
+
+## 3. Access One — Edificio Baires (MVP preservado)
+
+| Campo | Detalle |
+|-------|---------|
+| **Repo / ruta / SHA** | `Rafa-Innerchispa/inneros-buildings-access-one` · `cursor/buildings-baires-delivery-20261203` · **`3ee3ebe`** (previo entrega cero) + fixes post-auditoría pendientes push |
+| **Implementación** | FastAPI, SQLite v2, PWA multi-pantalla (MVP), GhostBridge correlator read-only, JWT demo |
+| **Pruebas** | **`pytest` 9 passed** (2026-12-04, local) · CI GitHub Actions en repo (job test SUCCESS histórico Notion) |
+| **Dependencias** | uvicorn, systemd user `inneros-access-one.service`, staging `accessone.innerchispa.us` (objetivo DNS) |
+| **Compatibilidad** | Spec v1.0 Notion: **PARTIAL** — faltan verticales completas, SSO, offline durable, Plus contrato |
+| **Decisión** | **REUSE_ADAPT** — preservar PR #1 |
+| **Justificación NEW** | Solo brechas dominio (módulos UI, edge outbox, MFA); **no** segundo repo |
+
+---
+
+## 4. Torres de la Merced / Access One histórico
+
+| Campo | Detalle |
+|-------|---------|
+| **Fuentes** | Notion [Torres Merced](https://app.notion.com/p/808903dd12aa4ccdade6a97c89619428), presentación Access One, OCR/MRZ, panel local |
+| **Código** | `platform/services/swarm_os/scripts/seed_hackathon_demo.py` — seeds SYNTHETIC únicamente |
+| **Pruebas** | N/A producto |
+| **Decisión** | **RECOVER** specs; **no** base código Buildings |
+
+---
+
+## 5. Bellini / INCOSERVI / SERVIFRAN
+
+| Campo | Detalle |
+|-------|---------|
+| **Bellini** | GitHub `bellini-i-ii` pushed 2026-10-14 · `product_modules.TENANTS['bellini']` + `device_fabric` · `test_product_modules.py` |
+| **INCOSERVI / SERVIFRAN** | Notion páginas diseño; **sin repo GitHub verificado** en pasada · GitLab **no consultado** (auth) |
+| **Pruebas** | Bellini: routing en **9 passed** product_modules suite (incl. bridge) |
+| **Decisión** | **REUSE_ADAPT** Bellini; **RECOVER** INCOSERVI/SERVIFRAN requisitos desde Notion/GitLab |
+
+---
+
+## 6. Tenant factory (Bolt/BullTR)
+
+| Campo | Detalle |
+|-------|---------|
+| **Repo / ruta / SHA** | `platform/inneros_core_runtime/product_modules.py`, `tenant_reconciliation.py`, `tenants/*/tenant.yaml` · **`33afc4fc`** |
+| **Implementación** | Registry módulos/tenants/sites; Mandato Resilience Core (Notion) — panel maestro en carril Bolt/BullTR **fuera** de Buildings |
+| **Pruebas** | `test_product_modules.py` + `test_buildings_bridge.py` — **10 passed** (2026-12-04 local) |
+| **Decisión** | **REUSE_DIRECT** — no segundo factory |
+| **Justificación NEW** | `inneros_buildings_bridge.launch_context` expone launch sin duplicar registry |
+
+---
+
+## 7. Revenue Engine / CommerceOps
+
+| Campo | Detalle |
+|-------|---------|
+| **Repo / SHA** | `platform/inneros_commerce/*` · PR #341 · **`33afc4fc`** |
+| **Implementación** | Catálogo, Payment Guardian, Stripe sandbox, provisioning → `product_modules` |
+| **Pruebas** | **39 passed** commerce suite local; CI **2/2 success** en `33afc4fc` |
+| **Decisión** | **REUSE_ADAPT** (motor acotado ops_4828c5a160b5) |
+
+---
+
+## 8. Finance / Dinero
+
+| Campo | Detalle |
+|-------|---------|
+| **Canónico platform** | `inneros_commerce/finance_engine.py` |
+| **Histórico** | workspace `30x-agentic-finance-guardian` |
+| **Pruebas** | Incluidas en commerce suite |
+| **Decisión** | **REUSE_ADAPT** Decimal engine en commerce |
+
+---
+
+## 9. Device Fabric / ADMS / ISAPI
+
+| Campo | Detalle |
+|-------|---------|
+| **Repo / SHA** | `platform/inneros_core_runtime/device_fabric.py` · main platform |
+| **Implementación** | Inventario Dahua/ONVIF/RTSP, Bellini cloud |
+| **Pruebas** | Gate platform (no re-run completo AG-60 en esta pasada) |
+| **Decisión** | **REUSE_DIRECT** — ZKTeco **BLOCKED** hasta validación sitio |
+
+---
+
+## 10. Physical Guardian
+
+| Repo | `Rafa-Innerchispa/inneros-physical-guardian` (main 2026-09-29) |
+| **Decisión** | **REUSE_DIRECT** |
+
+---
+
+## 11. GhostBridge
+
+| Repo / SHA | `ghostbridge-kiroween-2026` main (2026-12-04) · uso MIT read-only en Buildings |
+| **Pruebas** | Upstream Node/Python tests en repo MIT |
+| **Decisión** | **REUSE_ADAPT** — sin actuadores |
+
+---
+
+## 12. Service Operations
+
+| Repo | `innerops-service-ops` · `platform/inneros_core_runtime/notifications/whatsapp_service_ops.py` |
+| **Decisión** | **REUSE_ADAPT** — mantenimiento/tickets candidato, no integrado Buildings aún |
+
+---
+
+## 13. Audit Fabric
+
+| Repo / SHA | `platform/inneros_core_runtime/audit_fabric.py` · `test_audit_fabric.py` (ejecutar solo vía gate mirror pytest; shadow stdlib `platform` local) |
+| **Decisión** | **REUSE_ADAPT** — commerce `guardian_audit` SQLite es frontera local; centralizar hooks después |
+
+---
+
+## 14. Notificaciones
+
+| Ruta | `platform/inneros_core_runtime/notifications/owner_notification_router.py`, `smtp2go_service.py` |
+| **Estado** | Owner/ops router; **no** bandeja multi-tenant residentes lista |
+| **Decisión** | **REUSE_ADAPT** — Buildings mantiene `notifications` SQLite demo hasta adaptador |
+
+---
+
+## 15. CreatorCore / Local Studio
+
+| Repos | `inneros-local-studio` (2026-12-04), Notion CreatorCore recovery |
+| **Decisión** | **REUSE_DIRECT** assets/QA; SKU commerce → Web Factory |
+
+---
+
+## 16. Vultr / conectividad
+
+| Repo | `inneros-vultr-agent-rush` v0.6.2 congelado · `vultr_cloud_provider.py` |
+| **Estado** | API **401 IP** (Notion) — **BLOCKED** deploy cloud verificado |
+| **Decisión** | **REUSE_DIRECT** código; staging LAN / `accessone.innerchispa.us` planificado |
+
+---
+
+## 17. Credential Broker
+
+| Ruta | `owner_vault.py`, `inneros_commerce.credentials.OwnerVaultCredentialBroker` |
+| **Decisión** | **REUSE_DIRECT** |
+
+---
+
+## 18. Buildings ↔ Platform bridge (brecha cerrada)
+
+| Ruta | `platform/inneros_buildings_bridge/launch_context.py` |
+| **Pruebas** | `test_buildings_bridge.py` — **1 passed** |
+| **Decisión** | **NEW_GAP** cerrado en sesión auditoría |
+
+---
+
+## Brechas verificadas → trabajo inmediato post-matriz
+
+| Brecha | Acción | Estado |
+|--------|--------|--------|
+| `list_tenants` IDOR (catálogo global) | Restringir no-admin a su `tenant_id` | **Implementado** Buildings |
+| SSO Workforce | `/api/sso/handoff` + adaptador platform | **PARTIAL** |
+| Módulos spec v1.0 (UI/ops completas) | Desarrollo producto por vertical | **NEW_GAP** (orden maestra) |
+| `visitors` corePath vacío | RECOVER fuente GitLab/worktree | **RECOVER** |
+| Workforce jest | `npm ci` + jest en AMD | **RECOVER** |
+| INCOSERVI/SERVIFRAN código | Inventario GitLab | **BLOCKED** MCP auth |
+| Mongo entitlements commerce | SQLite + mirror opcional | **REUSE_ADAPT** hecho |
+| DNS `accessone.innerchispa.us` | Cloudflare tunnel | **BLOCKED** owner infra |
+
+---
+
+## Pruebas reproducidas (2026-12-04, Intel)
+
+```bash
+# Platform (desde platform/tests/)
+PYTHONPATH=.../platform python -m pytest test_product_modules.py test_commerce_entitlements.py test_buildings_bridge.py -q --import-mode=importlib --noconftest
+# → 10 passed
+
+# Buildings (repo inneros-buildings-access-one)
+pytest -q
+# → 9 passed (pre fix tenants); +1 tras list_tenants scope
+```
+
+---
+
+## Repos GitHub inventariados (muestra P0)
+
+`innerops-agentic-platform`, `inneros-buildings-access-one`, `innerspark-workforce-ai`, `ghostbridge-kiroween-2026`, `inneros-physical-guardian`, `innerops-service-ops`, `bellini-i-ii`, `inneros-vultr-agent-rush`, `infralens-ocr-amd`, `inneros-local-studio`, … (**83** total cuenta API).
+
+---
+
+*Siguiente desarrollo: misma OPS `ops_b52c8c841762`, verticales Notion spec §C, sin duplicar filas REUSE_DIRECT anteriores.*
