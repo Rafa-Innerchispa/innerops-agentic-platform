@@ -69,8 +69,9 @@ jobs:
             platform/inneros_core_runtime/temporal_activities.py \
             platform/inneros_core_runtime/agents/pool_agent_runners.py \
             platform/tests/test_global_coordination_guards.py \
-            platform/tests/test_peer_ops_runner_contract.py
-            platform/tests/test_commerce_finance_engine.py
+            platform/tests/test_peer_ops_runner_contract.py \
+            platform/inneros_commerce \
+            platform/tests/test_commerce_finance_engine.py \
             platform/tests/test_commerce_secure_payment.py
       - name: Peer Ops and Temporal evidence regression suite
         env:
@@ -98,6 +99,8 @@ jobs:
             platform/tests/test_peer_ops_runner_contract.py
             platform/tests/test_commerce_finance_engine.py
             platform/tests/test_commerce_secure_payment.py
+            platform/tests/test_commerce_provisioning.py
+            platform/tests/test_product_modules.py
             platform/tests/test_peer_observability_security_p0.py
             platform/tests/test_local_release_executor_contract.py
             platform/tests/test_inneros_release_gate.py

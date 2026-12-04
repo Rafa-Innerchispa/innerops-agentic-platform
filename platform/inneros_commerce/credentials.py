@@ -37,3 +37,31 @@ class MapCredentialBroker:
 
     def stripe_credentials(self, environment: str) -> StripeCredentials | None:
         return self._mapping.get(environment.lower())
+
+
+class OwnerVaultCredentialBroker:
+    """Reads Stripe keys from Owner Vault (category stripe) with env fallback."""
+
+    def __init__(self, fallback: CredentialBroker | None = None) -> None:
+        self._fallback = fallback or EnvCredentialBroker()
+
+    def stripe_credentials(self, environment: str) -> StripeCredentials | None:
+        env = environment.lower()
+        if env not in ("test", "live"):
+            return None
+        try:
+            from inneros_core_runtime import owner_vault
+
+            sk_key = f"{env}_secret_key"
+            wh_key = f"{env}_webhook_secret"
+            sk = owner_vault.get_owner_credential(sk_key, category="stripe", reveal=True)
+            wh = owner_vault.get_owner_credential(wh_key, category="stripe", reveal=True)
+            if sk and wh and sk.get("secret") and wh.get("secret"):
+                return StripeCredentials(
+                    secret_key=str(sk["secret"]),
+                    webhook_secret=str(wh["secret"]),
+                    environment=env,
+                )
+        except Exception:
+            pass
+        return self._fallback.stripe_credentials(environment)

@@ -66,7 +66,7 @@ def test_bellini_user_sees_only_bellini_sites() -> None:
     catalog = portal_catalog(principal)
     assert catalog["tenant"]["tenant_id"] == "bellini"
     assert [site["site_id"] for site in catalog["sites"]] == ["bellini-t1"]
-    assert [module["module_id"] for module in catalog["modules"]] == ["physical_guardian"]
+    assert [module["module_id"] for module in catalog["modules"]] == ["physical_guardian", "visitors"]
 
 
 def test_site_scope_fails_closed_inside_same_tenant() -> None:

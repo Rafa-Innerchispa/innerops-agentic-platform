@@ -25,8 +25,10 @@ from inneros_commerce.providers.stripe_checkout import (
     StripeCheckoutProvider,
     payload_sha256,
 )
+from inneros_commerce.provisioning import provision_from_order
 from inneros_commerce.store import CommerceStore
 from inneros_commerce.money import d
+from inneros_commerce.credentials import EnvCredentialBroker, OwnerVaultCredentialBroker
 
 
 def _now() -> str:
@@ -41,13 +43,19 @@ class CommerceService:
         store: CommerceStore | None = None,
         catalog: CatalogService | None = None,
         broker: CredentialBroker | None = None,
+        use_owner_vault: bool = True,
         stripe_provider: StripeCheckoutProvider | None = None,
         guardian: PaymentGuardian | None = None,
     ) -> None:
         self.store = store or CommerceStore()
         self.catalog = catalog or CatalogService()
         self.pricing = PricingEngine(self.catalog)
-        self.broker = broker or EnvCredentialBroker()
+        if broker is not None:
+            self.broker = broker
+        elif use_owner_vault:
+            self.broker = OwnerVaultCredentialBroker(EnvCredentialBroker())
+        else:
+            self.broker = EnvCredentialBroker()
         self.stripe = stripe_provider or StripeCheckoutProvider()
         self.guardian = guardian or PaymentGuardian(self.store)
         self.local_providers = DisabledLocalProviders()
@@ -272,11 +280,14 @@ class CommerceService:
                 inserted = self.store.record_fulfillment(conn, order_id, ent_id, actor)
                 if inserted:
                     self.store.update_order_status(conn, order_id, OrderStatus.FULFILLED)
+            order = self.store.get_order(order_id) or {}
+            provision = provision_from_order(order)
             return {
                 "ok": True,
                 "fulfilled": True,
                 "order_id": order_id,
                 "entitlement_id": ent_id,
+                "provision": provision,
             }
 
     def _mark_refunded(self, event: dict[str, Any]) -> dict[str, Any]:
