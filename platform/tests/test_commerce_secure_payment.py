@@ -109,6 +109,46 @@ def test_seller_entity_cannot_be_spoofed_via_sku() -> None:
         )
 
 
+def test_unpaid_session_blocks_fulfillment(commerce: CommerceService) -> None:
+    created = commerce.create_order(
+        seller_entity=SellerEntity.INNERCHISPA_LLC,
+        tenant_id="innerchispa",
+        lines=_lines(),
+        buyer_email="pending@example.com",
+        terms_version="gov03-v0.1",
+        client_ip="10.0.0.11",
+    )
+    order_id = created["order"]["order_id"]
+    checkout = commerce.start_stripe_checkout(
+        order_id=order_id,
+        tenant_id="innerchispa",
+        environment="test",
+        idempotency_key="idem-pending",
+        success_url="https://example.com/ok",
+        cancel_url="https://example.com/cancel",
+        client_ip="10.0.0.11",
+    )
+    transport: FakeStripeTransport = commerce.stripe.transport  # type: ignore[attr-defined]
+    session_id = checkout["checkout_session_id"]
+    transport.sessions[session_id]["payment_status"] = "unpaid"
+
+    event = {
+        "id": "evt_pending",
+        "type": "checkout.session.completed",
+        "data": {
+            "object": {
+                "id": session_id,
+                "metadata": {"order_id": order_id, "payment_id": checkout["payment_id"]},
+            }
+        },
+    }
+    payload = dump_event_for_test(event)
+    sig = sign_webhook_for_test(payload, TEST_WEBHOOK_SECRET)
+    wh = commerce.handle_stripe_webhook(environment="test", payload=payload, signature_header=sig)
+    assert not wh["ok"]
+    assert commerce.reconcile_order(order_id, "innerchispa")["fulfilled"] is False
+
+
 def test_valid_payment_flow(commerce: CommerceService, broker: MapCredentialBroker) -> None:
     created = commerce.create_order(
         seller_entity=SellerEntity.INNERCHISPA_LLC,
