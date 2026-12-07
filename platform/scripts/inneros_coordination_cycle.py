@@ -84,6 +84,9 @@ def main() -> int:
         peer_degrade = opd.reconcile_amd_tasks_to_intel(limit=int(os.getenv("INNEROS_DEGRADATION_STEER_LIMIT", "40")))
     except Exception as exc:
         peer_degrade = {"ok": False, "error": str(exc)[:200]}
+    gitlab_contributorops = {}
+    if os.getenv("CONTRIBUTOROPS_INNEROS_BRIDGE", "").strip().lower() in {"1", "true", "yes", "on"}:
+        gitlab_contributorops = _run_script("gitlab_contributorops_autonomous_tick.py")
     lane_reconcile = {}
     if os.getenv("INNEROS_OPS_LANE_RECONCILE", "1").strip().lower() in {"1", "true", "yes"}:
         try:
@@ -103,6 +106,7 @@ def main() -> int:
         "ide_ha_notify_backfill": ha_backfill,
         "notion_coordination_poll": notion_poll,
         "email_ops_alignment": email_align,
+        "gitlab_contributorops_autonomous": gitlab_contributorops,
         "provider_lane_reconcile": lane_reconcile,
         "peer_degradation": peer_degrade,
     }
