@@ -116,6 +116,30 @@ MODULES: dict[str, ProductModule] = {
         route_name="quoteops",
         description="Commercial sourcing, configuration and quotation operations.",
     ),
+    "access_one": ProductModule(
+        module_id="access_one",
+        name="Access One Buildings",
+        layer="InnerOps",
+        repository="Rafa-Innerchispa/inneros-buildings-access-one",
+        route_name="access-one",
+        description="Building access, visitors, parcels and resident portal (Baires and reusable sites).",
+    ),
+    "commerce_ops": ProductModule(
+        module_id="commerce_ops",
+        name="CommerceOps",
+        layer="InnerChispa",
+        repository="Rafa-Innerchispa/innerops-agentic-platform",
+        route_name="commerce",
+        description="Revenue Engine checkout, Payment Guardian and financial reconciliation.",
+    ),
+    "visitors": ProductModule(
+        module_id="visitors",
+        name="VigilOS Visitors",
+        layer="InnerOps",
+        repository="Rafa-Innerchispa/innerops-agentic-platform",
+        route_name="visitors",
+        description="Legacy garita/visitors module under inneros_core/modules/visitors.",
+    ),
 }
 
 
@@ -134,11 +158,27 @@ TENANTS: dict[str, TenantProfile] = {
             ),
         ),
     ),
+    "innerchispa": TenantProfile(
+        tenant_id="innerchispa",
+        name="InnerChispa LLC",
+        storage_namespace="tenant_innerchispa",
+        enabled_modules=frozenset({"commerce_ops", "workforce"}),
+        sites=(),
+    ),
+    "baires": TenantProfile(
+        tenant_id="baires",
+        name="Edificio Baires (demo)",
+        storage_namespace="tenant_baires",
+        enabled_modules=frozenset({"access_one"}),
+        sites=(
+            SiteProfile(site_id="baires-demo", name="Baires SYNTHETIC staging"),
+        ),
+    ),
     "bellini": TenantProfile(
         tenant_id="bellini",
         name="Torres Bellini",
         storage_namespace="tenant_bellini",
-        enabled_modules=frozenset({"physical_guardian"}),
+        enabled_modules=frozenset({"physical_guardian", "visitors"}),
         sites=(
             SiteProfile(
                 site_id="bellini-t1",

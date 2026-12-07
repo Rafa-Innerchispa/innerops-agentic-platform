@@ -1,0 +1,23 @@
+{
+  "total": 238,
+  "DB13": 109,
+  "recovered_families_proposals": 129,
+  "by_status": {
+    "piloto": 25,
+    "propuesta": 202,
+    "aprobado": 3,
+    "no_publicar": 8
+  },
+  "by_entity": {
+    "ent_innerchispa": 76,
+    "ent_pcdoctor": 162
+  },
+  "price_tbd": 91,
+  "stripe_test_route_candidates": 12,
+  "live_enabled": 0,
+  "source_records_DB08": 46,
+  "source_records_DB27": 103,
+  "source_records_DB06": 4,
+  "catalog_sha256": "94efd84682fd00afe942f43bb5aaa76f14237b536d2cfd6f5cb753cee058ed16",
+  "validation": "PASS: JSON parse, 238 unique IDs, 109 unique DB13 sources, 238 Markdown rows, price and status gates, all checkout/publication flags false. Artifact validation only; not backend/integration tests."
+}
