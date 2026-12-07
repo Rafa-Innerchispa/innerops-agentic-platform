@@ -204,6 +204,17 @@ def evaluate_delivery_phases(
             ok = tests.get("ok")
             if ok is None:
                 ok = int(tests["exit_code"]) == 0
+            fail_reason = str(tests.get("reason") or "").lower()
+            if ok and fail_reason and any(
+                m in fail_reason
+                for m in (
+                    "coding_task_requires",
+                    "no_committed_objective",
+                    "bridge",
+                    "command_not_allowlisted",
+                )
+            ):
+                ok = False
             if ok:
                 results.append(_phase_result(PHASE_VERIFY, status="passed", reason="tests_ok"))
             else:
@@ -264,8 +275,10 @@ def evaluate_delivery_phases(
         recommended = "completed"
     elif salvageable:
         recommended = "partial"
-    elif any_passed:
+    elif any_passed and not any(r["status"] == "failed" and r["phase"] == PHASE_CODE for r in results):
         recommended = "partial"
+    elif any_passed:
+        recommended = "failed"
     else:
         recommended = "failed"
 
