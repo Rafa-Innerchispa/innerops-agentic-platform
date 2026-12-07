@@ -41,7 +41,11 @@ EXTERNAL_SPEND_IDE_PROVIDERS = frozenset({"cursor", "codex", "antigravity", "gem
 
 def requires_external_owner_authorization(envelope_dict: dict[str, Any], binding: dict[str, Any] | None = None) -> bool:
     """True when owner must CONFIRMAR before execution (Cursor/Codex/Antigravity/Gemini IDE lanes)."""
+    from inneros_core_runtime import ops_dispatch_policy as odp
+
     env = merge_task_dispatch_fields(envelope_dict)
+    if odp.task_forbids_paid_cloud(env):
+        return False
     binding = binding or resolve_execution_binding(env)
     provider = str(binding.get("provider_normalized") or normalize_provider(env.get("preferred_provider") or env.get("assignee")))
     return provider in EXTERNAL_SPEND_IDE_PROVIDERS
@@ -89,7 +93,11 @@ def merge_task_dispatch_fields(task: dict[str, Any]) -> dict[str, Any]:
     return merged
 
 
-def _pinned_model(provider: str) -> str:
+def _pinned_model(provider: str, env: dict[str, Any] | None = None) -> str:
+    if env:
+        from inneros_core_runtime import ops_dispatch_policy as odp
+
+        return odp.resolve_preferred_model(env, provider)
     from inneros_core_runtime import interactive_ops_runner as ior
 
     return ior.pinned_model(provider)
@@ -137,7 +145,7 @@ def resolve_execution_binding(envelope_dict: dict[str, Any]) -> dict[str, Any]:
     }
 
     if _interactive_claim_active(env, provider):
-        expected_model = _pinned_model(provider)
+        expected_model = _pinned_model(provider, env)
         pinned_ok = str(effective_model or preferred_model or "").strip() == expected_model
         runner = CURSOR_INTERACTIVE_RUNNER if provider == "cursor" else INTERACTIVE_IDE_RUNNER
         if model_preflight and not pinned_ok:
@@ -293,7 +301,7 @@ def resolve_execution_binding(envelope_dict: dict[str, Any]) -> dict[str, Any]:
     if provider in _ide_providers() - {"cursor", "codex"} and (
         do_not_auto or dispatch_mode in {"owner_interactive_handoff", "interactive_handoff", "manual"}
     ):
-        pin = _pinned_model(provider)
+        pin = _pinned_model(provider, env)
         return {
             **base,
             "ok": False,
@@ -364,7 +372,7 @@ def resolve_execution_binding(envelope_dict: dict[str, Any]) -> dict[str, Any]:
             "owner_handoff",
             "external_ide",
         }:
-            pin = _pinned_model(provider)
+            pin = _pinned_model(provider, env)
             return {
                 **base,
                 "ok": False,
@@ -451,8 +459,11 @@ _IDE_CLAIM_ERRORS = frozenset(
 )
 
 
-def classify_owner_whatsapp_alert(binding: dict[str, Any]) -> str:
+def classify_owner_whatsapp_alert(binding: dict[str, Any], envelope: dict[str, Any] | None = None) -> str:
     """Classify owner messaging without turning internal repair into an IDE credit gate."""
+    from inneros_core_runtime import ops_dispatch_policy as odp
+
+    env = merge_task_dispatch_fields(envelope or {})
     if binding.get("allowed"):
         return "internal_ready"
     error = str(binding.get("error") or "")
@@ -463,6 +474,8 @@ def classify_owner_whatsapp_alert(binding: dict[str, Any]) -> str:
         "interactive_provider_requires_ide_runner",
         "interactive_handoff_pending",
     }:
+        if envelope and odp.task_forbids_paid_cloud(env):
+            return "interactive_local"
         return "external_spend"
     if provider in _ide_providers() or bool(binding.get("do_not_auto_dispatch")):
         return "external_spend"
@@ -562,7 +575,7 @@ def owner_execution_summary(
         else f"Alternativa interna: no recomendada ({internal.get('reason', 'n/a')})."
     )
 
-    alert_kind = classify_owner_whatsapp_alert(binding)
+    alert_kind = classify_owner_whatsapp_alert(binding, env)
     external_auth = alert_kind == "external_spend"
     internal_ok = not external_auth and (
         bool(binding.get("allowed"))

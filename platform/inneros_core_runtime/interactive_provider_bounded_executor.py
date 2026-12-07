@@ -375,6 +375,20 @@ def execute_claimed_task(task_id: str, provider: str) -> dict[str, Any]:
             commit = _git_commit_worktree(worktree, f"ops {tid} codex")
             runner_result["commit"] = commit
     elif prov == "antigravity" and antigravity_subscription_exec_enabled():
+        from inneros_core_runtime import ops_dispatch_policy as odp
+
+        if odp.requires_ide_handoff_not_headless(task):
+            return {
+                "ok": False,
+                "error": "interactive_handoff_required",
+                "task_id": tid,
+                "provider": prov,
+                "hint": (
+                    "Tarea de despliegue o handoff IDE: ejecutar en sesión Antigravity "
+                    "(claim), no bounded subscription headless."
+                ),
+                "owner_outcome_class": "binding_fix",
+            }
         task_repo = str(task.get("repo") or "").strip()
         envelope = {
             **task,

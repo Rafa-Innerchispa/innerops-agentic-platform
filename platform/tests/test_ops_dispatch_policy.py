@@ -1,0 +1,59 @@
+"""Dispatch policy: local-first models, studio coding vs deploy handoff."""
+from __future__ import annotations
+
+import unittest
+
+from inneros_core_runtime import execution_binding as eb
+from inneros_core_runtime import ops_dispatch_policy as odp
+from inneros_core_runtime import ops_studio_render_routing as osr
+
+
+class OpsDispatchPolicyTests(unittest.TestCase):
+    def test_local_first_skips_external_spend_auth(self) -> None:
+        task = {
+            "assignee": "antigravity",
+            "execution_lane": "antigravity_interactive",
+            "payload": {"allow_cloud_inference": False},
+            "objective": "Usar solo infraestructura y modelos locales.",
+        }
+        self.assertTrue(odp.task_forbids_paid_cloud(task))
+        self.assertFalse(eb.requires_external_owner_authorization(task))
+
+    def test_studio_coding_not_render_preflight(self) -> None:
+        task = {
+            "repo": "Rafa-Innerchispa/inneros-local-studio",
+            "objective": "Conectar Qwen MCP en AMD para ChatGPT Web Studio",
+            "task_class": "coding",
+        }
+        self.assertTrue(odp.is_studio_product_coding_task(task))
+        self.assertFalse(osr.is_studio_render_task(task))
+
+    def test_host_deploy_handoff_skips_headless(self) -> None:
+        task = {
+            "title": "Publicar compilación Studio",
+            "objective": "Promover en Intel 1.4 inneros-local-studio.service ya compilado",
+            "payload": {"allow_cloud_inference": False, "scope": "deploy existing build"},
+        }
+        out = odp.apply_dispatch_policy(
+            {"assignee": "antigravity", "execution_lane": "antigravity_interactive", **task}
+        )
+        self.assertTrue(odp.is_host_service_deploy_task(out))
+        self.assertTrue(odp.requires_ide_handoff_not_headless(out))
+        self.assertTrue(out.get("do_not_auto_dispatch"))
+        self.assertEqual(out.get("preferred_model"), "local-first-handoff")
+
+    def test_interactive_local_alert_not_external_spend(self) -> None:
+        env = {
+            "task_id": "ops_x",
+            "preferred_provider": "antigravity",
+            "execution_lane": "antigravity_interactive",
+            "do_not_auto_dispatch": True,
+            "payload": {"allow_cloud_inference": False},
+        }
+        binding = eb.resolve_execution_binding(env)
+        kind = eb.classify_owner_whatsapp_alert(binding, env)
+        self.assertEqual(kind, "interactive_local")
+
+
+if __name__ == "__main__":
+    unittest.main()

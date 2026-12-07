@@ -47,6 +47,10 @@ def is_studio_product_repo(repo: str) -> bool:
 
 def is_studio_render_task(task: dict[str, Any]) -> bool:
     """True when bounded verify should target Studio render tooling, not generic pytest."""
+    from inneros_core_runtime import ops_dispatch_policy as odp
+
+    if odp.is_studio_product_coding_task(task) or odp.is_host_service_deploy_task(task):
+        return False
     repo = str(task.get("repo") or "")
     if not is_studio_product_repo(repo):
         return False

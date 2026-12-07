@@ -224,12 +224,19 @@ def normalize_ops_admission(task: dict[str, Any]) -> dict[str, Any]:
         payload.setdefault("repo_optional", True)
         doc["payload"] = payload
         doc["admission_normalized"] = "device_fabric_read"
-    return doc
+    from inneros_core_runtime import ops_dispatch_policy as odp
+
+    return odp.apply_dispatch_policy(doc)
 
 
 def repair_misclassified_task(task: dict[str, Any]) -> dict[str, Any] | None:
     """Return Mongo $set patch when an existing task should be reclassified."""
+    from inneros_core_runtime import ops_dispatch_policy as odp
     from inneros_core_runtime import ops_execution_class as oec
+
+    dispatch_patch = odp.repair_dispatch_patch(task)
+    if dispatch_patch:
+        return dispatch_patch
 
     if task.get("admission_normalized") == "home_runtime_ops_no_repo" and oec.is_agentic_spend_task(task):
         payload = dict(task.get("payload") or {})

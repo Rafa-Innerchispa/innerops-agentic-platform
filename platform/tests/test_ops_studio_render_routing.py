@@ -46,6 +46,14 @@ class OpsStudioRenderRoutingTests(unittest.TestCase):
         self.assertEqual(block["blocker"], "studio_engine_not_ready")
         self.assertIn("voice_c957f3d43e01", block["owner_next_action"])
 
+    def test_web_studio_qwen_task_is_not_render_route(self) -> None:
+        task = {
+            "repo": "Rafa-Innerchispa/inneros-local-studio",
+            "objective": "Integrar Qwen vLLM en AMD con MCP para ChatGPT Web Studio",
+            "task_class": "coding",
+        }
+        self.assertFalse(osr.is_studio_render_task(task))
+
     def test_bounded_executor_runs_studio_preflight_command(self) -> None:
         envelope = {
             "task_id": "ops_studio_route",

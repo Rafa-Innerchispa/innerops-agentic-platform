@@ -1,0 +1,285 @@
+"""Single dispatch brain: local-first, studio coding vs render, host deploy handoff."""
+
+from __future__ import annotations
+
+import os
+import re
+from typing import Any
+
+_LOCAL_CLOUD_DENY_MARKERS = (
+    "allow_cloud_inference",
+    "solo modelos locales",
+    "solo infraestructura local",
+    "cero créditos",
+    "zero external",
+    "no asignar modelo",
+    "no paid external",
+    "sin créditos externos",
+    "local only inference",
+    "usar solo infraestructura",
+)
+
+_STUDIO_CODING_MARKERS = (
+    "qwen",
+    "vllm",
+    "mcp ",
+    "mcp-",
+    "chatgpt web",
+    "web studio",
+    "conector web",
+    "conector compacto",
+    "inneros web",
+    "studio chatgpt",
+    "modelcontextprotocol",
+    "amd gpu",
+    "en amd",
+    "nodo amd",
+    "/api/chat",
+    "inferencia local",
+)
+
+_HOST_DEPLOY_MARKERS = (
+    "inneros-local-studio.service",
+    "despliegue del servicio",
+    "deployment procedures",
+    "procedimientos de despliegue",
+    "promover en intel",
+    "publicar la compilación",
+    "publicar compilación",
+    "studio-promote",
+    "release de inneros-local",
+    "smoke test",
+    "ya compilado",
+)
+
+_RENDER_MARKERS = (
+    "mp4",
+    "render_episode",
+    "innerspark",
+    "ffmpeg",
+    "xtts",
+    "wan 2",
+    "comfyui",
+    "episode_render",
+    "studio_render",
+)
+
+
+def _haystack(task: dict[str, Any]) -> str:
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    parts = [
+        str(task.get("title") or ""),
+        str(task.get("objective") or ""),
+        str(task.get("correlation_id") or ""),
+        str(task.get("human_task_id") or ""),
+        str(payload.get("intent") or ""),
+        str(payload.get("scope") or ""),
+    ]
+    return " ".join(parts).lower()
+
+
+def _payload_bool(task: dict[str, Any], key: str) -> bool | None:
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    if key not in payload and key not in task:
+        return None
+    raw = payload.get(key, task.get(key))
+    if isinstance(raw, bool):
+        return raw
+    if raw is None:
+        return None
+    s = str(raw).strip().lower()
+    return s in {"1", "true", "yes", "on"}
+
+
+def task_forbids_paid_cloud(task: dict[str, Any]) -> bool:
+    """Owner intent: no external IDE/cloud inference spend."""
+    if _payload_bool(task, "allow_cloud_inference") is False:
+        return True
+    if _payload_bool(task, "allow_paid_external") is False:
+        return True
+    if _payload_bool(task, "local_inference_only") is True:
+        return True
+    if _payload_bool(task, "external_models_allowed") is False:
+        return True
+    if _payload_bool(task, "no_paid_external_spend") is True:
+        return True
+    policy = str(task.get("execution_policy") or "").strip().lower()
+    if policy in {"local_first", "local-only", "local_only"}:
+        payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+        if payload.get("allow_cloud_inference") is False:
+            return True
+    text = _haystack(task)
+    return any(m in text for m in _LOCAL_CLOUD_DENY_MARKERS[1:])
+
+
+def local_ops_model_label(provider: str) -> str:
+    prov = (provider or "").strip().lower()
+    env_key = f"INNEROS_{prov.upper().replace('-', '_')}_LOCAL_OPS_MODEL"
+    return (
+        os.getenv(env_key, "").strip()
+        or os.getenv("INNEROS_LOCAL_IDE_OPS_MODEL", "").strip()
+        or "local-first-handoff"
+    )
+
+
+def _looks_like_paid_cloud_model(model: str) -> bool:
+    m = (model or "").strip().lower()
+    if not m:
+        return False
+    if m.startswith("local") or "handoff" in m:
+        return False
+    return any(x in m for x in ("gemini", "gpt", "composer", "claude", "sonnet", "opus"))
+
+
+def resolve_preferred_model(task: dict[str, Any], provider: str) -> str:
+    pinned = str(task.get("preferred_model") or task.get("effective_model") or "").strip()
+    if task_forbids_paid_cloud(task):
+        if pinned and not _looks_like_paid_cloud_model(pinned):
+            return pinned
+        return local_ops_model_label(provider)
+    if pinned:
+        return pinned
+    from inneros_core_runtime import interactive_ops_runner as ior
+
+    return ior.pinned_model(provider)
+
+
+def is_host_service_deploy_task(task: dict[str, Any]) -> bool:
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    if str(payload.get("task_kind") or task.get("task_kind") or "").lower() in {
+        "host_service_deploy",
+        "host_deploy",
+        "service_promote",
+    }:
+        return True
+    if payload.get("host_service_deploy") is True:
+        return True
+    text = _haystack(task)
+    if not any(m in text for m in _HOST_DEPLOY_MARKERS):
+        return False
+    # Pure promote/deploy without a coding objective.
+    if any(m in text for m in ("implement", "refactor", "pull request", "abrir pr", "parche")):
+        if not any(m in text for m in _HOST_DEPLOY_MARKERS):
+            return False
+    return True
+
+
+def is_studio_product_coding_task(task: dict[str, Any]) -> bool:
+    repo = str(task.get("repo") or "").lower()
+    if "inneros-local-studio" not in repo and "inneros-local-studio" not in _haystack(task):
+        return False
+    if is_host_service_deploy_task(task):
+        return False
+    text = _haystack(task)
+    if any(m in text for m in _STUDIO_CODING_MARKERS):
+        return True
+    tclass = str(task.get("task_class") or "").lower()
+    if tclass in {"coding", "implementation"} and not any(m in text for m in _RENDER_MARKERS):
+        return True
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    if payload.get("studio_coding") is True:
+        return True
+    return False
+
+
+def requires_ide_handoff_not_headless(task: dict[str, Any]) -> bool:
+    """Antigravity/Cursor IDE session — never subscription bounded autopilot."""
+    if is_host_service_deploy_task(task):
+        return True
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    if payload.get("interactive_handoff_only") is True:
+        return True
+    if payload.get("skip_antigravity_subscription_bounded") is True:
+        return True
+    mode = str(payload.get("interaction_mode") or "").strip().lower()
+    if mode in {"ide_handoff", "owner_interactive", "interactive_only"}:
+        return True
+    return False
+
+
+def infer_execution_node_override(task: dict[str, Any]) -> str | None:
+    """AMD/Qwen studio coding should not stay on Intel when objective says AMD."""
+    from inneros_core_runtime import ops_execution_node_routing as oenr
+
+    if is_host_service_deploy_task(task):
+        inferred = oenr.infer_execution_node_from_task(task)
+        return inferred
+    if not is_studio_product_coding_task(task):
+        return None
+    text = _haystack(task)
+    if any(m in text for m in ("qwen", "vllm", " en amd", "nodo amd", "192.168.1.5", "gpu worker")):
+        return "amd"
+    return oenr.infer_execution_node_from_task(task)
+
+
+def apply_dispatch_policy(task: dict[str, Any]) -> dict[str, Any]:
+    """Normalize model, verify profile, and handoff flags before persist."""
+    doc = dict(task)
+    payload = dict(doc.get("payload") or {})
+    provider = str(doc.get("preferred_provider") or doc.get("assignee") or "").strip().lower()
+
+    if task_forbids_paid_cloud(doc):
+        payload.setdefault("allow_cloud_inference", False)
+        payload["local_inference_only"] = True
+        doc["execution_policy"] = doc.get("execution_policy") or "local_first"
+        model = resolve_preferred_model(doc, provider)
+        doc["preferred_model"] = model
+        doc["effective_model"] = model
+
+    if is_host_service_deploy_task(doc):
+        payload["host_service_deploy"] = True
+        payload["task_kind"] = payload.get("task_kind") or "host_service_deploy"
+        payload["skip_antigravity_subscription_bounded"] = True
+        payload["interactive_handoff_only"] = True
+        payload["requires_deploy_approval"] = payload.get("requires_deploy_approval", True)
+        doc["task_kind"] = payload["task_kind"]
+        doc["do_not_auto_dispatch"] = True
+        payload["do_not_auto_dispatch"] = True
+        doc["task_class"] = str(doc.get("task_class") or "operational").lower()
+        doc["runtime_profile"] = doc.get("runtime_profile") or "capability_mutation_gated"
+        doc["admission_normalized"] = doc.get("admission_normalized") or "host_service_deploy_handoff"
+
+    if is_studio_product_coding_task(doc):
+        payload["studio_coding"] = True
+        payload["bounded_verify_policy"] = payload.get("bounded_verify_policy") or "python_tests_studio"
+        payload.pop("studio_render", None)
+        doc["runtime_profile"] = "python-tests"
+        doc["admission_normalized"] = doc.get("admission_normalized") or "studio_product_coding"
+        node = infer_execution_node_override(doc)
+        if node in {"intel", "amd"}:
+            payload["target_execution_node"] = node
+            payload["execution_node"] = node
+            payload["owner_execution_node"] = node
+            doc["execution_node"] = node
+
+    doc["payload"] = payload
+    doc["dispatch_policy_revision"] = "20261207-v1"
+    return doc
+
+
+def repair_dispatch_patch(task: dict[str, Any]) -> dict[str, Any] | None:
+    """Mongo $set for tasks created before dispatch policy."""
+    fixed = apply_dispatch_policy(dict(task))
+    patch: dict[str, Any] = {}
+    for key in (
+        "preferred_model",
+        "effective_model",
+        "execution_policy",
+        "runtime_profile",
+        "task_class",
+        "task_kind",
+        "do_not_auto_dispatch",
+        "execution_node",
+        "admission_normalized",
+        "payload",
+        "dispatch_policy_revision",
+    ):
+        if fixed.get(key) != task.get(key):
+            patch[key] = fixed.get(key)
+    if not patch:
+        return None
+    patch["admission_repair_reason"] = "dispatch_policy_repair"
+    patch["claim_error"] = ""
+    patch["consecutive_claim_failures"] = 0
+    patch["claim_backoff_until"] = None
+    return patch
