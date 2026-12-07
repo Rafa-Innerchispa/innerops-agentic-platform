@@ -169,6 +169,9 @@ def _candidate_evidence_indicates_failure(evidence: dict[str, Any], agent_result
         return True
     notes = str(evidence.get("notes") or "").lower()
     if any(marker in notes for marker in ("bounded_run_failed", "blocked_reason", "worktree path does not exist")):
+        pd = evidence.get("phased_delivery") if isinstance(evidence.get("phased_delivery"), dict) else {}
+        if pd.get("salvageable") and int(pd.get("passed_count") or 0) > 0:
+            return False
         return True
     return False
 

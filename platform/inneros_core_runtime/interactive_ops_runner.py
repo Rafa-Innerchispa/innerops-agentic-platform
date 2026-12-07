@@ -665,12 +665,25 @@ def complete_ops_task(
                 if runner_tests is not None:
                     ev["test_results"] = runner_tests
             elif not str(ev.get("commit_sha") or "").strip():
-                return {
-                    "ok": False,
-                    "error": built.get("error") or "committed_objective_receipt_required",
-                    "task_id": tid,
-                    "receipt": built,
-                }
+                from inneros_core_runtime import ops_phased_delivery as opd
+
+                partial_status, ev_partial = opd.apply_before_completed_gate(
+                    task,
+                    ev,
+                    worktree=Path(wt_path),
+                    before_sha=base,
+                    receipt_error=str(built.get("error") or "committed_objective_receipt_required"),
+                )
+                ev = ev_partial
+                if partial_status == "partial":
+                    normalized = "partial"
+                else:
+                    return {
+                        "ok": False,
+                        "error": built.get("error") or "committed_objective_receipt_required",
+                        "task_id": tid,
+                        "receipt": built,
+                    }
     if normalized == "completed":
         ev_err = ocp.validate_mutating_completion_evidence(
             task,
@@ -678,7 +691,30 @@ def complete_ops_task(
             worktree=Path(wt_path) if wt_path else None,
             before_sha=base,
         ) if ocp.requires_git_commit(task) else ocp.validate_completed_evidence(task, ev)
+    elif normalized == "partial":
+        from inneros_core_runtime import ops_phased_delivery as opd
+
+        ev, _report = opd.merge_phased_evidence(
+            task,
+            ev,
+            worktree=Path(wt_path) if wt_path else None,
+            before_sha=base,
+        )
+        if not _report.get("salvageable") and not _report.get("passed_count"):
+            ev_err = "partial_requires_salvageable_phase_evidence"
+        else:
+            ev_err = None
     else:
+        from inneros_core_runtime import ops_phased_delivery as opd
+
+        resolved, ev = opd.resolve_terminal_on_executor_failure(
+            task,
+            ev,
+            requested_status=normalized,
+            worktree=Path(wt_path) if wt_path else None,
+            before_sha=base,
+        )
+        normalized = resolved
         ev_err = _validate_completion_evidence(normalized, ev)
     if ev_err:
         return {"ok": False, "error": ev_err, "task_id": tid}

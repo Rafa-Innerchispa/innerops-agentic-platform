@@ -83,6 +83,78 @@ def committed_objective_receipt(worktree: Path, before_sha: str) -> dict[str, An
     }
 
 
+def _collect_objective_path_names(root: Path, raw_names: list[bytes]) -> list[str]:
+    objective_paths: list[str] = []
+    for raw in raw_names:
+        if not raw:
+            continue
+        try:
+            name = raw.decode("utf-8", errors="strict")
+            rel = Path(name)
+            if rel.is_absolute() or ".." in rel.parts or _DENIED_PARTS.intersection(rel.parts):
+                continue
+            full = (root / rel).resolve(strict=True)
+            full.relative_to(root)
+            if full.is_file() and name not in objective_paths:
+                objective_paths.append(name)
+        except (OSError, ValueError, UnicodeError):
+            continue
+    return objective_paths
+
+
+def worktree_uncommitted_objective_snapshot(worktree: Path, before_sha: str) -> dict[str, Any]:
+    """List objective file changes in the worktree that are not yet committed (partial delivery)."""
+    current = git_head(worktree)
+    base = str(before_sha or "").strip()
+    failure = {
+        "ok": False,
+        "commit_sha": current,
+        "git_before_sha": base,
+        "objective_paths": [],
+        "objective_files_count": 0,
+        "uncommitted": True,
+    }
+    if not current or not _SHA.fullmatch(base):
+        return {**failure, "error": "git_baseline_or_head_missing"}
+    try:
+        root = worktree.resolve(strict=True)
+    except OSError:
+        return {**failure, "error": "worktree_unavailable"}
+
+    names: list[bytes] = []
+    try:
+        for args in (
+            ["git", "-C", str(root), "diff", "-z", "--name-only", "--diff-filter=ACMR"],
+            ["git", "-C", str(root), "diff", "-z", "--cached", "--name-only", "--diff-filter=ACMR"],
+        ):
+            proc = subprocess.run(args, capture_output=True, timeout=20, check=False)
+            if proc.returncode == 0:
+                names.extend(proc.stdout.split(b"\x00"))
+        untracked = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "-z", "--others", "--exclude-standard"],
+            capture_output=True,
+            timeout=20,
+            check=False,
+        )
+        if untracked.returncode == 0:
+            names.extend(untracked.stdout.split(b"\x00"))
+    except (OSError, subprocess.TimeoutExpired):
+        return {**failure, "error": "uncommitted_diff_unavailable"}
+
+    objective_paths = _collect_objective_path_names(root, names)
+    if not objective_paths:
+        return {**failure, "error": "no_uncommitted_objective_files"}
+    return {
+        "ok": True,
+        "commit_sha": current,
+        "git_before_sha": base,
+        "objective_paths": sorted(objective_paths),
+        "objective_files_count": len(objective_paths),
+        "uncommitted": True,
+        "evidence_source": "git_uncommitted_snapshot_on_execution_host",
+    }
+
+
 def runner_test_results_payload(runner_result: dict[str, Any] | None) -> dict[str, Any] | None:
     """Return runner-reported test_results for Mongo/Temporal receipts; never invent pass/fail."""
     if not isinstance(runner_result, dict):

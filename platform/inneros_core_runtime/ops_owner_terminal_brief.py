@@ -57,6 +57,8 @@ def classify_terminal(task: dict[str, Any]) -> str:
     tests = ev.get("test_results") if isinstance(ev.get("test_results"), dict) else {}
     stderr = str(tests.get("stderr") or "").lower()
     combined = " ".join((blob, br, notes, stderr))
+    if status == "partial":
+        return "partial_success"
     if status == "completed" or status == "done":
         return "completed_ok"
     if any(m in combined for m in _OWNER_ACTION_MARKERS):
@@ -100,6 +102,14 @@ def owner_next_action(task: dict[str, Any], *, outcome_class: str | None = None)
                 "Después de actualizar platform, reintentar la OPS o pedir bounded verify acotado."
             )
         return "Repo o binding incorrecto. Ajustar la orden (repo InnerChispa) o binding en create_ops_task."
+    if oc == "partial_success":
+        pd = ev.get("phased_delivery") if isinstance(ev.get("phased_delivery"), dict) else {}
+        pending = [p for p in (pd.get("phases") or []) if p.get("status") in {"pending", "failed"}]
+        names = ", ".join(str(p.get("phase")) for p in pending[:4])
+        return (
+            "Entrega parcial aceptada: el trabajo verificable se conservó (worktree/commit/verify). "
+            f"Fases pendientes: {names or 'ver phased_delivery en owner-ops'}."
+        )
     if oc == "completed_ok":
         return "Nada pendiente de tu parte."
     return "Abrir owner-ops con el task_id para ver evidencia y correlación con ChatGPT."
@@ -123,6 +133,7 @@ def owner_blocker_line(task: dict[str, Any], *, outcome_class: str | None = None
         "binding_fix": "Falló la admisión — revisar repo/campos de la orden",
         "unknown_failure": "Terminó sin éxito — revisar evidencia",
         "completed_ok": "Completada",
+        "partial_success": "Parcial — se conservó trabajo verificable",
     }
     headline = labels.get(oc, labels["unknown_failure"])
     if br:
@@ -144,6 +155,8 @@ def lifecycle_event_key(task: dict[str, Any]) -> str:
         return "blocked"
     if status == "failed":
         return "failed"
+    if status == "partial":
+        return "partial"
     return status or "update"
 
 

@@ -503,14 +503,34 @@ def execute_claimed_task(task_id: str, provider: str) -> dict[str, Any]:
         test_results = {"exit_code": exit_code, "ok": exit_code == 0}
 
     if not runner_result.get("ok"):
+        from inneros_core_runtime import ops_phased_delivery as opd
+
         fail_evidence = {
             "notes": str(runner_result.get("error") or test_results.get("reason") or "bounded_run_failed")[:500],
             "headless_primary": runner_result.get("primary"),
             "git_before_sha": before_sha,
             "test_results": test_results if test_results.get("exit_code") is not None else {},
         }
-        complete = ior.complete_ops_task(prov, tid, claim_token=token, status="blocked", evidence=fail_evidence)
-        return {"ok": False, "task_id": tid, "runner": runner_result, "complete": complete}
+        terminal_status, fail_evidence = opd.resolve_terminal_on_executor_failure(
+            task,
+            fail_evidence,
+            requested_status="blocked",
+            worktree=worktree,
+            before_sha=before_sha,
+        )
+        complete = ior.complete_ops_task(
+            prov,
+            tid,
+            claim_token=token,
+            status=terminal_status,
+            evidence=fail_evidence,
+        )
+        return {
+            "ok": terminal_status == "partial" and bool(complete.get("ok")),
+            "task_id": tid,
+            "runner": runner_result,
+            "complete": complete,
+        }
 
     built = receipts.completion_evidence_from_worktree(
         worktree,
@@ -518,19 +538,36 @@ def execute_claimed_task(task_id: str, provider: str) -> dict[str, Any]:
         test_exit_code=int(exit_code) if exit_code is not None else None,
     )
     if not built.get("ok"):
+        from inneros_core_runtime import ops_phased_delivery as opd
+
+        fail_evidence = {
+            "git_before_sha": before_sha,
+            "test_results": test_results,
+            "receipt_error": built.get("error"),
+            "headless_primary": runner_result.get("primary"),
+        }
+        terminal_status, fail_evidence = opd.resolve_terminal_on_executor_failure(
+            task,
+            fail_evidence,
+            requested_status="blocked",
+            worktree=worktree,
+            before_sha=before_sha,
+        )
         complete = ior.complete_ops_task(
             prov,
             tid,
             claim_token=token,
-            status="blocked",
-            evidence={
-                "git_before_sha": before_sha,
-                "test_results": test_results,
-                "receipt_error": built.get("error"),
-                "headless_primary": runner_result.get("primary"),
-            },
+            status=terminal_status,
+            evidence=fail_evidence,
         )
-        return {"ok": False, "task_id": tid, "receipt": built, "complete": complete}
+        partial_ok = terminal_status == "partial" and complete.get("ok")
+        return {
+            "ok": partial_ok,
+            "task_id": tid,
+            "receipt": built,
+            "complete": complete,
+            "phased_delivery": fail_evidence.get("phased_delivery"),
+        }
 
     exec_class = (
         EXECUTION_SYNTHETIC_CANARY
