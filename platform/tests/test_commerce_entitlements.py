@@ -7,6 +7,7 @@ PLATFORM_ROOT = Path(__file__).resolve().parents[1]
 if str(PLATFORM_ROOT) not in sys.path:
     sys.path.insert(0, str(PLATFORM_ROOT))
 
+from inneros_commerce.catalog import CatalogService, LAB_DEMO_CATALOG
 from inneros_commerce.models import SellerEntity
 from inneros_commerce.service import CommerceService
 from inneros_commerce.store import CommerceStore
@@ -14,7 +15,11 @@ from inneros_commerce.store import CommerceStore
 
 def test_fulfillment_records_sqlite_entitlement() -> None:
     store = CommerceStore(":memory:")
-    svc = CommerceService(store=store, use_owner_vault=False)
+    svc = CommerceService(
+        store=store,
+        catalog=CatalogService(LAB_DEMO_CATALOG),
+        use_owner_vault=False,
+    )
     order = svc.create_order(
         seller_entity=SellerEntity.INNERCHISPA_LLC,
         tenant_id="innerchispa",

@@ -43,6 +43,14 @@ class GuardianDecision(StrEnum):
     REVIEW_REQUIRED = "review_required"
 
 
+class CommercialStatus(StrEnum):
+    APPROVED = "approved"
+    PILOT = "pilot"
+    PROPOSAL = "proposal"
+    QUOTE_ONLY = "quote_only"
+    INTERNAL = "internal"
+
+
 @dataclass(frozen=True)
 class CatalogItem:
     sku: str
@@ -52,7 +60,22 @@ class CatalogItem:
     currency: str
     inventory: int | None
     subscription_interval: str | None = None
+    commercial_status: CommercialStatus = CommercialStatus.PROPOSAL
+    checkout_enabled: bool = False
+    price_tbd: bool = False
+    billing_kind: str = "one_time"
+    family: str | None = None
+    related_sku: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
+
+    def allows_checkout(self) -> bool:
+        if self.price_tbd or self.unit_price <= 0:
+            return False
+        if self.commercial_status == CommercialStatus.QUOTE_ONLY:
+            return False
+        if self.commercial_status == CommercialStatus.INTERNAL:
+            return self.checkout_enabled
+        return self.checkout_enabled
 
 
 @dataclass

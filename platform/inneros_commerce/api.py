@@ -60,8 +60,12 @@ def commerce_health() -> dict[str, Any]:
 
 
 @router.get("/catalog/{seller_entity}")
-def catalog(seller_entity: SellerEntity) -> dict[str, Any]:
-    return {"items": get_service().list_catalog(seller_entity)}
+def catalog(seller_entity: SellerEntity, public_only: bool = True) -> dict[str, Any]:
+    svc = get_service()
+    return {
+        "catalog_version": svc.catalog.meta.get("catalog_version"),
+        "items": svc.list_catalog(seller_entity, public_offer=public_only),
+    }
 
 
 @router.post("/orders")

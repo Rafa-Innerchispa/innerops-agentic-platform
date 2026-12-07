@@ -14,6 +14,7 @@ if str(PLATFORM_ROOT) not in sys.path:
     sys.path.insert(0, str(PLATFORM_ROOT))
 
 from inneros_commerce.api import set_service
+from inneros_commerce.catalog import CatalogService, LAB_DEMO_CATALOG
 from inneros_commerce.credentials import MapCredentialBroker, StripeCredentials
 from inneros_commerce.models import SellerEntity
 from inneros_commerce.payment_guardian import GuardianConfig, PaymentGuardian
@@ -45,6 +46,7 @@ def client() -> TestClient:
     store = CommerceStore()
     svc = CommerceService(
         store=store,
+        catalog=CatalogService(LAB_DEMO_CATALOG),
         broker=broker,
         stripe_provider=StripeCheckoutProvider(transport=transport),
         guardian=PaymentGuardian(store, GuardianConfig(max_checkout_attempts_per_email_hour=50)),
@@ -133,7 +135,7 @@ def test_http_price_tamper_rejected(client: TestClient) -> None:
 
 
 def test_http_catalog_authoritative_price(client: TestClient) -> None:
-    cat = client.get("/api/commerce/catalog/ent_innerchispa")
+    cat = client.get("/api/commerce/catalog/ent_innerchispa", params={"public_only": False})
     assert cat.status_code == 200
     items = {i["sku"]: i for i in cat.json()["items"]}
     assert Decimal(items["SKU-WEB-LAUNCH"]["unit_price"]) == Decimal("590.00")

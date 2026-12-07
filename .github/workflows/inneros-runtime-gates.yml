@@ -103,6 +103,7 @@ jobs:
             platform/tests/test_commerce_provisioning.py
             platform/tests/test_commerce_entitlements.py
             platform/tests/test_commerce_api_http.py
+            platform/tests/test_commerce_catalog_loader.py
             platform/tests/test_buildings_bridge.py
             platform/tests/test_product_modules.py
             platform/tests/test_peer_observability_security_p0.py

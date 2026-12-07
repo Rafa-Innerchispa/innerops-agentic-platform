@@ -67,17 +67,23 @@ class CommerceService:
             if qty is not None:
                 self.store.seed_catalog_inventory(sku, int(qty))
 
-    def list_catalog(self, seller_entity: SellerEntity) -> list[dict[str, Any]]:
+    def list_catalog(self, seller_entity: SellerEntity, *, public_offer: bool = True) -> list[dict[str, Any]]:
         return [
             {
                 "sku": i.sku,
                 "title": i.title,
-                "unit_price": str(i.unit_price),
+                "unit_price": str(i.unit_price) if not i.price_tbd else None,
+                "price_tbd": i.price_tbd,
                 "currency": i.currency,
                 "subscription_interval": i.subscription_interval,
+                "billing_kind": i.billing_kind,
+                "commercial_status": i.commercial_status.value,
+                "checkout_enabled": i.checkout_enabled,
+                "family": i.family,
+                "related_sku": i.related_sku,
                 "inventory": i.inventory,
             }
-            for i in self.catalog.list_for_seller(seller_entity)
+            for i in self.catalog.list_for_seller(seller_entity, public_offer=public_offer)
         ]
 
     def create_order(

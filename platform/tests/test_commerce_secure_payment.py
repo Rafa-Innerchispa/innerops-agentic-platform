@@ -14,7 +14,7 @@ PLATFORM_ROOT = Path(__file__).resolve().parents[1]
 if str(PLATFORM_ROOT) not in sys.path:
     sys.path.insert(0, str(PLATFORM_ROOT))
 
-from inneros_commerce.catalog import CatalogService, DEFAULT_CATALOG
+from inneros_commerce.catalog import CatalogService, LAB_DEMO_CATALOG
 from inneros_commerce.credentials import MapCredentialBroker, StripeCredentials
 from inneros_commerce.finance_engine import DATAFAST_UNKNOWN, FinanceEngine, STRIPE_US_CARD_DOMESTIC
 from inneros_commerce.models import CartLine, SellerEntity
@@ -78,7 +78,7 @@ def commerce(broker: MapCredentialBroker) -> CommerceService:
     store = CommerceStore()
     return CommerceService(
         store=store,
-        catalog=CatalogService(DEFAULT_CATALOG),
+        catalog=CatalogService(LAB_DEMO_CATALOG),
         broker=broker,
         stripe_provider=StripeCheckoutProvider(transport=transport),
         guardian=PaymentGuardian(store, GuardianConfig(max_checkout_attempts_per_email_hour=50)),
@@ -90,7 +90,7 @@ def _lines() -> list[dict[str, Any]]:
 
 
 def test_pricing_server_authoritative() -> None:
-    engine = PricingEngine(CatalogService())
+    engine = PricingEngine(CatalogService(LAB_DEMO_CATALOG))
     quote = engine.quote(
         seller_entity=SellerEntity.INNERCHISPA_LLC,
         tenant_id="innerchispa",
@@ -100,7 +100,7 @@ def test_pricing_server_authoritative() -> None:
 
 
 def test_seller_entity_cannot_be_spoofed_via_sku() -> None:
-    engine = PricingEngine(CatalogService())
+    engine = PricingEngine(CatalogService(LAB_DEMO_CATALOG))
     with pytest.raises(PermissionError):
         engine.quote(
             seller_entity=SellerEntity.PCDOCTOR_SA,
