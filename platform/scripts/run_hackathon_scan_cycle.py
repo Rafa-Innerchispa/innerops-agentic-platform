@@ -15,8 +15,20 @@ def main() -> int:
 
     status = ag53.agent_hackathon_status()
     scan = ag53.agent_hackathon_scan_emails(limit=10)
-    ok = bool(status.get("ok")) and bool(scan.get("ok"))
-    print("ok=", ok, "programs=", len(status.get("hackathon_programs") or []), "email_hits=", scan.get("count"))
+    from inneros_core_runtime import funding_opportunities_inbox as foi
+
+    inbox = foi.refresh_funding_opportunities_inbox(email_limit=25)
+    ok = bool(status.get("ok")) and bool(scan.get("ok")) and bool(inbox.get("ok"))
+    print(
+        "ok=",
+        ok,
+        "programs=",
+        len(status.get("hackathon_programs") or []),
+        "email_hits=",
+        scan.get("count"),
+        "inbox_total=",
+        inbox.get("inbox_total"),
+    )
     return 0 if ok else 1
 
 
