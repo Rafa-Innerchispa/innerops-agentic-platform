@@ -234,10 +234,6 @@ def repair_misclassified_task(task: dict[str, Any]) -> dict[str, Any] | None:
     from inneros_core_runtime import ops_dispatch_policy as odp
     from inneros_core_runtime import ops_execution_class as oec
 
-    dispatch_patch = odp.repair_dispatch_patch(task)
-    if dispatch_patch:
-        return dispatch_patch
-
     if task.get("admission_normalized") == "home_runtime_ops_no_repo" and oec.is_agentic_spend_task(task):
         payload = dict(task.get("payload") or {})
         payload["repo_optional"] = True
@@ -281,9 +277,9 @@ def repair_misclassified_task(task: dict[str, Any]) -> dict[str, Any] | None:
         patch["claim_backoff_until"] = None
         return patch
     if str(task.get("execution_lane") or "").strip().lower() in _AGENTIC_PROTECTED_LANES:
-        return None
+        return odp.repair_dispatch_patch(task)
     if not looks_like_device_fabric_read(task):
-        return None
+        return odp.repair_dispatch_patch(task)
     lane = str(task.get("execution_lane") or "").lower()
     task_class = str(task.get("task_class") or "").lower()
     repo = str(task.get("repo") or task.get("related_project") or "").strip()
@@ -298,4 +294,4 @@ def repair_misclassified_task(task: dict[str, Any]) -> dict[str, Any] | None:
             "do_not_auto_dispatch": True,
             "admission_repair_reason": "device_fabric_read_misclassified_as_coding_without_repo",
         }
-    return None
+    return odp.repair_dispatch_patch(task)

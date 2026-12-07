@@ -257,9 +257,34 @@ def apply_dispatch_policy(task: dict[str, Any]) -> dict[str, Any]:
     return doc
 
 
+def _payload_dict(task: dict[str, Any]) -> dict[str, Any]:
+    raw = task.get("payload")
+    return dict(raw) if isinstance(raw, dict) else {}
+
+
+def dispatch_repair_eligible(task: dict[str, Any]) -> bool:
+    """Only repair live misroutes — never noop revision stamps on generic tasks."""
+    model = str(task.get("preferred_model") or task.get("effective_model") or "")
+    if task_forbids_paid_cloud(task) and _looks_like_paid_cloud_model(model):
+        return True
+    if is_host_service_deploy_task(task) and not _payload_dict(task).get("skip_antigravity_subscription_bounded"):
+        return True
+    if is_studio_product_coding_task(task):
+        payload = _payload_dict(task)
+        if payload.get("studio_coding") is not True or str(task.get("runtime_profile") or "") != "python-tests":
+            return True
+        if _looks_like_paid_cloud_model(model):
+            return True
+    return False
+
+
 def repair_dispatch_patch(task: dict[str, Any]) -> dict[str, Any] | None:
     """Mongo $set for tasks created before dispatch policy."""
+    if not dispatch_repair_eligible(task):
+        return None
     fixed = apply_dispatch_policy(dict(task))
+    before_payload = _payload_dict(task)
+    after_payload = _payload_dict(fixed)
     patch: dict[str, Any] = {}
     for key in (
         "preferred_model",
@@ -271,14 +296,15 @@ def repair_dispatch_patch(task: dict[str, Any]) -> dict[str, Any] | None:
         "do_not_auto_dispatch",
         "execution_node",
         "admission_normalized",
-        "payload",
-        "dispatch_policy_revision",
     ):
         if fixed.get(key) != task.get(key):
             patch[key] = fixed.get(key)
+    if after_payload != before_payload:
+        patch["payload"] = after_payload
     if not patch:
         return None
     patch["admission_repair_reason"] = "dispatch_policy_repair"
+    patch["dispatch_policy_revision"] = fixed.get("dispatch_policy_revision")
     patch["claim_error"] = ""
     patch["consecutive_claim_failures"] = 0
     patch["claim_backoff_until"] = None
