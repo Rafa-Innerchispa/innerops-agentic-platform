@@ -250,6 +250,8 @@ def main() -> int:
             # A real negative result, not an invented successful completion.
             token = str(claim.get("claim_token") or "")
             if token:
+                from inneros_core_runtime import ops_phased_delivery as opd
+
                 gate_msg = reason or str((complete or {}).get("error") or "")
                 terminal_status = "blocked" if _completion_policy_gate_error(gate_msg) else "failed"
                 fail_evidence = {
@@ -265,6 +267,13 @@ def main() -> int:
                     runner_tr = receipts.runner_test_results_payload(result)
                     if runner_tr:
                         fail_evidence["test_results"] = runner_tr
+                terminal_status, fail_evidence = opd.resolve_terminal_on_executor_failure(
+                    task,
+                    fail_evidence,
+                    requested_status=terminal_status,
+                    worktree=worktree,
+                    before_sha=before_sha,
+                )
                 failed = _complete_with_live_token(
                     tid,
                     status=terminal_status,
