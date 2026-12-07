@@ -1,0 +1,104 @@
+{
+  "catalog_version": "2026-12-seed",
+  "project": "InnerOS Revenue Engine",
+  "expected_total_skus": 8,
+  "note": "P0 acquisition ladder only. Drop full catalog_approved.json (238 rows) alongside this file.",
+  "items": [
+    {
+      "sku_id": "SKU-CONNECT-ESS-SETUP",
+      "nombre_comercial": "Connect Essentials — activación",
+      "entidad_vendedora": "ent_innerchispa",
+      "billing_kind": "one_time",
+      "unit_price": "299.00",
+      "commercial_status": "pilot",
+      "checkout_enabled": false,
+      "family": "connect_essentials",
+      "related_sku": "SKU-CONNECT-ESS-MONTH",
+      "prioridad": "P0"
+    },
+    {
+      "sku_id": "SKU-CONNECT-ESS-MONTH",
+      "nombre_comercial": "Connect Essentials — mensual",
+      "entidad_vendedora": "ent_innerchispa",
+      "billing_kind": "monthly",
+      "unit_price": "39.00",
+      "commercial_status": "pilot",
+      "checkout_enabled": false,
+      "family": "connect_essentials",
+      "related_sku": "SKU-CONNECT-ESS-SETUP",
+      "prioridad": "P0"
+    },
+    {
+      "sku_id": "SKU-CONNECT-BIZ-SETUP",
+      "nombre_comercial": "Connect Business — activación",
+      "entidad_vendedora": "ent_innerchispa",
+      "billing_kind": "one_time",
+      "unit_price": "590.00",
+      "commercial_status": "pilot",
+      "checkout_enabled": false,
+      "family": "connect_business",
+      "related_sku": "SKU-CONNECT-BIZ-MONTH",
+      "prioridad": "P0"
+    },
+    {
+      "sku_id": "SKU-CONNECT-BIZ-MONTH",
+      "nombre_comercial": "Connect Business — mensual",
+      "entidad_vendedora": "ent_innerchispa",
+      "billing_kind": "monthly",
+      "unit_price": "79.00",
+      "commercial_status": "pilot",
+      "checkout_enabled": false,
+      "family": "connect_business",
+      "related_sku": "SKU-CONNECT-BIZ-SETUP",
+      "prioridad": "P0"
+    },
+    {
+      "sku_id": "SKU-MINICLOUD-SHR-SETUP",
+      "nombre_comercial": "Mini Cloud Shared — activación",
+      "entidad_vendedora": "ent_innerchispa",
+      "billing_kind": "one_time",
+      "unit_price": "990.00",
+      "commercial_status": "pilot",
+      "checkout_enabled": false,
+      "family": "mini_cloud_shared",
+      "related_sku": "SKU-MINICLOUD-SHR-MONTH",
+      "prioridad": "P0"
+    },
+    {
+      "sku_id": "SKU-MINICLOUD-SHR-MONTH",
+      "nombre_comercial": "Mini Cloud Shared — mensual",
+      "entidad_vendedora": "ent_innerchispa",
+      "billing_kind": "monthly",
+      "unit_price": "149.00",
+      "commercial_status": "pilot",
+      "checkout_enabled": false,
+      "family": "mini_cloud_shared",
+      "related_sku": "SKU-MINICLOUD-SHR-SETUP",
+      "prioridad": "P0"
+    },
+    {
+      "sku_id": "SKU-MINICLOUD-DED-SETUP",
+      "nombre_comercial": "Mini Cloud Dedicated — activación",
+      "entidad_vendedora": "ent_innerchispa",
+      "billing_kind": "one_time",
+      "unit_price": "2000.00",
+      "commercial_status": "pilot",
+      "checkout_enabled": false,
+      "family": "mini_cloud_dedicated",
+      "related_sku": "SKU-MINICLOUD-DED-MONTH",
+      "prioridad": "P0"
+    },
+    {
+      "sku_id": "SKU-MINICLOUD-DED-MONTH",
+      "nombre_comercial": "Mini Cloud Dedicated — mensual",
+      "entidad_vendedora": "ent_innerchispa",
+      "billing_kind": "monthly",
+      "unit_price": "249.00",
+      "commercial_status": "pilot",
+      "checkout_enabled": false,
+      "family": "mini_cloud_dedicated",
+      "related_sku": "SKU-MINICLOUD-DED-SETUP",
+      "prioridad": "P0"
+    }
+  ]
+}

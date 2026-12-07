@@ -1,0 +1,102 @@
+from __future__ import annotations
+
+import os
+from decimal import Decimal
+
+from inneros_commerce.catalog_loader import load_catalog_file
+from inneros_commerce.models import CatalogItem, CommercialStatus, SellerEntity
+
+# Lab-only demo SKUs — never used in production unless INNEROS_COMMERCE_LAB_DEMO=true
+LAB_DEMO_CATALOG: dict[str, CatalogItem] = {
+    "SKU-WEB-LAUNCH": CatalogItem(
+        sku="SKU-WEB-LAUNCH",
+        seller_entity=SellerEntity.INNERCHISPA_LLC,
+        title="Web Factory Launch (demo)",
+        unit_price=Decimal("590.00"),
+        currency="USD",
+        inventory=None,
+        commercial_status=CommercialStatus.INTERNAL,
+        checkout_enabled=True,
+    ),
+    "SKU-CONNECT-BIZ": CatalogItem(
+        sku="SKU-CONNECT-BIZ",
+        seller_entity=SellerEntity.INNERCHISPA_LLC,
+        title="InnerOS Connect Business (demo)",
+        unit_price=Decimal("49.00"),
+        currency="USD",
+        inventory=None,
+        subscription_interval="month",
+        commercial_status=CommercialStatus.INTERNAL,
+        checkout_enabled=True,
+    ),
+    "SKU-PCD-SUPPORT": CatalogItem(
+        sku="SKU-PCD-SUPPORT",
+        seller_entity=SellerEntity.PCDOCTOR_SA,
+        title="Soporte PC Doctor (demo)",
+        unit_price=Decimal("120.00"),
+        currency="USD",
+        inventory=100,
+        commercial_status=CommercialStatus.INTERNAL,
+        checkout_enabled=True,
+    ),
+}
+
+# Back-compat alias for tests that import DEFAULT_CATALOG
+DEFAULT_CATALOG = LAB_DEMO_CATALOG
+
+
+def _load_production_items() -> tuple[dict[str, CatalogItem], dict]:
+    if os.environ.get("INNEROS_COMMERCE_LAB_DEMO", "").lower() in ("1", "true", "yes"):
+        return dict(LAB_DEMO_CATALOG), {"catalog_version": "lab-demo"}
+    try:
+        return load_catalog_file()
+    except (FileNotFoundError, OSError, ValueError):
+        return {}, {}
+
+
+class CatalogService:
+    def __init__(self, items: dict[str, CatalogItem] | None = None) -> None:
+        if items is not None:
+            self._items = dict(items)
+            self._meta = {}
+        else:
+            self._items, self._meta = _load_production_items()
+
+    @property
+    def meta(self) -> dict:
+        return dict(self._meta)
+
+    def reload_from_file(self) -> int:
+        loaded, meta = load_catalog_file()
+        self._items = loaded
+        self._meta = meta
+        return len(self._items)
+
+    def tracked_skus(self) -> list[tuple[str, int]]:
+        return [(sku, item.inventory) for sku, item in self._items.items() if item.inventory is not None]
+
+    def get(self, sku: str) -> CatalogItem | None:
+        return self._items.get(sku)
+
+    def list_for_seller(
+        self, seller: SellerEntity, *, public_offer: bool = False
+    ) -> list[CatalogItem]:
+        out = [i for i in self._items.values() if i.seller_entity == seller]
+        if public_offer:
+            out = [i for i in out if i.commercial_status is not CommercialStatus.INTERNAL]
+            out = [i for i in out if i.metadata.get("publicar_web") is not False]
+        return sorted(out, key=lambda x: x.sku)
+
+    def assert_seller_match(self, sku: str, seller: SellerEntity) -> CatalogItem:
+        item = self._items.get(sku)
+        if not item:
+            raise KeyError("unknown_sku")
+        if item.seller_entity != seller:
+            raise PermissionError("seller_entity_mismatch")
+        return item
+
+    def assert_checkout_allowed(self, sku: str, seller: SellerEntity) -> CatalogItem:
+        item = self.assert_seller_match(sku, seller)
+        if not item.allows_checkout():
+            raise PermissionError("checkout_not_enabled")
+        return item
