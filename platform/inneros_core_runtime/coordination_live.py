@@ -652,6 +652,10 @@ def create_ops_task(
 
     doc = ota.normalize_ops_admission(doc)
 
+    from inneros_core_runtime import ops_dispatch_policy as odp
+
+    doc = odp.apply_dispatch_policy(doc)
+
     from inneros_core_runtime import ops_create_binding_validate as ocbv
 
     binding_val = ocbv.validate_ops_binding(doc)

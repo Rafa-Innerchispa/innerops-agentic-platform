@@ -107,7 +107,13 @@ def normalize_provider(provider: str) -> str:
     return np(provider)
 
 
-def pinned_model(provider: str) -> str:
+def pinned_model(provider: str, task: dict[str, Any] | None = None) -> str:
+    if task:
+        from inneros_core_runtime import ops_dispatch_policy as odp
+
+        resolved = odp.resolve_preferred_model(task, provider)
+        if resolved:
+            return resolved
     key = normalize_provider(provider)
     spec = apr.provider_spec(key)
     if spec and spec.get("pinned_model_env"):
@@ -119,7 +125,7 @@ def pinned_model(provider: str) -> str:
 
 
 def _validate_pinned_model(*, provider: str, task: dict[str, Any] | None = None) -> dict[str, Any] | None:
-    expected = pinned_model(provider)
+    expected = pinned_model(provider, task)
     if not expected:
         return {"ok": False, "error": f"{provider}_pinned_model_unset"}
     for field in ("preferred_model", "effective_model"):

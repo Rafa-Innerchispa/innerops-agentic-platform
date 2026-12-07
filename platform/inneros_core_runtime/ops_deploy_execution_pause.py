@@ -96,6 +96,10 @@ def unlock_owner_autonomous_dispatch(task_id: str) -> dict[str, Any]:
     task = db[OPS_TASKS_COL].find_one({"task_id": task_id}, {"_id": 0}) or {}
     if not task.get("owner_authorized_at"):
         return {"ok": False, "skipped": "not_owner_authorized"}
+    from inneros_core_runtime import ops_dispatch_policy as odp
+
+    if odp.requires_ide_handoff_not_headless(task):
+        return {"ok": False, "skipped": "interactive_handoff_only"}
     now = _utc_now()
     db[OPS_TASKS_COL].update_one(
         {"task_id": task_id},

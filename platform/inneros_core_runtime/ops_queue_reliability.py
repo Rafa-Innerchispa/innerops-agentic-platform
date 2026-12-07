@@ -89,14 +89,18 @@ def project_claimable_status(task_id: str) -> dict[str, Any]:
         patch["status"] = awaiting
         changed = True
     if owner_dispatch_eligible(task):
-        if task.get("do_not_auto_dispatch"):
-            patch["do_not_auto_dispatch"] = False
-            changed = True
-        payload = dict(task.get("payload") or {})
-        if payload.get("do_not_auto_dispatch"):
-            payload["do_not_auto_dispatch"] = False
-            patch["payload"] = payload
-            changed = True
+        from inneros_core_runtime import ops_dispatch_policy as odp
+
+        handoff_only = odp.requires_ide_handoff_not_headless(task)
+        if not handoff_only:
+            if task.get("do_not_auto_dispatch"):
+                patch["do_not_auto_dispatch"] = False
+                changed = True
+            payload = dict(task.get("payload") or {})
+            if payload.get("do_not_auto_dispatch"):
+                payload["do_not_auto_dispatch"] = False
+                patch["payload"] = payload
+                changed = True
     if not changed:
         return {"ok": True, "task_id": tid, "skipped": "already_projected"}
     db[OPS_TASKS_COL].update_one({"task_id": tid}, {"$set": patch})
