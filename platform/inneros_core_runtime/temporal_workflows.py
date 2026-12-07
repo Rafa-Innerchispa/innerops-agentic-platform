@@ -168,8 +168,34 @@ class OpsTaskWorkflow:
             )
             return {"status": "failed", "error": "cursor_completion_timeout", "evidence": timeout_evidence}
 
+        completion_status = str(self.cursor_completion.get("status") or "").lower()
+        completion_evidence = dict(self.cursor_completion.get("evidence") or {})
         agent_res = dict(self.cursor_completion.get("agent_result") or {})
-        if self.cursor_completion.get("status") in {"failed", "blocked"}:
+        if completion_status == "partial":
+            self.status = "partial"
+            self.phase = "partial"
+            self.evidence = {
+                **completion_evidence,
+                "partial_at": workflow.now().isoformat(),
+                "workflow_id": workflow.info().workflow_id,
+                "run_id": workflow.info().run_id,
+                "agent_result": agent_res,
+                "phased_delivery": completion_evidence.get("phased_delivery"),
+            }
+            await workflow.execute_activity(
+                activity_publish_nats_event,
+                args=["task.partial", envelope_dict, "partial", self.evidence],
+                start_to_close_timeout=timedelta(seconds=15),
+                retry_policy=STANDARD_RETRY_POLICY,
+            )
+            await workflow.execute_activity(
+                activity_sync_mongo_mirror,
+                args=[envelope_dict, "partial", self.evidence],
+                start_to_close_timeout=timedelta(seconds=30),
+                retry_policy=STANDARD_RETRY_POLICY,
+            )
+            return {"status": "partial", "evidence": self.evidence}
+        if completion_status in {"failed", "blocked"}:
             agent_res.setdefault("blocked", True)
         return await self._finalize_agent_result(envelope_dict, agent_res)
 
