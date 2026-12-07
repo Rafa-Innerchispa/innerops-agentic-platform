@@ -17,7 +17,7 @@ PYTHONPATH=. python -c "from inneros_commerce.catalog_loader import load_catalog
 # Esperado: 238 filas (cuando el archivo completo está presente)
 ```
 
-Sin el archivo completo, el runtime usa **`catalog_approved_seed.json`** (8 SKU P0 Connect/Mini Cloud) con **checkout deshabilitado**.
+El archivo completo está en el repo (importado desde el ZIP del owner, diciembre 2026). Si falta, el runtime usa **`catalog_approved_seed.json`** (8 SKU P0) con **checkout deshabilitado**.
 
 ## Reglas de runtime
 

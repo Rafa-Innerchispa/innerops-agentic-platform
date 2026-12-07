@@ -15,23 +15,29 @@ from decimal import Decimal
 from inneros_commerce.models import SellerEntity
 
 
-def test_seed_catalog_loads_p0_ladder() -> None:
-    items, meta = load_catalog_file(catalog_path())
-    assert len(items) >= 8
+def test_approved_catalog_loads_238_skus() -> None:
+    p = PLATFORM_ROOT / "inneros_commerce" / "data" / "catalog_approved.json"
+    if not p.is_file():
+        items, meta = load_catalog_file(catalog_path())
+        assert len(items) >= 8
+        return
+    items, meta = load_catalog_file(p)
+    assert len(items) == 238
     assert meta.get("catalog_version")
-    ess = items.get("SKU-CONNECT-ESS-MONTH")
+    ess = items.get("SKU-CONNECT-ESS-MONTHLY")
     assert ess is not None
     assert ess.unit_price == Decimal("39.00")
     assert ess.checkout_enabled is False
     assert not ess.allows_checkout()
+    assert sum(1 for i in items.values() if i.checkout_enabled) == 0
 
 
 def test_no_silent_demo_fallback_without_lab_flag(monkeypatch) -> None:
     monkeypatch.delenv("INNEROS_COMMERCE_LAB_DEMO", raising=False)
-    monkeypatch.setenv("INNEROS_COMMERCE_CATALOG_JSON", str(catalog_path()))
+    monkeypatch.delenv("INNEROS_COMMERCE_CATALOG_JSON", raising=False)
     svc = CatalogService()
-    assert "SKU-WEB-LAUNCH" not in svc._items
-    assert "SKU-CONNECT-ESS-MONTH" in svc._items
+    assert "SKU-WEB-LAUNCH" not in svc._items  # lab demo alias only
+    assert len(svc._items) == 238
 
 
 def test_lab_demo_explicit(monkeypatch) -> None:

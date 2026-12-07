@@ -12,5 +12,6 @@
   "expected_price_tbd": 91,
   "approved_price_count": 3,
   "checkout_enabled_initial": 0,
-  "note": "Replace catalog_approved.json with ChatGPT zip; keep catalog_approved_seed.json until then."
+  "note": "Imported from InnerOS_Revenue_Catalog_2026-12.zip (SHA256 above). Seed file retained for minimal CI fixtures only.",
+  "validation_counts_file": "catalog_validation_counts.json"
 }
