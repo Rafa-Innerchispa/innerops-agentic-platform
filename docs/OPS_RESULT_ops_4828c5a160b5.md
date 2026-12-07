@@ -1,6 +1,6 @@
 # OPS `ops_4828c5a160b5` — Secure Commerce (resultado)
 
-**Repo:** `innerops-agentic-platform` · **Rama:** `cursor/secure-commerce-payment-guardian-70b2`
+**Repo:** `innerops-agentic-platform` · **GitHub `main` @ `50fc224d`** (merge PR [#341](https://github.com/Rafa-Innerchispa/innerops-agentic-platform/pull/341)) · **Catálogo:** `catalog_approved.json` (238 SKU, checkout 0)
 
 ## Componentes
 
@@ -27,8 +27,12 @@
 - Homologación Datafast GOV-05  
 - Despliegue staging público (URL no autorizada en esta sesión)
 
+## Notion handoff (ChatGPT)
+
+https://app.notion.com/p/42fcb2deeb0f810d9e69c78ebbb55e05
+
 ## Próximo gate
 
 1. Owner Vault: `STRIPE_SECRET_KEY_TEST` + webhook endpoint en Stripe Dashboard (test).  
-2. PR merge → Codex enlaza checkout canónico sin rediseño Web Studio.  
+2. Codex enlaza checkout canónico sin rediseño Web Studio (`COMMERCE_API_CONTRACT.md`).  
 3. Piloto sandbox con tarjeta `4242…` una vez credenciales en broker.
