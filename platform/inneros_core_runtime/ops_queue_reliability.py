@@ -79,7 +79,13 @@ def project_claimable_status(task_id: str) -> dict[str, Any]:
     status = str(task.get("status") or "").lower()
     patch: dict[str, Any] = {"updated_at": _utc_now()}
     changed = False
-    if status in {"awaiting_owner_decision", "proposed", "waiting_for_binding", "waiting_for_model_binding"}:
+    if status in {
+        "awaiting_owner_decision",
+        "awaiting_owner_authorization",
+        "proposed",
+        "waiting_for_binding",
+        "waiting_for_model_binding",
+    }:
         patch["status"] = awaiting
         changed = True
     if owner_dispatch_eligible(task):
