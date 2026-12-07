@@ -158,6 +158,7 @@ COL_FUNDING_APPLICATIONS = "funding_applications"
 COL_FUNDING_CREDIT_ACCOUNTS = "funding_credit_accounts"
 COL_FUNDING_CREDIT_CONSUMPTIONS = "funding_credit_consumptions"
 COL_FUNDING_PROJECT_LINKS = "funding_project_links"
+COL_FUNDING_OPPORTUNITY_INBOX = "inneros_funding_opportunity_inbox"
 
 RALFIA_TIMEZONE = os.getenv("RALFIA_TIMEZONE", "America/Guayaquil")
 

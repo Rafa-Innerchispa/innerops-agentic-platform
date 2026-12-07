@@ -2480,6 +2480,45 @@ def agent_hackathon_scan_emails(query: str = "hackathon credits grant devpost", 
 
 
 @mcp.tool
+def refresh_funding_opportunities_inbox(
+    email_query: str = "hackathon credits grant devpost",
+    email_limit: int = 25,
+) -> dict[str, Any]:
+    """Unifica programas funding + correo en inneros_funding_opportunity_inbox (bandeja única)."""
+    from inneros_core_runtime import funding_opportunities_inbox as foi
+
+    return foi.refresh_funding_opportunities_inbox(email_query=email_query, email_limit=email_limit)
+
+
+@mcp.tool
+def list_funding_opportunities_inbox(
+    query: str | None = None,
+    inbox_status: str | None = None,
+    limit: int = 30,
+) -> dict[str, Any]:
+    """Lista oportunidades hackathon/grants para elegir desde ChatGPT móvil."""
+    from inneros_core_runtime import funding_opportunities_inbox as foi
+
+    return foi.list_funding_opportunities_inbox(query=query, inbox_status=inbox_status, limit=limit)
+
+
+@mcp.tool
+def set_funding_opportunity_status(opportunity_id: str, owner_status: str) -> dict[str, Any]:
+    """Marca oportunidad: new | reviewed | pursuing | dismissed | expired."""
+    from inneros_core_runtime import funding_opportunities_inbox as foi
+
+    return foi.set_opportunity_owner_status(opportunity_id, owner_status)
+
+
+@mcp.tool
+def get_local_fleet_capability_report() -> dict[str, Any]:
+    """Capacidades AMD vLLM + Intel Ollama ahora: qué conviene local vs IDE."""
+    from inneros_core_runtime import ops_local_fleet_capability as olfc
+
+    return olfc.get_local_fleet_capability_report()
+
+
+@mcp.tool
 def agent_funding_status() -> dict[str, Any]:
     """AG-54: créditos/grants registrados + resumen consumos."""
     from raphiia_openai.agents import ag54_funding_credits_agent as ag54
