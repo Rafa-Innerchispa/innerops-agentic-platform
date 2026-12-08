@@ -7939,6 +7939,61 @@ def get_coordination_topology() -> dict[str, Any]:
 
 
 @mcp.tool
+def agent_context_bootstrap(
+    agent_id: str,
+    task_id: str = "",
+    project_id: str = "",
+    repo: str = "",
+    context_budget_chars: int = 12000,
+) -> dict[str, Any]:
+    """agent.context.bootstrap.v1 — paquete universal de continuidad (task-scoped, fuentes verificables)."""
+    from inneros_core_runtime import agent_context_bootstrap as acb
+
+    return acb.bootstrap(
+        agent_id=agent_id,
+        task_id=task_id,
+        project_id=project_id,
+        repo=repo,
+        context_budget_chars=context_budget_chars,
+    )
+
+
+@mcp.tool
+def agent_context_checkpoint(
+    agent_id: str,
+    task_id: str,
+    phase: str,
+    status: str,
+    next_action: str,
+    project_id: str = "",
+    repo: str = "",
+    files_touched: list[str] | None = None,
+    blockers: list[str] | None = None,
+    notes: str = "",
+    quality_score: float | None = None,
+    provider_usage: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Checkpoint incremental al cerrar fase — reanudar sin chat previo."""
+    from inneros_core_runtime import agent_context_bootstrap as acb
+
+    usage = dict(provider_usage) if provider_usage else None
+    return acb.save_checkpoint(
+        agent_id=agent_id,
+        task_id=task_id,
+        phase=phase,
+        status=status,
+        next_action=next_action,
+        project_id=project_id,
+        repo=repo,
+        files_touched=files_touched,
+        blockers=blockers,
+        notes=notes,
+        quality_score=quality_score,
+        provider_usage=usage,
+    )
+
+
+@mcp.tool
 def ide_task_bridge_status() -> dict[str, Any]:
     """IDE/A2A bridge status; delivery is not execution."""
     from inneros_core_runtime import ide_task_bridge

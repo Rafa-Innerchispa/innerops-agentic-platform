@@ -392,13 +392,18 @@ def execute_claimed_task(task_id: str, provider: str) -> dict[str, Any]:
         if not ag_allow.get("allowed"):
             return {"ok": False, "task_id": tid, "provider": prov, **ag_allow}
         task_repo = str(task.get("repo") or "").strip()
-        envelope = {
-            **task,
-            "assignee": prov,
-            "preferred_provider": prov,
-            "sync_bridge_artifacts": False,
-            "repo": task_repo,
-        }
+        from inneros_core_runtime import agent_context_bootstrap as acb
+
+        envelope = acb.inject_bootstrap_envelope(
+            {
+                **task,
+                "assignee": prov,
+                "preferred_provider": prov,
+                "sync_bridge_artifacts": False,
+                "repo": task_repo,
+            },
+            agent_id=prov,
+        )
         if payload.get("verify_command"):
             envelope["verify_command"] = payload["verify_command"]
         if payload.get("verify_tests"):

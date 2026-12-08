@@ -288,6 +288,8 @@ TOOL_SCOPES = {
     "upsert_project_dossier": ["ralfia:write", "ralfia:admin"],
     "get_project_handoff": ["ralfia:read"],
     "get_coordination_topology": ["ralfia:read"],
+    "agent_context_bootstrap": ["ralfia:read"],
+    "agent_context_checkpoint": ["ralfia:write", "ralfia:admin"],
     "editorial_image_providers": "ralfia:read",
     "get_chatgpt_workspace": "ralfia:read",
     "bootstrap_context": "ralfia:read",

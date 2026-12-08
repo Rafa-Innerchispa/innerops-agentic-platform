@@ -660,6 +660,10 @@ def create_ops_task(
 
     doc = pdoss.enrich_ops_task_with_handoff(doc)
 
+    from inneros_core_runtime import agent_context_bootstrap as acb
+
+    doc = acb.inject_bootstrap_into_ops_doc(doc)
+
     from inneros_core_runtime import ops_create_binding_validate as ocbv
 
     binding_val = ocbv.validate_ops_binding(doc)

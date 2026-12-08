@@ -16,7 +16,7 @@ from raphiia_openai import mongo_store
 COL = "inneros_project_dossiers"
 OWNER = "RAFAEL"
 _PROJECT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,99}$", re.I)
-OPS_COL = "inneros_ops_tasks"
+OPS_COL = "ralfia_ops_tasks"
 
 
 def _now() -> str:

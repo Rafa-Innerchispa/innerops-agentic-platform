@@ -2319,6 +2319,15 @@ def dev_swarm_launch_task(
         branch = work_branch.strip() or f"{actor}/{re.sub(r'[^A-Za-z0-9_.-]+', '-', task_id)[:48]}"
         _validate_branch(base_branch, allow_protected=True)
         _validate_branch(branch, require_work_branch=True)
+        from inneros_core_runtime import agent_context_bootstrap as acb
+
+        bootstrap_pack = acb.bootstrap(
+            agent_id=actor,
+            task_id=task_id,
+            project_id=repo.rsplit("/", 1)[-1] if "/" in repo else repo,
+            repo=repo,
+            context_budget_chars=10_000,
+        )
         plan = {
             "repo": repo,
             "objective": objective_text,
@@ -2340,8 +2349,9 @@ def dev_swarm_launch_task(
                 "Use local_exec_write_file/apply_patch for bounded edits.",
                 "Use local_exec_run_command_allowlisted for tests/build/status.",
                 "Use local_exec_commit_branch and local_exec_report_evidence.",
-                "Call codex_continuity_checkpoint before session/budget exhaustion.",
+                "Call agent_context_checkpoint before session/budget exhaustion.",
             ],
+            "agent_context_bootstrap_v1": bootstrap_pack if bootstrap_pack.get("ok") else None,
         }
         if dry_run:
             return {"ok": True, "dry_run": True, "capability": "dev_swarm_scope", "plan": plan}

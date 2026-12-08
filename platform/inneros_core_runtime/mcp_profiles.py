@@ -7,7 +7,7 @@ from typing import Any
 from inneros_core_runtime.capability_registry import catalog_fingerprint, log_routing_trace
 from inneros_core_runtime.mcp_catalog import tool_catalog
 
-PROFILES_VERSION = "1.4.13"
+PROFILES_VERSION = "1.4.15"
 
 # Toolsets pequeños — no reemplazan tools/list global
 PROFILES: dict[str, dict[str, Any]] = {
@@ -15,7 +15,7 @@ PROFILES: dict[str, dict[str, Any]] = {
     "chatgpt_compact": {
         "label": "ChatGPT bootstrap compacto — descubrir, coordinar y enrutar",
         "model_minimum": "small",
-        "max_tools": 25,
+        "max_tools": 28,
         "tools": [
             "mcp_version",
             "diagnose_mcp_session",
@@ -33,6 +33,8 @@ PROFILES: dict[str, dict[str, Any]] = {
             "get_project_handoff",
             "upsert_project_dossier",
             "get_coordination_topology",
+            "agent_context_bootstrap",
+            "agent_context_checkpoint",
             "create_agent_message",
             "a2a_status",
             "a2a_agent_cards",
@@ -59,6 +61,8 @@ PROFILES: dict[str, dict[str, Any]] = {
             "list_ops_tasks",
             "get_coordination_live",
             "get_project_handoff",
+            "agent_context_bootstrap",
+            "agent_context_checkpoint",
             "get_coordination_topology",
             "owner_vault_summary",
             "create_agent_message",
@@ -456,6 +460,8 @@ PROFILES: dict[str, dict[str, Any]] = {
             "get_project_handoff",
             "upsert_project_dossier",
             "get_coordination_topology",
+            "agent_context_bootstrap",
+            "agent_context_checkpoint",
             "update_ops_task_state",
             "heartbeat_ops_task",
             "complete_ops_task",
