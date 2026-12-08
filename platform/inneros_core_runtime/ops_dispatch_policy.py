@@ -192,9 +192,15 @@ def studio_autonomous_after_owner_auth(task: dict[str, Any]) -> bool:
 
     if not oqr.owner_dispatch_eligible(task):
         return False
+    repo = str(task.get("repo") or "").lower()
+    worktree = str(task.get("worktree") or task.get("local_worktree") or "").strip()
+    tclass = str(task.get("task_class") or "").lower()
+    # CreatorCore / factory OPS may carry host_service_deploy stamps while still being coding work.
+    if "inneros-local-studio" in repo and worktree and tclass in {"coding", "implementation"}:
+        return True
     if not is_studio_product_coding_task(task):
         return False
-    if str(task.get("worktree") or task.get("local_worktree") or "").strip():
+    if worktree:
         return True
     payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
     return str(payload.get("interaction_mode") or "").lower() == "autonomous"
