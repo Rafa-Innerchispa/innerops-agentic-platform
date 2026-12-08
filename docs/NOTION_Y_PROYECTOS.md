@@ -10,7 +10,7 @@
 
 ## `notion_push_doc` — cuándo usarlo
 
-Solo para **documentos importantes** (runbook, handoff largo, spec).  
+Solo para **documentos importantes** (runbook, handoff largo, spec).
 **No** lo uses para cada commit ni cada chat.
 
 Lo normal al día a día:

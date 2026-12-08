@@ -2,7 +2,7 @@
 
 ## ¿Qué es GEMINI.md? (no es instalar Gemini)
 
-**Antigravity** es un IDE de Google que por dentro usa el modelo Gemini.  
+**Antigravity** es un IDE de Google que por dentro usa el modelo Gemini.
 El archivo **`GEMINI.md`** son **instrucciones fijas** que Antigravity lee al abrir chat/CLI — como las reglas de Cursor.
 
 No instalas otra app “Gemini”. Solo copias un texto corto a una carpeta.
@@ -11,9 +11,9 @@ No instalas otra app “Gemini”. Solo copias un texto corto a una carpeta.
 
 1. Abre el Explorador y ve a tu carpeta de usuario: `C:\Users\TU_NOMBRE\`
 2. Crea la carpeta `.gemini` si no existe.
-3. Copia desde el repo el archivo  
-   `docs\GEMINI_INNEROS_BOOTSTRAP.md`  
-   a  
+3. Copia desde el repo el archivo
+   `docs\GEMINI_INNEROS_BOOTSTRAP.md`
+   a
    `C:\Users\TU_NOMBRE\.gemini\GEMINI.md`
 
 En PowerShell (ajusta la ruta del repo):
