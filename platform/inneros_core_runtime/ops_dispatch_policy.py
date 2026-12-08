@@ -186,8 +186,24 @@ def is_studio_product_coding_task(task: dict[str, Any]) -> bool:
     return False
 
 
+def studio_autonomous_after_owner_auth(task: dict[str, Any]) -> bool:
+    """Studio factory OPS: owner auth enables headless bounded completion (not chat-only)."""
+    from inneros_core_runtime import ops_queue_reliability as oqr
+
+    if not oqr.owner_dispatch_eligible(task):
+        return False
+    if not is_studio_product_coding_task(task):
+        return False
+    if str(task.get("worktree") or task.get("local_worktree") or "").strip():
+        return True
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    return str(payload.get("interaction_mode") or "").lower() == "autonomous"
+
+
 def requires_ide_handoff_not_headless(task: dict[str, Any]) -> bool:
     """Antigravity/Cursor IDE session — never subscription bounded autopilot."""
+    if studio_autonomous_after_owner_auth(task):
+        return False
     if is_host_service_deploy_task(task):
         return True
     payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
@@ -232,9 +248,16 @@ def apply_dispatch_policy(task: dict[str, Any]) -> dict[str, Any]:
         doc["effective_model"] = model
         tclass = str(doc.get("task_class") or "").lower()
         if tclass in {"coding", "implementation"} and provider in {"antigravity", "cursor", "codex"}:
-            payload.setdefault("interactive_handoff_only", True)
-            payload.setdefault("skip_antigravity_subscription_bounded", True)
-            doc["do_not_auto_dispatch"] = doc.get("do_not_auto_dispatch", True)
+            if is_studio_product_coding_task(doc):
+                payload.setdefault("interaction_mode", "autonomous")
+                payload.setdefault(
+                    "autonomy_policy",
+                    {"headless_after_owner_auth": True, "verify": "bounded_executor"},
+                )
+            else:
+                payload.setdefault("interactive_handoff_only", True)
+                payload.setdefault("skip_antigravity_subscription_bounded", True)
+                doc["do_not_auto_dispatch"] = doc.get("do_not_auto_dispatch", True)
 
     if is_host_service_deploy_task(doc):
         payload["host_service_deploy"] = True
