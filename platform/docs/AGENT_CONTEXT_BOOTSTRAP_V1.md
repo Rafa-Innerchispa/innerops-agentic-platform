@@ -37,3 +37,13 @@ Si `INNEROS_BOOTSTRAP_LOCAL_SUMMARIZE=true`, AMD resume el paquete antes de hand
 ## AGENTS.md
 
 Cada repo activo debe enlazar este doc y la regla: **iniciar con bootstrap, cerrar con checkpoint**.
+
+## Tejido IDE (Intel / AMD / Windows)
+
+Ver [IDE_AGENT_FABRIC.md](IDE_AGENT_FABRIC.md). Frase única:
+
+```text
+inneros_resume_ops_task(task_id="ops_…", agent_id="antigravity", local_first=true)
+```
+
+Reglas Antigravity: [ANTIGRAVITY_INNEROS_RULES.md](ANTIGRAVITY_INNEROS_RULES.md).

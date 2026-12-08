@@ -7959,6 +7959,64 @@ def agent_context_bootstrap(
 
 
 @mcp.tool
+def inneros_resume_ops_task(
+    task_id: str,
+    agent_id: str = "antigravity",
+    local_first: bool = True,
+    host: str = "",
+    node: str = "",
+    ide_surface: str = "ide",
+    windows_host_id: str = "",
+) -> dict[str, Any]:
+    """inneros.resume_ops_task.v1 — frase única Antigravity/Cursor/Codex/Meta en Intel/AMD/Windows."""
+    from inneros_core_runtime import ide_agent_fabric as iaf
+
+    return iaf.resume_ops_task(
+        task_id=task_id,
+        agent_id=agent_id,
+        local_first=local_first,
+        host=host,
+        node=node,
+        ide_surface=ide_surface,
+        windows_host_id=windows_host_id,
+    )
+
+
+@mcp.tool
+def register_ide_work_session(
+    agent_id: str,
+    project_id: str = "",
+    task_id: str = "",
+    repo: str = "",
+    host: str = "",
+    node: str = "",
+    ide_surface: str = "ide",
+    windows_host_id: str = "",
+) -> dict[str, Any]:
+    """Registra sesión IDE/CLI (laptop Windows, Intel, AMD) en el proyecto activo."""
+    from inneros_core_runtime import ide_agent_fabric as iaf
+
+    return iaf.register_ide_work_session(
+        agent_id=agent_id,
+        project_id=project_id,
+        task_id=task_id,
+        repo=repo,
+        host=host,
+        node=node,
+        ide_surface=ide_surface,
+        windows_host_id=windows_host_id,
+    )
+
+
+@mcp.tool
+def ide_agent_fabric_status() -> dict[str, Any]:
+    """Estado del tejido IDE: sesiones activas, nodos, puente Windows."""
+    from inneros_core_runtime import ide_agent_fabric as iaf
+
+    return iaf.fabric_status()
+
+
+@mcp.tool
 def agent_context_checkpoint(
     agent_id: str,
     task_id: str,

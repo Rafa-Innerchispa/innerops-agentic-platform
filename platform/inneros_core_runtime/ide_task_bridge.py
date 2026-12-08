@@ -15,12 +15,13 @@ from inneros_core_runtime import agent_identity
 from inneros_core_runtime import agent_autonomy_policy
 
 IDE_DISPATCH_COL = "ralfia_ide_task_dispatches"
-SUPPORTED_IDES = frozenset({"antigravity", "cursor", "codex", "gemini"})
+SUPPORTED_IDES = frozenset({"antigravity", "cursor", "codex", "gemini", "meta"})
 ALIASES = {
     "anti-gravity": "antigravity", "anti_gravity": "antigravity", "antigravit": "antigravity",
     "google-antigravity": "antigravity", "google_antigravity": "antigravity",
     "vscode-gemini": "gemini", "gemini-cli": "gemini", "gemini_cli": "gemini",
     "cursor-ide": "cursor", "codex-cli": "codex", "codex_cli": "codex",
+    "meta-ai": "meta", "meta_ai": "meta", "meta-cli": "meta",
 }
 TERMINAL = frozenset({"completed", "failed", "cancelled", "rejected"})
 

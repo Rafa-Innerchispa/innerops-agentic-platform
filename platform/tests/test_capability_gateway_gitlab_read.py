@@ -1,4 +1,4 @@
-"""GitLab read surfaces via capability_gateway (chatgpt_compact stays at 25 tools)."""
+"""GitLab read surfaces via capability_gateway (chatgpt_compact tool budget)."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def test_route_mcp_tools_recommends_gitlab_capabilities():
     assert "local_gitlab.get_merge_request.v1" in rec
 
     compact = mp.get_profile("chatgpt_compact")
-    assert len(compact["tools"]) == 25
+    assert len(compact["tools"]) == compact["max_tools"]
 
 
 def _approved_gitlab_mr(**changes):

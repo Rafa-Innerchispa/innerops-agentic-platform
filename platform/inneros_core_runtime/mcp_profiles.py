@@ -7,7 +7,7 @@ from typing import Any
 from inneros_core_runtime.capability_registry import catalog_fingerprint, log_routing_trace
 from inneros_core_runtime.mcp_catalog import tool_catalog
 
-PROFILES_VERSION = "1.4.15"
+PROFILES_VERSION = "1.4.16"
 
 # Toolsets pequeños — no reemplazan tools/list global
 PROFILES: dict[str, dict[str, Any]] = {
@@ -35,6 +35,8 @@ PROFILES: dict[str, dict[str, Any]] = {
             "get_coordination_topology",
             "agent_context_bootstrap",
             "agent_context_checkpoint",
+            "inneros_resume_ops_task",
+            "register_ide_work_session",
             "create_agent_message",
             "a2a_status",
             "a2a_agent_cards",
@@ -63,6 +65,9 @@ PROFILES: dict[str, dict[str, Any]] = {
             "get_project_handoff",
             "agent_context_bootstrap",
             "agent_context_checkpoint",
+            "inneros_resume_ops_task",
+            "register_ide_work_session",
+            "ide_agent_fabric_status",
             "get_coordination_topology",
             "owner_vault_summary",
             "create_agent_message",

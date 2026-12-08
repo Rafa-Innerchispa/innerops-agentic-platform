@@ -707,6 +707,20 @@ def create_ops_task(
     owner_summary = owner_execution_summary(doc, binding_preview)
     doc["execution_binding_preview"] = binding_preview
     doc["owner_execution_summary"] = owner_summary
+    try:
+        from inneros_core_runtime import ide_agent_fabric as iaf
+
+        iaf.log_project_activity(
+            event="ops_created",
+            agent_id=str(doc.get("preferred_provider") or doc.get("assignee") or from_agent),
+            project_id=str(doc.get("project_id") or doc.get("related_project") or ""),
+            task_id=tid,
+            summary=str(doc.get("title") or "")[:500],
+            details={"execution_lane": doc.get("execution_lane"), "repo": doc.get("repo")},
+            sync_notion=True,
+        )
+    except Exception:
+        pass
     auth_fields: dict[str, Any] = {}
     if binding_preview.get("allowed") and binding_preview.get("runner") == "internal_bounded_local":
         auth_ts = _now()

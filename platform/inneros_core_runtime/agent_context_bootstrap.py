@@ -391,6 +391,19 @@ def save_checkpoint(
         tool_used="agent_context_checkpoint",
         metadata={**payload, "handoff_path": str(path)},
     )
+    try:
+        from inneros_core_runtime import ide_agent_fabric as iaf
+
+        iaf.log_project_activity(
+            event="agent_context_checkpoint",
+            agent_id=agent,
+            project_id=project_id,
+            task_id=task_id,
+            summary=f"{phase}/{status}: {next_action[:240]}",
+            sync_notion=True,
+        )
+    except Exception:
+        pass
     return {
         "ok": True,
         "capability": CAPABILITY_ID,
