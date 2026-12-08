@@ -57,6 +57,7 @@ def upsert_project_dossier(
     summary: str = "",
     rolling_context: str = "",
     active_blockers: list[str] | str | None = None,
+    active_git_branches: list[dict[str, Any]] | None = None,
     repos: list[str] | str | None = None,
     notion_page_url: str = "",
     preferred_execution_tier: str = "",
@@ -90,6 +91,8 @@ def upsert_project_dossier(
         "updated_at": _now(),
         "updated_by": (actor or OWNER).upper(),
     }
+    if active_git_branches is not None:
+        doc["active_git_branches"] = active_git_branches[:40]
     db = mongo_store.get_db()
     db[COL].update_one(
         {"project_id": pid},
@@ -148,6 +151,15 @@ def get_project_handoff(
         handoff_text_parts.extend(["", "## Bloqueos activos", *[f"- {b}" for b in dossier["active_blockers"]]])
     if dossier.get("repos"):
         handoff_text_parts.extend(["", "## Repos", *[f"- {r}" for r in dossier["repos"]]])
+    branches = dossier.get("active_git_branches") or []
+    if branches:
+        handoff_text_parts.extend(["", "## Ramas en trabajo (no perder)"])
+        for row in branches[:15]:
+            if isinstance(row, dict):
+                handoff_text_parts.append(
+                    f"- `{row.get('branch')}` @ {row.get('repo') or '?'} "
+                    f"({row.get('status') or 'open'}) task={row.get('task_id') or '—'}"
+                )
     if dossier.get("notion_page_url"):
         handoff_text_parts.append(f"\nNotion: {dossier['notion_page_url']}")
     if dossier.get("preferred_execution_tier"):
@@ -187,6 +199,46 @@ def get_project_handoff(
         "coordination_topology": topo,
         "secrets_hint": "Guardar con owner_vault_store_secret; listar con owner_vault_list_secrets (sin plaintext).",
     }
+
+
+def register_project_branch(
+    project_id: str,
+    *,
+    branch: str,
+    repo: str = "",
+    task_id: str = "",
+    status: str = "active",
+    pr_url: str = "",
+    actor: str = OWNER,
+) -> dict[str, Any]:
+    """Track in-flight git branches so new chats do not lose work on orphan branches."""
+    pid = _slug(project_id)
+    br = (branch or "").strip()
+    if not br:
+        return {"ok": False, "error": "branch_required"}
+    entry = {
+        "branch": br[:200],
+        "repo": (repo or "").strip()[:200],
+        "task_id": (task_id or "").strip()[:80],
+        "status": (status or "active").strip()[:40],
+        "pr_url": (pr_url or "").strip()[:500],
+        "updated_at": _now(),
+        "updated_by": (actor or OWNER).upper(),
+    }
+    db = mongo_store.get_db()
+    doc = db[COL].find_one({"project_id": pid}, {"_id": 0, "active_git_branches": 1})
+    rows = list(doc.get("active_git_branches") or []) if doc else []
+    rows = [r for r in rows if not (isinstance(r, dict) and r.get("branch") == br and r.get("repo") == entry["repo"])]
+    rows.insert(0, entry)
+    db[COL].update_one(
+        {"project_id": pid},
+        {
+            "$set": {"active_git_branches": rows[:40], "updated_at": _now()},
+            "$setOnInsert": {"created_at": _now(), "owner_id": OWNER, "display_name": pid},
+        },
+        upsert=True,
+    )
+    return {"ok": True, "project_id": pid, "branch": entry}
 
 
 def enrich_ops_task_with_handoff(doc: dict[str, Any]) -> dict[str, Any]:
