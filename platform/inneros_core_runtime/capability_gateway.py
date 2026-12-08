@@ -17,6 +17,7 @@ from typing import Any, Callable, Dict, List, Optional
 _CAPABILITY_REGISTRY: Dict[str, Dict[str, Any]] = {}
 _CAPABILITY_HANDLERS: Dict[str, Callable[[Dict[str, Any], Dict[str, Any]], Dict[str, Any]]] = {}
 _EXECUTIONS_STORE: Dict[str, Dict[str, Any]] = {}
+CAPABILITY_EXECUTIONS_COL = "capability_executions"
 _LEGACY_CAPABILITY_ALIASES: Dict[str, str] = {
     "local_exec_inspect_repo": "local_exec.inspect_repo.v1",
     "local_exec_prepare_repo": "local_exec.prepare_repo.v1",
@@ -45,6 +46,50 @@ _LEGACY_CAPABILITY_ALIASES: Dict[str, str] = {
     "cloudflare_status": "cloudflare.zone.status.read.v1",
     "cloudflare_tunnel_ingress_status": "cloudflare.tunnel.status.read.v1",
 }
+
+
+def _persist_execution_record(record: Dict[str, Any]) -> None:
+    """In-memory plus Mongo so capability_execution survives restarts and router fan-out."""
+    exec_id = str(record.get("execution_id") or "").strip()
+    if exec_id:
+        _EXECUTIONS_STORE[exec_id] = record
+    idem = str(record.get("idempotency_key") or "").strip()
+    if idem:
+        _EXECUTIONS_STORE[idem] = record
+    try:
+        from raphiia_openai import mongo_store
+
+        doc = dict(record)
+        if exec_id:
+            doc["execution_id"] = exec_id
+        mongo_store.get_db()[CAPABILITY_EXECUTIONS_COL].replace_one(
+            {"execution_id": exec_id} if exec_id else {"idempotency_key": idem},
+            doc,
+            upsert=True,
+        )
+    except Exception:
+        pass
+
+
+def _load_execution_record(execution_id: str) -> Optional[Dict[str, Any]]:
+    rid = (execution_id or "").strip()
+    if not rid:
+        return None
+    if rid in _EXECUTIONS_STORE:
+        return _EXECUTIONS_STORE[rid]
+    try:
+        from raphiia_openai import mongo_store
+
+        doc = mongo_store.get_db()[CAPABILITY_EXECUTIONS_COL].find_one(
+            {"execution_id": rid},
+            {"_id": 0},
+        )
+        if doc:
+            _EXECUTIONS_STORE[rid] = doc
+            return doc
+    except Exception:
+        return None
+    return None
 
 
 def resolve_capability_id(capability_id: str) -> str:
@@ -194,9 +239,11 @@ def capability_invoke(
             "capability_id": capability_id
         }
         
-    # Idempotency cache check
-    if idempotency_key and idempotency_key in _EXECUTIONS_STORE:
-        return _EXECUTIONS_STORE[idempotency_key]
+    # Idempotency cache check (memory + Mongo)
+    if idempotency_key:
+        cached = _load_execution_record(idempotency_key) or _EXECUTIONS_STORE.get(idempotency_key)
+        if cached:
+            return cached
         
     exec_id = f"exec_{uuid.uuid4().hex[:12]}"
     start_ts = datetime.now(timezone.utc).isoformat()
@@ -218,15 +265,15 @@ def capability_invoke(
                 "completed_at": datetime.now(timezone.utc).isoformat(),
                 "mode": mode,
                 "confidence": 1.0
-            }
+            },
         }
+        if idempotency_key:
+            exec_record["idempotency_key"] = idempotency_key
         if handler_failed:
             exec_record["error"] = str(
                 result_data.get("error") or "CAPABILITY_HANDLER_REPORTED_FAILURE"
             )
-        if idempotency_key:
-            _EXECUTIONS_STORE[idempotency_key] = exec_record
-        _EXECUTIONS_STORE[exec_id] = exec_record
+        _persist_execution_record(exec_record)
         return exec_record
     except Exception as e:
         err_record = {
@@ -238,8 +285,11 @@ def capability_invoke(
             "provenance": {
                 "started_at": start_ts,
                 "failed_at": datetime.now(timezone.utc).isoformat()
-            }
+            },
         }
+        if idempotency_key:
+            err_record["idempotency_key"] = idempotency_key
+        _persist_execution_record(err_record)
         return err_record
 
 
@@ -249,21 +299,25 @@ def capability_execution(
     payload: Optional[Dict[str, Any]] = None
 ) -> Dict[str, Any]:
     """Query, cancel, or approve an asynchronous capability execution."""
-    record = _EXECUTIONS_STORE.get(execution_id)
+    record = _load_execution_record(execution_id)
     if not record:
         return {
             "ok": False,
             "error": "EXECUTION_NOT_FOUND",
             "execution_id": execution_id
         }
-        
+
     if action == "status":
         return {"ok": True, "execution": record}
     elif action == "cancel":
+        record = dict(record)
         record["status"] = "CANCELLED"
+        _persist_execution_record(record)
         return {"ok": True, "execution": record}
     elif action == "approve":
+        record = dict(record)
         record["status"] = "APPROVED"
+        _persist_execution_record(record)
         return {"ok": True, "execution": record}
     else:
         return {"ok": False, "error": f"UNKNOWN_ACTION: {action}"}
@@ -620,6 +674,10 @@ register_github_capabilities(register_capability)
 from inneros_core_runtime.capability_gateway_media import register_media_capabilities
 
 register_media_capabilities(register_capability)
+
+from inneros_core_runtime.capability_gateway_studio import register_studio_capabilities
+
+register_studio_capabilities(register_capability)
 
 from inneros_core_runtime.capability_gateway_hosting import register_hosting_capabilities
 
