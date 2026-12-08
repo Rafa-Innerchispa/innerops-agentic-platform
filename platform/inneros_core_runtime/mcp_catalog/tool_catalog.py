@@ -5559,3 +5559,73 @@ BELLINI_GUARDIAN_TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
 }
 
 TOOL_DEFINITIONS.update(BELLINI_GUARDIAN_TOOL_DEFINITIONS)
+
+_CONTEXT_ENGINE_TOOL_NAMES = [
+    "agent_context_bootstrap",
+    "agent_context_checkpoint",
+    "get_coordination_topology",
+    "get_project_handoff",
+    "inneros_resume_ops_task",
+    "register_ide_work_session",
+    "register_project_branch",
+    "upsert_project_dossier",
+    "ide_agent_fabric_status",
+]
+
+for _ctx_tool in _CONTEXT_ENGINE_TOOL_NAMES:
+    if _ctx_tool not in ALL_MCP_TOOL_NAMES:
+        ALL_MCP_TOOL_NAMES.append(_ctx_tool)
+    TOOL_DEFINITIONS.setdefault(
+        _ctx_tool,
+        {
+            "description": f"InnerOS context engine / dossier / IDE fabric ({_ctx_tool}).",
+            "required_scopes": ["ralfia:read", "ralfia:agents"],
+            "risk_level": "low",
+            "writes_to": ["inneros_project_dossiers", "inneros_agent_context_checkpoints"],
+            "reads_from": ["mongo_coordination", "ai_coordination_disk"],
+            "input_schema": {},
+            "output_schema": {"ok": "bool"},
+            "example_payload": {},
+        },
+    )
+
+_OWNER_VAULT_READ_TOOL_NAMES = ["owner_vault_summary", "owner_vault_list_secrets"]
+for _ov_tool in _OWNER_VAULT_READ_TOOL_NAMES:
+    if _ov_tool not in ALL_MCP_TOOL_NAMES:
+        ALL_MCP_TOOL_NAMES.append(_ov_tool)
+    TOOL_DEFINITIONS.setdefault(
+        _ov_tool,
+        {
+            "description": f"Owner vault metadata only — no plaintext secrets ({_ov_tool}).",
+            "required_scopes": ["ralfia:read", "ralfia:private_memory"],
+            "risk_level": "low",
+            "writes_to": [],
+            "reads_from": ["owner_vault"],
+            "input_schema": {},
+            "output_schema": {"ok": "bool"},
+            "example_payload": {},
+        },
+    )
+
+_FUNDING_INBOX_TOOL_NAMES = [
+    "get_local_fleet_capability_report",
+    "list_funding_opportunities_inbox",
+    "refresh_funding_opportunities_inbox",
+    "set_funding_opportunity_status",
+]
+for _fund_tool in _FUNDING_INBOX_TOOL_NAMES:
+    if _fund_tool not in ALL_MCP_TOOL_NAMES:
+        ALL_MCP_TOOL_NAMES.append(_fund_tool)
+    TOOL_DEFINITIONS.setdefault(
+        _fund_tool,
+        {
+            "description": f"Hackathon/funding inbox and fleet capability ({_fund_tool}).",
+            "required_scopes": ["ralfia:read", "ralfia:agents"],
+            "risk_level": "low",
+            "writes_to": ["funding_registry"],
+            "reads_from": ["funding_registry", "email_archive"],
+            "input_schema": {},
+            "output_schema": {"ok": "bool"},
+            "example_payload": {},
+        },
+    )
