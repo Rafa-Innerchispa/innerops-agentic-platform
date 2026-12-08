@@ -334,8 +334,14 @@ def _default_verify_command(envelope_dict: Dict[str, Any]) -> List[str]:
 
 def _ensure_repo_worktree(envelope_dict: Dict[str, Any], worktree: str) -> Path:
     repo = str(envelope_dict.get("repo") or "").strip()
+    path = Path(worktree).expanduser()
+    preserve = envelope_dict.get("preserve_claim_worktree") is True
+    if preserve and path.is_dir() and ((path / ".git").exists() or (path / ".git").is_file()):
+        return path
+    # Reuse an existing claim worktree when the caller passed a real git checkout.
+    if repo and path.is_dir() and ((path / ".git").exists() or (path / ".git").is_file()):
+        return path
     if not repo:
-        path = Path(worktree)
         path.mkdir(parents=True, exist_ok=True)
         return path
     from inneros_core_runtime import local_execution_plane as lep

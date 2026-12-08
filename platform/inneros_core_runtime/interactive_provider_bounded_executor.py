@@ -401,6 +401,8 @@ def execute_claimed_task(task_id: str, provider: str) -> dict[str, Any]:
                 "preferred_provider": prov,
                 "sync_bridge_artifacts": False,
                 "repo": task_repo,
+                "preserve_claim_worktree": True,
+                "git_baseline_sha": before_sha,
             },
             agent_id=prov,
         )
