@@ -1,0 +1,17 @@
+---
+description: InnerOS Context Bootstrap — toda sesión Cursor sin depender del chat
+globs: "**/*"
+alwaysApply: true
+---
+
+## Memoria = InnerOS (no el historial del chat)
+
+Al iniciar sesión con MCP InnerOS:
+
+1. Si hay `ops_…` o proyecto activo → `inneros_resume_ops_task` o `agent_context_bootstrap` (`agent_id=cursor`).
+2. Estado vivo → `get_coordination_live()`; no asumir deploy por CI.
+3. Al cerrar fase → `agent_context_checkpoint` + `cursor_complete_ops_task` con evidencia.
+
+Local-first / `no_external_spend` → handoff IDE, no bounded headless.
+
+Docs: `platform/docs/AGENT_CONTEXT_BOOTSTRAP_V1.md`, `AGENTS.md` paso 0.

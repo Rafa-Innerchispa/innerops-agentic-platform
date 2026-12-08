@@ -15,7 +15,7 @@ PROFILES: dict[str, dict[str, Any]] = {
     "chatgpt_compact": {
         "label": "ChatGPT bootstrap compacto — descubrir, coordinar y enrutar",
         "model_minimum": "small",
-        "max_tools": 28,
+        "max_tools": 32,
         "tools": [
             "mcp_version",
             "diagnose_mcp_session",
@@ -56,7 +56,7 @@ PROFILES: dict[str, dict[str, Any]] = {
     "ide_ops": {
         "label": "IDE externos",
         "model_minimum": "medium",
-        "max_tools": 28,
+        "max_tools": 32,
         "tools": [
             "mcp_version",
             "diagnose_mcp_session",
