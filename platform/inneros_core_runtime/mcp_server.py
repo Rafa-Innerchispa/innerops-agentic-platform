@@ -7875,6 +7875,70 @@ def owner_vault_materialize_project_env(namespace: str, bindings: dict[str, str]
 
 
 @mcp.tool
+def owner_vault_list_secrets(category: str = "", actor: str = "RAFAEL") -> dict[str, Any]:
+    """Lista claves guardadas en tu bóveda (Intel/Mongo cifrado). Nunca devuelve el valor del secreto."""
+    from inneros_core_runtime import owner_vault
+
+    return owner_vault.list_owner_credentials(category=category, reveal=False, actor=actor)
+
+
+@mcp.tool
+def owner_vault_summary(actor: str = "RAFAEL") -> dict[str, Any]:
+    """Resumen por categoría de secretos del owner — para celular/ChatGPT sin exponer valores."""
+    from inneros_core_runtime import owner_vault
+
+    return owner_vault.get_owner_vault_summary(actor=actor)
+
+
+@mcp.tool
+def upsert_project_dossier(
+    project_id: str,
+    summary: str = "",
+    rolling_context: str = "",
+    display_name: str = "",
+    active_blockers: list[str] | None = None,
+    repos: list[str] | None = None,
+    notion_page_url: str = "",
+    preferred_execution_tier: str = "",
+    local_agent_notes: str = "",
+    external_agent_notes: str = "",
+    actor: str = "RAFAEL",
+) -> dict[str, Any]:
+    """Guarda memoria compacta del proyecto (Mongo Intel) para no repasar chats en cada IDE."""
+    from inneros_core_runtime import project_dossiers
+
+    return project_dossiers.upsert_project_dossier(
+        project_id,
+        display_name=display_name,
+        summary=summary,
+        rolling_context=rolling_context,
+        active_blockers=active_blockers,
+        repos=repos,
+        notion_page_url=notion_page_url,
+        preferred_execution_tier=preferred_execution_tier,
+        local_agent_notes=local_agent_notes,
+        external_agent_notes=external_agent_notes,
+        actor=actor,
+    )
+
+
+@mcp.tool
+def get_project_handoff(project_id: str, ops_limit: int = 8) -> dict[str, Any]:
+    """Paquete corto para Antigravity/Cursor/Codex: contexto + OPS abiertas + dónde viven datos/Vultr."""
+    from inneros_core_runtime import project_dossiers
+
+    return project_dossiers.get_project_handoff(project_id, ops_limit=ops_limit)
+
+
+@mcp.tool
+def get_coordination_topology() -> dict[str, Any]:
+    """Dónde corre MCP/Mongo hoy y cómo encaja el espejo opcional en Vultr (INNEROS_VULTR_MCP_URL)."""
+    from inneros_core_runtime import project_dossiers
+
+    return {"ok": True, "topology": project_dossiers._coordination_topology()}
+
+
+@mcp.tool
 def ide_task_bridge_status() -> dict[str, Any]:
     """IDE/A2A bridge status; delivery is not execution."""
     from inneros_core_runtime import ide_task_bridge

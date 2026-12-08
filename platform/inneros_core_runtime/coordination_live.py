@@ -656,6 +656,10 @@ def create_ops_task(
 
     doc = odp.apply_dispatch_policy(doc)
 
+    from inneros_core_runtime import project_dossiers as pdoss
+
+    doc = pdoss.enrich_ops_task_with_handoff(doc)
+
     from inneros_core_runtime import ops_create_binding_validate as ocbv
 
     binding_val = ocbv.validate_ops_binding(doc)

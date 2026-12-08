@@ -280,6 +280,16 @@ def execute_claimed_task(task_id: str, provider: str) -> dict[str, Any]:
     task = db[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or {}
     if not task:
         return {"ok": False, "error": "task_not_found", "task_id": tid}
+    from inneros_core_runtime import ops_credit_guard as ocg
+
+    credit_preflight = ocg.preflight_bounded_execution(task)
+    if not credit_preflight.get("allowed"):
+        return {
+            "ok": False,
+            "task_id": tid,
+            "provider": prov,
+            **credit_preflight,
+        }
     token = str(task.get("claim_token") or "").strip()
     if not token:
         return {"ok": False, "error": "claim_token_required", "task_id": tid}
@@ -375,20 +385,12 @@ def execute_claimed_task(task_id: str, provider: str) -> dict[str, Any]:
             commit = _git_commit_worktree(worktree, f"ops {tid} codex")
             runner_result["commit"] = commit
     elif prov == "antigravity" and antigravity_subscription_exec_enabled():
-        from inneros_core_runtime import ops_dispatch_policy as odp
-
-        if odp.requires_ide_handoff_not_headless(task):
-            return {
-                "ok": False,
-                "error": "interactive_handoff_required",
-                "task_id": tid,
-                "provider": prov,
-                "hint": (
-                    "Tarea de despliegue o handoff IDE: ejecutar en sesión Antigravity "
-                    "(claim), no bounded subscription headless."
-                ),
-                "owner_outcome_class": "binding_fix",
-            }
+        ag_allow = ocg.antigravity_headless_allowed(
+            task,
+            innocuous_canary=is_innocuous_canary_task(task, prov),
+        )
+        if not ag_allow.get("allowed"):
+            return {"ok": False, "task_id": tid, "provider": prov, **ag_allow}
         task_repo = str(task.get("repo") or "").strip()
         envelope = {
             **task,
@@ -539,11 +541,14 @@ def execute_claimed_task(task_id: str, provider: str) -> dict[str, Any]:
             status=terminal_status,
             evidence=fail_evidence,
         )
+        pause = ocg.pause_patch_after_failure(task, error_code=str(runner_result.get("error") or "bounded_failed"))
+        db[OPS_TASKS_COL].update_one({"task_id": tid}, {"$set": pause})
         return {
             "ok": terminal_status == "partial" and bool(complete.get("ok")),
             "task_id": tid,
             "runner": runner_result,
             "complete": complete,
+            "credit_guard": pause,
         }
 
     built = receipts.completion_evidence_from_worktree(
