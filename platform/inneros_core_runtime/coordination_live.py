@@ -708,6 +708,21 @@ def create_ops_task(
     doc["execution_binding_preview"] = binding_preview
     doc["owner_execution_summary"] = owner_summary
     try:
+        from inneros_core_runtime import project_dossiers as pdoss
+
+        pid = str(doc.get("project_id") or doc.get("related_project") or "").strip()
+        wbr = str(doc.get("work_branch") or "").strip()
+        if pid and wbr:
+            pdoss.register_project_branch(
+                pid,
+                branch=wbr,
+                repo=str(doc.get("repo") or ""),
+                task_id=tid,
+                status=str(doc.get("status") or "queued"),
+            )
+    except Exception:
+        pass
+    try:
         from inneros_core_runtime import ide_agent_fabric as iaf
 
         iaf.log_project_activity(
