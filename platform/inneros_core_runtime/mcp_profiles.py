@@ -448,7 +448,7 @@ PROFILES: dict[str, dict[str, Any]] = {
     "coordination": {
         "label": "RACB coordinación multiagente",
         "model_minimum": "small",
-        "max_tools": 28,
+        "max_tools": 30,
         "tools": [
             "a2a_status",
             "a2a_agent_cards",
