@@ -7875,6 +7875,183 @@ def owner_vault_materialize_project_env(namespace: str, bindings: dict[str, str]
 
 
 @mcp.tool
+def owner_vault_list_secrets(category: str = "", actor: str = "RAFAEL") -> dict[str, Any]:
+    """Lista claves guardadas en tu bóveda (Intel/Mongo cifrado). Nunca devuelve el valor del secreto."""
+    from inneros_core_runtime import owner_vault
+
+    return owner_vault.list_owner_credentials(category=category, reveal=False, actor=actor)
+
+
+@mcp.tool
+def owner_vault_summary(actor: str = "RAFAEL") -> dict[str, Any]:
+    """Resumen por categoría de secretos del owner — para celular/ChatGPT sin exponer valores."""
+    from inneros_core_runtime import owner_vault
+
+    return owner_vault.get_owner_vault_summary(actor=actor)
+
+
+@mcp.tool
+def upsert_project_dossier(
+    project_id: str,
+    summary: str = "",
+    rolling_context: str = "",
+    display_name: str = "",
+    active_blockers: list[str] | None = None,
+    repos: list[str] | None = None,
+    notion_page_url: str = "",
+    preferred_execution_tier: str = "",
+    local_agent_notes: str = "",
+    external_agent_notes: str = "",
+    actor: str = "RAFAEL",
+) -> dict[str, Any]:
+    """Guarda memoria compacta del proyecto (Mongo Intel) para no repasar chats en cada IDE."""
+    from inneros_core_runtime import project_dossiers
+
+    return project_dossiers.upsert_project_dossier(
+        project_id,
+        display_name=display_name,
+        summary=summary,
+        rolling_context=rolling_context,
+        active_blockers=active_blockers,
+        repos=repos,
+        notion_page_url=notion_page_url,
+        preferred_execution_tier=preferred_execution_tier,
+        local_agent_notes=local_agent_notes,
+        external_agent_notes=external_agent_notes,
+        actor=actor,
+    )
+
+
+@mcp.tool
+def get_project_handoff(project_id: str, ops_limit: int = 8) -> dict[str, Any]:
+    """Paquete corto para Antigravity/Cursor/Codex: contexto + OPS abiertas + dónde viven datos/Vultr."""
+    from inneros_core_runtime import project_dossiers
+
+    return project_dossiers.get_project_handoff(project_id, ops_limit=ops_limit)
+
+
+@mcp.tool
+def get_coordination_topology() -> dict[str, Any]:
+    """Dónde corre MCP/Mongo hoy y cómo encaja el espejo opcional en Vultr (INNEROS_VULTR_MCP_URL)."""
+    from inneros_core_runtime import project_dossiers
+
+    return {"ok": True, "topology": project_dossiers._coordination_topology()}
+
+
+@mcp.tool
+def agent_context_bootstrap(
+    agent_id: str,
+    task_id: str = "",
+    project_id: str = "",
+    repo: str = "",
+    context_budget_chars: int = 12000,
+) -> dict[str, Any]:
+    """agent.context.bootstrap.v1 — paquete universal de continuidad (task-scoped, fuentes verificables)."""
+    from inneros_core_runtime import agent_context_bootstrap as acb
+
+    return acb.bootstrap(
+        agent_id=agent_id,
+        task_id=task_id,
+        project_id=project_id,
+        repo=repo,
+        context_budget_chars=context_budget_chars,
+    )
+
+
+@mcp.tool
+def inneros_resume_ops_task(
+    task_id: str,
+    agent_id: str = "antigravity",
+    local_first: bool = True,
+    host: str = "",
+    node: str = "",
+    ide_surface: str = "ide",
+    windows_host_id: str = "",
+) -> dict[str, Any]:
+    """inneros.resume_ops_task.v1 — frase única Antigravity/Cursor/Codex/Meta en Intel/AMD/Windows."""
+    from inneros_core_runtime import ide_agent_fabric as iaf
+
+    return iaf.resume_ops_task(
+        task_id=task_id,
+        agent_id=agent_id,
+        local_first=local_first,
+        host=host,
+        node=node,
+        ide_surface=ide_surface,
+        windows_host_id=windows_host_id,
+    )
+
+
+@mcp.tool
+def register_ide_work_session(
+    agent_id: str,
+    project_id: str = "",
+    task_id: str = "",
+    repo: str = "",
+    host: str = "",
+    node: str = "",
+    ide_surface: str = "ide",
+    windows_host_id: str = "",
+) -> dict[str, Any]:
+    """Registra sesión IDE/CLI (laptop Windows, Intel, AMD) en el proyecto activo."""
+    from inneros_core_runtime import ide_agent_fabric as iaf
+
+    return iaf.register_ide_work_session(
+        agent_id=agent_id,
+        project_id=project_id,
+        task_id=task_id,
+        repo=repo,
+        host=host,
+        node=node,
+        ide_surface=ide_surface,
+        windows_host_id=windows_host_id,
+    )
+
+
+@mcp.tool
+def ide_agent_fabric_status() -> dict[str, Any]:
+    """Estado del tejido IDE: sesiones activas, nodos, puente Windows."""
+    from inneros_core_runtime import ide_agent_fabric as iaf
+
+    return iaf.fabric_status()
+
+
+@mcp.tool
+def agent_context_checkpoint(
+    agent_id: str,
+    task_id: str,
+    phase: str,
+    status: str,
+    next_action: str,
+    project_id: str = "",
+    repo: str = "",
+    files_touched: list[str] | None = None,
+    blockers: list[str] | None = None,
+    notes: str = "",
+    quality_score: float | None = None,
+    provider_usage: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Checkpoint incremental al cerrar fase — reanudar sin chat previo."""
+    from inneros_core_runtime import agent_context_bootstrap as acb
+
+    usage = dict(provider_usage) if provider_usage else None
+    return acb.save_checkpoint(
+        agent_id=agent_id,
+        task_id=task_id,
+        phase=phase,
+        status=status,
+        next_action=next_action,
+        project_id=project_id,
+        repo=repo,
+        files_touched=files_touched,
+        blockers=blockers,
+        notes=notes,
+        quality_score=quality_score,
+        provider_usage=usage,
+    )
+
+
+@mcp.tool
 def ide_task_bridge_status() -> dict[str, Any]:
     """IDE/A2A bridge status; delivery is not execution."""
     from inneros_core_runtime import ide_task_bridge

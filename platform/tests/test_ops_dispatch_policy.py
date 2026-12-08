@@ -42,6 +42,13 @@ class OpsDispatchPolicyTests(unittest.TestCase):
         self.assertTrue(out.get("do_not_auto_dispatch"))
         self.assertEqual(out.get("preferred_model"), "local-first-handoff")
 
+    def test_no_external_spend_flag(self) -> None:
+        task = {"payload": {"no_external_spend": True}, "assignee": "antigravity", "task_class": "coding"}
+        self.assertTrue(odp.task_forbids_paid_cloud(task))
+        out = odp.apply_dispatch_policy(task)
+        self.assertEqual(out.get("preferred_model"), "local-first-handoff")
+        self.assertTrue((out.get("payload") or {}).get("skip_antigravity_subscription_bounded"))
+
     def test_interactive_local_alert_not_external_spend(self) -> None:
         env = {
             "task_id": "ops_x",

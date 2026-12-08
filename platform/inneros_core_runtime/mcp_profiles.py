@@ -7,7 +7,7 @@ from typing import Any
 from inneros_core_runtime.capability_registry import catalog_fingerprint, log_routing_trace
 from inneros_core_runtime.mcp_catalog import tool_catalog
 
-PROFILES_VERSION = "1.4.13"
+PROFILES_VERSION = "1.4.16"
 
 # Toolsets pequeños — no reemplazan tools/list global
 PROFILES: dict[str, dict[str, Any]] = {
@@ -15,7 +15,7 @@ PROFILES: dict[str, dict[str, Any]] = {
     "chatgpt_compact": {
         "label": "ChatGPT bootstrap compacto — descubrir, coordinar y enrutar",
         "model_minimum": "small",
-        "max_tools": 25,
+        "max_tools": 32,
         "tools": [
             "mcp_version",
             "diagnose_mcp_session",
@@ -30,6 +30,13 @@ PROFILES: dict[str, dict[str, Any]] = {
             "poll_agent_inbox",
             "list_ops_tasks",
             "create_ops_task",
+            "get_project_handoff",
+            "upsert_project_dossier",
+            "get_coordination_topology",
+            "agent_context_bootstrap",
+            "agent_context_checkpoint",
+            "inneros_resume_ops_task",
+            "register_ide_work_session",
             "create_agent_message",
             "a2a_status",
             "a2a_agent_cards",
@@ -49,12 +56,20 @@ PROFILES: dict[str, dict[str, Any]] = {
     "ide_ops": {
         "label": "IDE externos",
         "model_minimum": "medium",
-        "max_tools": 25,
+        "max_tools": 32,
         "tools": [
             "mcp_version",
             "diagnose_mcp_session",
             "list_ops_tasks",
             "get_coordination_live",
+            "get_project_handoff",
+            "agent_context_bootstrap",
+            "agent_context_checkpoint",
+            "inneros_resume_ops_task",
+            "register_ide_work_session",
+            "ide_agent_fabric_status",
+            "get_coordination_topology",
+            "owner_vault_summary",
             "create_agent_message",
             "poll_agent_inbox",
             "identify_agent_session",
@@ -81,13 +96,16 @@ PROFILES: dict[str, dict[str, Any]] = {
     "owner_vault": {
         "label": "Owner Vault secure secret bridge",
         "model_minimum": "medium",
-        "max_tools": 6,
+        "max_tools": 10,
         "tools": [
             "mcp_version",
             "diagnose_mcp_session",
             "owner_vault_store_secret",
             "owner_vault_secret_status",
+            "owner_vault_list_secrets",
+            "owner_vault_summary",
             "owner_vault_materialize_project_env",
+            "get_coordination_topology",
             "create_agent_message",
         ],
     },
@@ -430,7 +448,7 @@ PROFILES: dict[str, dict[str, Any]] = {
     "coordination": {
         "label": "RACB coordinación multiagente",
         "model_minimum": "small",
-        "max_tools": 25,
+        "max_tools": 28,
         "tools": [
             "a2a_status",
             "a2a_agent_cards",
@@ -444,6 +462,11 @@ PROFILES: dict[str, dict[str, Any]] = {
             "create_agent_message",
             "list_ops_tasks",
             "create_ops_task",
+            "get_project_handoff",
+            "upsert_project_dossier",
+            "get_coordination_topology",
+            "agent_context_bootstrap",
+            "agent_context_checkpoint",
             "update_ops_task_state",
             "heartbeat_ops_task",
             "complete_ops_task",
@@ -1414,6 +1437,10 @@ PROFILES: dict[str, dict[str, Any]] = {
             "get_agent_catalog",
             "agent_hackathon_status",
             "agent_hackathon_scan_emails",
+            "refresh_funding_opportunities_inbox",
+            "list_funding_opportunities_inbox",
+            "set_funding_opportunity_status",
+            "get_local_fleet_capability_report",
             "agent_funding_status",
             "agent_funding_scan_emails",
             "agent_funding_register_from_email",

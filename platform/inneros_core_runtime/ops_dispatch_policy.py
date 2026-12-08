@@ -103,6 +103,10 @@ def task_forbids_paid_cloud(task: dict[str, Any]) -> bool:
         return True
     if _payload_bool(task, "no_paid_external_spend") is True:
         return True
+    if _payload_bool(task, "no_external_spend") is True:
+        return True
+    if _payload_bool(task, "no_paid_spend") is True:
+        return True
     policy = str(task.get("execution_policy") or "").strip().lower()
     if policy in {"local_first", "local-only", "local_only"}:
         payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
@@ -221,10 +225,16 @@ def apply_dispatch_policy(task: dict[str, Any]) -> dict[str, Any]:
     if task_forbids_paid_cloud(doc):
         payload.setdefault("allow_cloud_inference", False)
         payload["local_inference_only"] = True
+        payload.setdefault("no_external_spend", True)
         doc["execution_policy"] = doc.get("execution_policy") or "local_first"
         model = resolve_preferred_model(doc, provider)
         doc["preferred_model"] = model
         doc["effective_model"] = model
+        tclass = str(doc.get("task_class") or "").lower()
+        if tclass in {"coding", "implementation"} and provider in {"antigravity", "cursor", "codex"}:
+            payload.setdefault("interactive_handoff_only", True)
+            payload.setdefault("skip_antigravity_subscription_bounded", True)
+            doc["do_not_auto_dispatch"] = doc.get("do_not_auto_dispatch", True)
 
     if is_host_service_deploy_task(doc):
         payload["host_service_deploy"] = True
@@ -253,7 +263,7 @@ def apply_dispatch_policy(task: dict[str, Any]) -> dict[str, Any]:
             doc["execution_node"] = node
 
     doc["payload"] = payload
-    doc["dispatch_policy_revision"] = "20261207-v1"
+    doc["dispatch_policy_revision"] = "20261207-v2"
     return doc
 
 
