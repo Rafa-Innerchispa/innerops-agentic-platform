@@ -1430,7 +1430,7 @@ PROFILES: dict[str, dict[str, Any]] = {
     "hackathon_funding": {
         "label": "Hackathons + créditos/grants — correo + registry",
         "model_minimum": "medium",
-        "max_tools": 36,
+        "max_tools": 40,
         "tools": [
             "route_agent_request",
             "resolve_agent",
