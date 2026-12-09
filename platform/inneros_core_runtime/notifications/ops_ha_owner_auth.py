@@ -250,9 +250,20 @@ def apply_owner_decision(
             "authorize_result": auth,
             "note": "decision_recorded_ops_task_missing",
         }
+    grant_out: dict[str, Any] = {"skipped": "auth_failed"}
     binding_retry: dict[str, Any] = {"skipped": "not_run"}
     autopilot: dict[str, Any] = {"skipped": "not_run"}
     if auth.get("ok"):
+        try:
+            from inneros_core_runtime import ops_owner_approval_ha as oah
+
+            grant_out = oah.ensure_grant_after_owner_authorization(
+                task_id,
+                owner_actor=owner_actor,
+                channel=channel,
+            )
+        except Exception as exc:
+            grant_out = {"ok": False, "error": str(exc)[:300]}
         try:
             from inneros_core_runtime import ops_headless_binding_retry as ohbr
 
@@ -271,6 +282,7 @@ def apply_owner_decision(
         "decision": "approve",
         "authorized": bool(auth.get("ok")),
         "authorize_result": auth,
+        "owner_grant": grant_out,
         "binding_retry": binding_retry,
         "autopilot": autopilot,
     }

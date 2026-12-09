@@ -6,7 +6,7 @@ import hashlib
 import hmac
 import os
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from inneros_core_runtime.coordination_live import OPS_TASKS_COL
@@ -366,6 +366,56 @@ def reject_owner_scope(
     return {"ok": True, "task_id": tid, "status": "rejected"}
 
 
+def ensure_grant_after_owner_authorization(
+    task_id: str,
+    *,
+    owner_actor: str = "RAFAEL",
+    channel: str = "owner_approve",
+) -> dict[str, Any]:
+    """Persist durable spend ceilings when the owner approved — required before Codex/Cursor CLI."""
+    tid = (task_id or "").strip()
+    if not tid:
+        return {"ok": False, "error": "task_id_required"}
+    db = mongo_store.get_db()
+    task = db[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or {}
+    if not task.get("owner_authorized_at"):
+        return {"ok": False, "skipped": "not_owner_authorized", "task_id": tid}
+    if _latest_grant(tid):
+        return {"ok": True, "skipped": "grant_exists", "task_id": tid}
+    prov = eb.normalize_provider(task.get("assignee") or task.get("preferred_provider") or "")
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    budget_est = payload.get("budget_estimate") if isinstance(payload.get("budget_estimate"), dict) else {}
+    usd_limit = _budget_field(budget_est.get("usd_max"))
+    if usd_limit is None:
+        usd_limit = _budget_field(budget_est.get("usd_min"))
+    token_limit = _budget_field(budget_est.get("token_limit"))
+    credit_limit = _budget_field(budget_est.get("credit_limit"))
+    no_new_spend = payload.get("no_new_spend") is True or payload.get("no_external_spend") is True
+    if no_new_spend:
+        token_limit = int(token_limit) if token_limit is not None else 2_000_000
+        credit_limit = credit_limit if credit_limit is not None else 1.0
+        usd_limit = None
+    else:
+        usd_limit = float(usd_limit) if usd_limit is not None else 10.0
+        token_limit = int(token_limit) if token_limit is not None else 500_000
+    expires_at = budget_est.get("expires_at")
+    if not expires_at:
+        expires_at = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
+    return record_owner_grant(
+        tid,
+        owner_actor=owner_actor or str(task.get("owner_authorized_by") or "RAFAEL"),
+        channel=channel or str(task.get("owner_authorization_channel") or "owner_approve"),
+        usd_limit=usd_limit,
+        token_limit=token_limit,
+        credit_limit=credit_limit,
+        expires_at=str(expires_at) if expires_at else None,
+        provider=prov or None,
+        model=str(task.get("preferred_model") or task.get("effective_model") or "").strip() or None,
+        scope_note="auto_grant_on_owner_authorization",
+        idempotency_key=f"owner-auth|{tid}",
+    )
+
+
 def paid_execution_allowed(task_id: str, *, provider: str = "") -> dict[str, Any]:
     """Fail-closed: paid provider CLI requires durable owner grant + authorization timestamp."""
     tid = (task_id or "").strip()
@@ -379,6 +429,13 @@ def paid_execution_allowed(task_id: str, *, provider: str = "") -> dict[str, Any
     if not task.get("owner_authorized_at"):
         return {"allowed": False, "error": "owner_authorization_not_recorded", "task_id": tid}
     grant = _latest_grant(tid)
+    if not grant and task.get("owner_authorized_at"):
+        ensure_grant_after_owner_authorization(
+            tid,
+            owner_actor=str(task.get("owner_authorized_by") or "RAFAEL"),
+            channel=str(task.get("owner_authorization_channel") or "owner_approve"),
+        )
+        grant = _latest_grant(tid)
     if not grant:
         return {
             "allowed": False,
