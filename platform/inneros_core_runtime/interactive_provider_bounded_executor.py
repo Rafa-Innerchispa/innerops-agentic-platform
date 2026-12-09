@@ -134,6 +134,21 @@ def _model_exec_allowed(provider: str) -> bool:
     return False
 
 
+def owner_authorized_paid_model_exec(task: dict[str, Any], provider: str) -> bool:
+    """Owner approval + durable grant on the OPS record enables provider CLI without global env flags."""
+    prov = (provider or "").strip().lower()
+    if _model_exec_allowed(prov):
+        return True
+    tid = str(task.get("task_id") or "").strip()
+    if not tid or not task.get("owner_authorized_at"):
+        return False
+    if prov not in {"codex", "antigravity"}:
+        return False
+    from inneros_core_runtime import ops_owner_approval_ha as oah
+
+    return bool(oah.paid_execution_allowed(tid, provider=prov).get("allowed"))
+
+
 def _git_commit_worktree(worktree: Path, message: str) -> dict[str, Any]:
     try:
         status = subprocess.run(
@@ -336,7 +351,7 @@ def execute_claimed_task(task_id: str, provider: str) -> dict[str, Any]:
             transport="temporal_bounded_executor",
             extra={**journal_extra, "execution_verification_class": EXECUTION_SYNTHETIC_CANARY},
         )
-    elif prov == "codex" and _model_exec_allowed("codex"):
+    elif prov == "codex" and owner_authorized_paid_model_exec(task, prov):
         from inneros_core_runtime import ops_owner_approval_ha as oah
 
         grant = oah.paid_execution_allowed(tid, provider=prov)

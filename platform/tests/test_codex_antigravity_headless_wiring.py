@@ -19,6 +19,20 @@ from inneros_core_runtime import ops_model_execution_journal as omj
 
 
 class CodexAntigravityWiringTests(unittest.TestCase):
+    def test_owner_authorized_grant_enables_codex_without_global_env(self) -> None:
+        task = {
+            "task_id": "ops_codex_owner",
+            "owner_authorized_at": "2026-12-09T02:00:00+00:00",
+            "assignee": "codex",
+        }
+        with patch.dict(os.environ, {}, clear=False):
+            self.assertFalse(ipbe._model_exec_allowed("codex"))
+            with patch(
+                "inneros_core_runtime.ops_owner_approval_ha.paid_execution_allowed",
+                return_value={"allowed": True, "grant_id": "grant_test"},
+            ):
+                self.assertTrue(ipbe.owner_authorized_paid_model_exec(task, "codex"))
+
     def test_innocuous_canary_requires_authenticated_payload(self) -> None:
         loose = {"title": "canary", "objective": "write docs/CODEX_CANARY.md only"}
         self.assertFalse(ipbe.is_innocuous_canary_task(loose, "codex"))

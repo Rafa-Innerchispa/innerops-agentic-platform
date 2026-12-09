@@ -250,10 +250,17 @@ def apply_owner_decision(
             "authorize_result": auth,
             "note": "decision_recorded_ops_task_missing",
         }
+    binding_retry: dict[str, Any] = {"skipped": "not_run"}
     autopilot: dict[str, Any] = {"skipped": "not_run"}
     if auth.get("ok"):
         try:
-            from inneros_core_runtime import ops_post_owner_autopilot as autop
+            from inneros_core_runtime import ops_headless_binding_retry as ohbr
+
+            binding_retry = ohbr.reopen_and_respawn_headless(task_id)
+        except Exception as exc:
+            binding_retry = {"ok": False, "error": str(exc)[:300]}
+        try:
+            from inneros_core_runtime.notifications import ops_post_owner_autopilot as autop
 
             autopilot = autop.try_finish_after_owner_auth(task_id)
         except Exception as exc:
@@ -264,6 +271,7 @@ def apply_owner_decision(
         "decision": "approve",
         "authorized": bool(auth.get("ok")),
         "authorize_result": auth,
+        "binding_retry": binding_retry,
         "autopilot": autopilot,
     }
 
