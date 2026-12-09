@@ -11,19 +11,31 @@ from raphiia_openai import mongo_store
 _BINDING_MARKERS = ("blocked_execution_not_wired",)
 
 
+def _binding_evidence_blob(task: dict[str, Any]) -> str:
+    ev = task.get("evidence") if isinstance(task.get("evidence"), dict) else {}
+    agent = ev.get("agent_result") if isinstance(ev.get("agent_result"), dict) else {}
+    parts = [
+        str(ev.get("blocked_reason") or ""),
+        str(ev.get("notes") or ""),
+        str(ev.get("blocker") or ""),
+        str(agent.get("blocked_reason") or ""),
+        str(agent.get("notes") or ""),
+        str(agent.get("response") or ""),
+    ]
+    journal = task.get("model_execution_journal") if isinstance(task.get("model_execution_journal"), list) else []
+    for row in journal[-3:]:
+        if isinstance(row, dict):
+            parts.append(str(row.get("blocked_reason") or ""))
+    return " ".join(parts).lower()
+
+
 def _binding_only_failure(task: dict[str, Any]) -> bool:
-    if str(task.get("status") or "").lower() != "failed":
+    status = str(task.get("status") or "").lower()
+    if status not in {"failed", "blocked"}:
         return False
     if not task.get("owner_authorized_at") or not task.get("claim_token"):
         return False
-    ev = task.get("evidence") if isinstance(task.get("evidence"), dict) else {}
-    blob = " ".join(
-        [
-            str(ev.get("blocked_reason") or ""),
-            str(ev.get("notes") or ""),
-            str(ev.get("blocker") or ""),
-        ]
-    ).lower()
+    blob = _binding_evidence_blob(task)
     return any(m in blob for m in _BINDING_MARKERS)
 
 

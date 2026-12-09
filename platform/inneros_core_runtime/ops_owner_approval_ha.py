@@ -110,12 +110,26 @@ def _parse_utc_instant(value: Any) -> datetime | None:
         return None
 
 
+def _journal_row_billable(row: dict[str, Any]) -> bool:
+    """Only rows with durable usage count toward grant consumption ceilings."""
+    usage = row.get("usage")
+    if isinstance(usage, dict):
+        return True
+    if usage is not None:
+        return True
+    return False
+
+
 def _journal_cost_observed(task: dict[str, Any]) -> dict[str, Any]:
     journal = task.get("model_execution_journal") if isinstance(task.get("model_execution_journal"), list) else []
     tokens_in = tokens_out = 0
     usd_observed: float | None = None
     credits_observed: float | None = None
+    billable_entries = 0
     for row in journal:
+        if not isinstance(row, dict) or not _journal_row_billable(row):
+            continue
+        billable_entries += 1
         usage = row.get("usage") if isinstance(row.get("usage"), dict) else {}
         tokens_in += int(usage.get("input_tokens") or usage.get("prompt_tokens") or 0)
         tokens_out += int(usage.get("output_tokens") or usage.get("completion_tokens") or 0)
@@ -125,7 +139,7 @@ def _journal_cost_observed(task: dict[str, Any]) -> dict[str, Any]:
             credits_observed = (credits_observed or 0.0) + float(usage["credits"])
     total_tokens = tokens_in + tokens_out
     return {
-        "journal_entries": len(journal),
+        "journal_entries": billable_entries,
         "tokens_input_observed": tokens_in or None,
         "tokens_output_observed": tokens_out or None,
         "tokens_total_observed": total_tokens or None,

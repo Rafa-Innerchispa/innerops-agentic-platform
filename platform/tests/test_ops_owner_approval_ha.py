@@ -103,6 +103,35 @@ def test_paid_execution_blocked_when_grant_limits_null():
     assert out["error"] == "owner_grant_limits_required"
 
 
+def test_paid_execution_allowed_when_journal_only_blocked_stubs():
+    task = {
+        "task_id": "ops_paid",
+        "assignee": "codex",
+        "owner_authorized_at": "2026-10-29T00:00:00Z",
+        "model_execution_journal": [
+            {"usage": None, "blocked_reason": "blocked_execution_not_wired"},
+            {"usage": None, "blocked_reason": "blocked_execution_not_wired"},
+        ],
+    }
+    grant = {
+        "grant_id": "g1",
+        "usd_limit": None,
+        "token_limit": 2_000_000,
+        "credit_limit": 1.0,
+        "expires_at": "2099-01-01T00:00:00+00:00",
+        "provider": "codex",
+    }
+    db = MagicMock()
+    tasks = MagicMock()
+    grants = MagicMock()
+    db.__getitem__.side_effect = lambda n: tasks if n == oah.OPS_TASKS_COL else grants
+    tasks.find_one.return_value = task
+    grants.find_one.return_value = grant
+    with patch.object(oah.mongo_store, "get_db", return_value=db):
+        out = oah.paid_execution_allowed("ops_paid", provider="codex")
+    assert out["allowed"] is True
+
+
 def test_paid_execution_allowed_with_limits_and_journal_under_cap():
     task = {
         "task_id": "ops_paid",
