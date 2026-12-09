@@ -714,7 +714,10 @@ def _registry_repo_profiles() -> dict[str, dict[str, Any]]:
         detected_profile = "node-tests" if (safe / "package.json").exists() else "python-tests"
         registered_profile = str(entry.get("allowed_commands_profile") or "").strip()
         known_profile = str(known.get("profile") or "").strip()
-        if registered_profile in {"python-tests", "node-tests"} and registered_profile != detected_profile and registered_profile != known_profile:
+        generic = {"python-tests", "node-tests"}
+        if known_profile and known_profile not in generic:
+            profile = known_profile
+        elif registered_profile in generic and registered_profile != detected_profile and registered_profile != known_profile:
             profile = detected_profile
         else:
             profile = registered_profile or known_profile or detected_profile
