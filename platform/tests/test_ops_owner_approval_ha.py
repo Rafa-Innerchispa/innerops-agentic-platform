@@ -24,22 +24,38 @@ def test_parse_budget_fields():
     assert parsed["credit_limit"] == 50.0
 
 
-def test_paid_execution_blocked_without_grant():
+def test_paid_execution_backfills_grant_when_owner_authorized():
     task = {
         "task_id": "ops_paid",
         "assignee": "codex",
         "owner_authorized_at": "2026-10-29T00:00:00Z",
+        "payload": {"no_new_spend": True},
     }
-    db = MagicMock()
-    tasks = MagicMock()
-    grants = MagicMock()
-    db.__getitem__.side_effect = lambda n: tasks if n == oah.OPS_TASKS_COL else grants
-    tasks.find_one.return_value = task
-    grants.find_one.return_value = None
-    with patch.object(oah.mongo_store, "get_db", return_value=db):
-        out = oah.paid_execution_allowed("ops_paid", provider="codex")
-    assert out["allowed"] is False
-    assert out["error"] == "owner_budget_grant_required"
+    grant_doc = {
+        "grant_id": "grant_auto",
+        "status": "active",
+        "token_limit": 2_000_000,
+        "credit_limit": 1.0,
+        "usd_limit": None,
+    }
+
+    def _find_grant(*_a, **_k):
+        return grant_doc
+
+    with patch.object(oah, "_latest_grant", side_effect=[None, grant_doc]):
+        with patch.object(
+            oah,
+            "ensure_grant_after_owner_authorization",
+            return_value={"ok": True, "grant_id": "grant_auto"},
+        ):
+            with patch.object(oah, "_grant_has_durable_ceiling", return_value=True):
+                with patch.object(oah, "_grant_expired", return_value=False):
+                    with patch.object(oah, "_grant_scope_mismatch", return_value=None):
+                        with patch.object(oah, "_consumption_exceeds_grant", return_value=None):
+                            with patch.object(oah.mongo_store, "get_db") as gdb:
+                                gdb.return_value.find_one.return_value = task
+                                out = oah.paid_execution_allowed("ops_paid", provider="codex")
+    assert out["allowed"] is True
 
 
 def test_record_grant_idempotent():
