@@ -100,6 +100,13 @@ def unlock_owner_autonomous_dispatch(task_id: str) -> dict[str, Any]:
 
     if odp.requires_ide_handoff_not_headless(task):
         return {"ok": False, "skipped": "interactive_handoff_only"}
+    if odp.studio_autonomous_after_owner_auth(task):
+        payload = dict(task.get("payload") or {})
+        payload.pop("interactive_handoff_only", None)
+        payload.pop("skip_antigravity_subscription_bounded", None)
+        payload["interaction_mode"] = "autonomous"
+        db[OPS_TASKS_COL].update_one({"task_id": task_id}, {"$set": {"payload": payload}})
+        task = db[OPS_TASKS_COL].find_one({"task_id": task_id}, {"_id": 0}) or task
     now = _utc_now()
     db[OPS_TASKS_COL].update_one(
         {"task_id": task_id},

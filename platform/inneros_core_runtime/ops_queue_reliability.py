@@ -91,12 +91,18 @@ def project_claimable_status(task_id: str) -> dict[str, Any]:
     if owner_dispatch_eligible(task):
         from inneros_core_runtime import ops_dispatch_policy as odp
 
-        handoff_only = odp.requires_ide_handoff_not_headless(task)
+        payload = dict(task.get("payload") or {})
+        if odp.is_studio_product_coding_task(task):
+            payload["interaction_mode"] = "autonomous"
+            payload.pop("interactive_handoff_only", None)
+            payload.pop("skip_antigravity_subscription_bounded", None)
+            patch["payload"] = payload
+            changed = True
+        handoff_only = odp.requires_ide_handoff_not_headless({**task, "payload": payload})
         if not handoff_only:
             if task.get("do_not_auto_dispatch"):
                 patch["do_not_auto_dispatch"] = False
                 changed = True
-            payload = dict(task.get("payload") or {})
             if payload.get("do_not_auto_dispatch"):
                 payload["do_not_auto_dispatch"] = False
                 patch["payload"] = payload
