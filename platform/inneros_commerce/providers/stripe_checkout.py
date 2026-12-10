@@ -40,6 +40,8 @@ class VerifiedCheckout:
 class StripeTransport(Protocol):
     def create_checkout_session(self, creds: StripeCredentials, params: dict[str, Any]) -> dict[str, Any]: ...
 
+    def create_payment_link(self, creds: StripeCredentials, params: dict[str, Any]) -> dict[str, Any]: ...
+
     def retrieve_checkout_session(
         self, creds: StripeCredentials, session_id: str
     ) -> dict[str, Any]: ...
@@ -50,6 +52,11 @@ class RealStripeTransport:
         stripe.api_key = creds.secret_key
         session = stripe.checkout.Session.create(**params)
         return session if isinstance(session, dict) else session.to_dict()
+
+    def create_payment_link(self, creds: StripeCredentials, params: dict[str, Any]) -> dict[str, Any]:
+        stripe.api_key = creds.secret_key
+        link = stripe.PaymentLink.create(**params)
+        return link if isinstance(link, dict) else link.to_dict()
 
     def retrieve_checkout_session(
         self, creds: StripeCredentials, session_id: str
@@ -91,6 +98,31 @@ class StripeCheckoutProvider:
             ],
         }
         return self.transport.create_checkout_session(creds, params)
+
+    def create_payment_link(
+        self, creds: StripeCredentials, req: CheckoutSessionRequest
+    ) -> dict[str, Any]:
+        amount_minor = minor_units(req.amount, req.currency)
+        meta = {
+            "order_id": req.order_id,
+            "payment_id": req.payment_id,
+            **req.metadata,
+        }
+        params: dict[str, Any] = {
+            "metadata": meta,
+            "line_items": [
+                {
+                    "price_data": {
+                        "currency": req.currency.lower(),
+                        "unit_amount": amount_minor,
+                        "product_data": {"name": f"Order {req.order_id}"},
+                    },
+                    "quantity": 1,
+                }
+            ],
+            "after_completion": {"type": "hosted_confirmation"},
+        }
+        return self.transport.create_payment_link(creds, params)
 
     def verify_webhook(
         self, creds: StripeCredentials, payload: bytes, signature_header: str

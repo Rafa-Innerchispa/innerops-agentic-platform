@@ -48,6 +48,14 @@ class StripeCheckoutBody(BaseModel):
     cancel_url: str
 
 
+class StripePaymentLinkBody(BaseModel):
+    order_id: str
+    tenant_id: str
+    environment: str = "test"
+    idempotency_key: str
+    queue_notification: bool = True
+
+
 @router.get("/health")
 def commerce_health() -> dict[str, Any]:
     svc = get_service()
@@ -102,6 +110,29 @@ def stripe_checkout(body: StripeCheckoutBody, request: Request) -> dict[str, Any
     if not result.get("ok"):
         raise HTTPException(400, result)
     return result
+
+
+@router.post("/stripe/payment-link")
+def stripe_payment_link(body: StripePaymentLinkBody, request: Request) -> dict[str, Any]:
+    if body.environment not in ("test", "live"):
+        raise HTTPException(400, "invalid_environment")
+    result = get_service().start_stripe_payment_link(
+        order_id=body.order_id,
+        tenant_id=body.tenant_id,
+        environment=body.environment,
+        idempotency_key=body.idempotency_key,
+        client_ip=request.client.host if request.client else "unknown",
+        queue_notification=body.queue_notification,
+    )
+    if not result.get("ok"):
+        raise HTTPException(400, result)
+    return result
+
+
+@router.get("/admin/payment-deliveries/pending")
+def pending_payment_deliveries(limit: int = 50) -> dict[str, Any]:
+    """Outbox for SMTP/WhatsApp workers — pending payment URLs (lab/staging)."""
+    return {"items": get_service().list_pending_payment_deliveries(limit=limit)}
 
 
 @router.post("/stripe/webhook/{environment}")

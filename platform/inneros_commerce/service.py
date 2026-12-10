@@ -216,7 +216,108 @@ class CommerceService:
             "checkout_url": session.get("url"),
             "payment_id": payment_id,
             "environment": environment,
+            "payment_channel": "checkout_session",
         }
+
+    def start_stripe_payment_link(
+        self,
+        *,
+        order_id: str,
+        tenant_id: str,
+        environment: str,
+        idempotency_key: str,
+        client_ip: str,
+        queue_notification: bool = True,
+    ) -> dict[str, Any]:
+        """Shareable Stripe Payment Link (no success/cancel URLs on merchant site)."""
+        if not self.store.payments_enabled():
+            return {"ok": False, "error": "payments_suspended"}
+
+        existing = self.store.get_payment_by_idempotency(idempotency_key)
+        if existing:
+            url = self.store.get_payment_delivery_url(existing["payment_id"])
+            return {
+                "ok": True,
+                "payment": existing,
+                "payment_url": url,
+                "idempotent": True,
+                "payment_channel": "payment_link",
+            }
+
+        order = self.store.get_order(order_id)
+        if not order or order["tenant_id"] != tenant_id:
+            return {"ok": False, "error": "order_not_found"}
+        if order["status"] not in (OrderStatus.PENDING_PAYMENT.value, OrderStatus.DRAFT.value):
+            return {"ok": False, "error": "order_not_payable"}
+        if order["seller_entity"] != SellerEntity.INNERCHISPA_LLC.value:
+            return {"ok": False, "error": "stripe_only_innerchispa_llc"}
+
+        creds = self.broker.stripe_credentials(environment)
+        if not creds:
+            return {"ok": False, "error": "stripe_credentials_missing"}
+
+        payment_id = self.store.new_payment_id()
+        now = _now()
+        payment_row = {
+            "payment_id": payment_id,
+            "order_id": order_id,
+            "provider": PaymentProvider.STRIPE.value,
+            "environment": environment,
+            "status": PaymentStatus.CREATED.value,
+            "expected_amount": str(order["total"]),
+            "expected_currency": order["currency"],
+            "idempotency_key": idempotency_key,
+            "created_at": now,
+            "updated_at": now,
+        }
+        with self.store.transaction() as conn:
+            self.store.create_payment(conn, payment_row)
+
+        link = self.stripe.create_payment_link(
+            creds,
+            CheckoutSessionRequest(
+                order_id=order_id,
+                payment_id=payment_id,
+                amount=order["total"],
+                currency=order["currency"],
+                buyer_email=order["buyer_email"] or "buyer@example.com",
+                success_url="https://checkout.stripe.com/placeholder",
+                cancel_url="https://checkout.stripe.com/placeholder",
+                metadata={
+                    "tenant_id": tenant_id,
+                    "seller_entity": order["seller_entity"],
+                    "payment_channel": "payment_link",
+                },
+            ),
+        )
+        link_id = link.get("id", "")
+        payment_url = link.get("url", "")
+        with self.store.transaction() as conn:
+            self.store.update_payment_status(
+                conn, payment_id, PaymentStatus.PENDING, provider_ref=link_id
+            )
+            if queue_notification and payment_url:
+                self.store.enqueue_payment_delivery(
+                    conn,
+                    order_id=order_id,
+                    payment_id=payment_id,
+                    recipient=order["buyer_email"] or "",
+                    payment_url=payment_url,
+                    channel="email",
+                )
+
+        return {
+            "ok": True,
+            "payment_link_id": link_id,
+            "payment_url": payment_url,
+            "payment_id": payment_id,
+            "environment": environment,
+            "payment_channel": "payment_link",
+            "delivery_queued": bool(queue_notification and payment_url),
+        }
+
+    def list_pending_payment_deliveries(self, *, limit: int = 50) -> list[dict[str, Any]]:
+        return self.store.list_pending_payment_deliveries(limit=limit)
 
     def handle_stripe_webhook(
         self,

@@ -58,6 +58,22 @@ class FakeStripeTransport:
     def retrieve_checkout_session(self, creds: StripeCredentials, session_id: str) -> dict[str, Any]:
         return dict(self.sessions[session_id])
 
+    def create_payment_link(self, creds: StripeCredentials, params: dict[str, Any]) -> dict[str, Any]:
+        self._counter += 1
+        lid = f"plink_test_{self._counter}"
+        amount = params["line_items"][0]["price_data"]["unit_amount"]
+        meta = params.get("metadata", {})
+        url = f"https://pay.stripe.test/{lid}"
+        self.sessions[lid] = {
+            "id": lid,
+            "url": url,
+            "amount_total": amount,
+            "currency": params["line_items"][0]["price_data"]["currency"].upper(),
+            "payment_status": "paid",
+            "metadata": meta,
+        }
+        return {"id": lid, "url": url, "metadata": meta}
+
 
 @pytest.fixture
 def broker() -> MapCredentialBroker:
@@ -193,6 +209,40 @@ def test_valid_payment_flow(commerce: CommerceService, broker: MapCredentialBrok
 
     rec = commerce.reconcile_order(order_id, "innerchispa")
     assert rec and rec["status"] == "fulfilled"
+
+
+def test_stripe_payment_link_queues_delivery(commerce: CommerceService) -> None:
+    created = commerce.create_order(
+        seller_entity=SellerEntity.INNERCHISPA_LLC,
+        tenant_id="innerchispa",
+        lines=_lines(),
+        buyer_email="link-buyer@example.com",
+        terms_version="gov03-v0.1",
+        client_ip="10.0.0.20",
+    )
+    order_id = created["order"]["order_id"]
+    link = commerce.start_stripe_payment_link(
+        order_id=order_id,
+        tenant_id="innerchispa",
+        environment="test",
+        idempotency_key="idem-plink-1",
+        client_ip="10.0.0.20",
+    )
+    assert link["ok"]
+    assert link["payment_channel"] == "payment_link"
+    assert link["payment_url"].startswith("https://pay.stripe.test/")
+    pending = commerce.list_pending_payment_deliveries()
+    assert any(p["order_id"] == order_id and p["recipient"] == "link-buyer@example.com" for p in pending)
+
+    again = commerce.start_stripe_payment_link(
+        order_id=order_id,
+        tenant_id="innerchispa",
+        environment="test",
+        idempotency_key="idem-plink-1",
+        client_ip="10.0.0.20",
+    )
+    assert again.get("idempotent") is True
+    assert again["payment_url"] == link["payment_url"]
 
 
 def test_rejected_guardian_price_tamper(commerce: CommerceService) -> None:

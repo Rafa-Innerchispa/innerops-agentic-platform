@@ -18,6 +18,8 @@
 | GET | `/api/commerce/catalog/{seller_entity}` | Catálogo autorizado (`ent_innerchispa`, `ent_pcdoctor`) |
 | POST | `/api/commerce/orders` | Crea pedido; body `seller_entity`, `tenant_id`, `lines[]`, `buyer_email`, `terms_version`; opcional `client_total` (tamper → 403) |
 | POST | `/api/commerce/stripe/checkout` | Sesión Checkout; `environment`: `test` \| `live`, `idempotency_key` obligatorio |
+| POST | `/api/commerce/stripe/payment-link` | URL compartible (cotización/WhatsApp); encola envío email en outbox |
+| GET | `/api/commerce/admin/payment-deliveries/pending` | Cola `pending` para worker SMTP2GO (staging) |
 | POST | `/api/commerce/stripe/webhook/{environment}` | Stripe → plataforma (raw body + `Stripe-Signature`) |
 | GET | `/api/commerce/orders/{order_id}?tenant_id=` | Estado reconciliación |
 | GET | `/api/commerce/entitlements?tenant_id=` | Entitlements tras fulfillment |
