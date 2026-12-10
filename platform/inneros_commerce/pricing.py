@@ -18,17 +18,24 @@ class PricingEngine:
         tenant_id: str,
         lines: list[CartLine],
         tax_rate: Decimal | None = None,
+        intent: str = "checkout",
     ) -> OrderQuote:
         if not lines:
             raise ValueError("empty_cart")
+        if intent not in ("checkout", "order", "quote"):
+            raise ValueError("invalid_intent")
         currency: str | None = None
         priced: list[PricedLine] = []
         for line in lines:
             if line.quantity < 1 or line.quantity > 99:
                 raise ValueError("invalid_quantity")
             item = self.catalog.assert_seller_match(line.sku, seller_entity)
-            if not item.allows_checkout():
+            if intent == "checkout" and not item.allows_checkout():
                 raise PermissionError("checkout_not_enabled")
+            if intent == "order" and not item.allows_pending_order():
+                raise PermissionError("order_not_allowed")
+            if intent == "quote" and not item.allows_quote_request():
+                raise PermissionError("quote_not_allowed")
             if item.inventory is not None and line.quantity > item.inventory:
                 raise ValueError("insufficient_inventory")
             if currency is None:

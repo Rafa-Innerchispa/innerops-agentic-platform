@@ -30,6 +30,7 @@ def _cors_origins() -> list[str]:
 
 
 def create_app() -> FastAPI:
+    os.environ.setdefault("INNEROS_COMMERCE_STOREFRONT_MODE", "launch")
     db_path = os.environ.get("INNEROS_COMMERCE_DB_PATH")
     store = CommerceStore(db_path) if db_path else CommerceStore()
     set_service(CommerceService(store=store, use_owner_vault=True))
