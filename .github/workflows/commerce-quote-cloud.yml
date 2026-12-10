@@ -1,0 +1,37 @@
+name: Commerce quote-only cloud
+on:
+  pull_request:
+    paths:
+      - 'platform/inneros_commerce/**'
+      - 'platform/tests/test_commerce_*.py'
+      - 'deploy/commerce-api/**'
+      - '.github/workflows/commerce-quote-cloud.yml'
+  push:
+    branches: [codex/access-one-commerce-vultr]
+permissions:
+  contents: read
+jobs:
+  commerce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r deploy/commerce-api/requirements-cloud.txt pytest httpx
+      - name: Run isolated commerce regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          gate="$RUNNER_TEMP/commerce-quote-gate"
+          mkdir -p "$gate/platform/inneros_core_runtime" "$gate/platform/tests"
+          cp -R platform/inneros_commerce "$gate/platform/"
+          cp platform/inneros_core_runtime/{__init__,product_modules}.py "$gate/platform/inneros_core_runtime/"
+          cp platform/tests/test_commerce_*.py "$gate/platform/tests/"
+          cd "$gate/platform/tests"
+          python -m pytest test_commerce_*.py -q
+      - name: Build constrained runtime
+        run: docker build -f deploy/commerce-api/Dockerfile -t commerce-quote:test .
