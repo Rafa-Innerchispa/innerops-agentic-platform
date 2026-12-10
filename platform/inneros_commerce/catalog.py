@@ -79,10 +79,16 @@ class CatalogService:
         return self._items.get(sku)
 
     def list_for_seller(
-        self, seller: SellerEntity, *, public_offer: bool = False
+        self,
+        seller: SellerEntity,
+        *,
+        public_offer: bool = False,
+        storefront_browse: bool = False,
     ) -> list[CatalogItem]:
         out = [i for i in self._items.values() if i.seller_entity == seller]
-        if public_offer:
+        if storefront_browse:
+            out = [i for i in out if i.commercial_status is not CommercialStatus.INTERNAL]
+        elif public_offer:
             out = [i for i in out if i.commercial_status is not CommercialStatus.INTERNAL]
             out = [i for i in out if i.metadata.get("publicar_web") is not False]
         return sorted(out, key=lambda x: x.sku)

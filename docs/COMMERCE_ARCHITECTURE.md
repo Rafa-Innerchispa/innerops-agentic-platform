@@ -35,6 +35,10 @@ El núcleo de coordinación InnerOS (**MCP 8102**, Temporal, Mongo, ops runners)
 
 Datafast/homologación página segura es carril **PC Doctor / Ecuador**. InnerChispa LLC puede operar **Stripe Payment Link** sin esperar Datafast. La web “muy segura” sigue en roadmap Codex; el cobro no tiene por qué bloquearse en el formulario propio.
 
+## Despliegue cloud + hosting + failover
+
+Ver **`docs/COMMERCE_DEPLOY.md`**: vitrina estática en hosting, API en Vultr (Docker), segundo `apiBases` en `config.local.js` hacia AMD/Tailscale. El buyer paga en Stripe aunque el sitio estático falle si ya tiene el link.
+
 ## Anti-fraude (superficie mínima)
 
 - Catálogo en prod: `checkout_enabled` off hasta owner

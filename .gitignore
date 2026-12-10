@@ -14,3 +14,4 @@ worktrees/
 workspaces/*
 !workspaces/innerops-agentic-platform/
 .venv-ci/
+dist/

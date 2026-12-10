@@ -1,0 +1,19 @@
+[Unit]
+Description=InnerOS Commerce API (local edge)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rlopez
+WorkingDirectory=/home/rlopez/innerops-agentic-platform/platform
+Environment=PYTHONPATH=/home/rlopez/innerops-agentic-platform/platform
+Environment=INNEROS_COMMERCE_DB_PATH=/var/lib/inneros/commerce.db
+Environment=INNEROS_COMMERCE_PLANE=local
+EnvironmentFile=-/etc/inneros/commerce.env
+ExecStart=/usr/bin/python3 -m uvicorn inneros_commerce.production_app:app --host 0.0.0.0 --port 8168
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

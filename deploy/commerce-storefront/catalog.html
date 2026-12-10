@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Catálogo — InnerChispa</title>
+    <link rel="stylesheet" href="assets/store.css" />
+  </head>
+  <body>
+    <header>
+      <a href="index.html">← Inicio</a>
+      <span class="status" id="api-status"></span>
+    </header>
+    <section class="hero">
+      <h1>Catálogo InnerChispa LLC</h1>
+      <p id="catalog-meta"></p>
+    </section>
+    <div class="grid" id="catalog-grid"></div>
+    <script src="config.js"></script>
+    <script src="config.local.js"></script>
+    <script src="assets/commerce.js"></script>
+    <script>
+      const el = document.getElementById("catalog-grid");
+      InnerOSCommerce.loadCatalogStorefront()
+        .then((data) => {
+          document.getElementById("catalog-meta").textContent =
+            `Versión ${data.catalog_version || "—"} · ${(data.items || []).length} productos`;
+          InnerOSCommerce.renderCatalogGrid(el, data);
+        })
+        .catch((e) => {
+          el.innerHTML = `<p class="status">${e.message}</p>`;
+        });
+    </script>
+  </body>
+</html>

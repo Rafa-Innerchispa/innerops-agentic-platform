@@ -67,7 +67,16 @@ class CommerceService:
             if qty is not None:
                 self.store.seed_catalog_inventory(sku, int(qty))
 
-    def list_catalog(self, seller_entity: SellerEntity, *, public_offer: bool = True) -> list[dict[str, Any]]:
+    def list_catalog(
+        self,
+        seller_entity: SellerEntity,
+        *,
+        public_offer: bool = True,
+        storefront_browse: bool = False,
+    ) -> list[dict[str, Any]]:
+        rows = self.catalog.list_for_seller(
+            seller_entity, public_offer=public_offer, storefront_browse=storefront_browse
+        )
         return [
             {
                 "sku": i.sku,
@@ -83,7 +92,7 @@ class CommerceService:
                 "related_sku": i.related_sku,
                 "inventory": i.inventory,
             }
-            for i in self.catalog.list_for_seller(seller_entity, public_offer=public_offer)
+            for i in rows
         ]
 
     def create_order(
