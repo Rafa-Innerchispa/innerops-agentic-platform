@@ -3,30 +3,98 @@
 from __future__ import annotations
 
 import os
+import threading
+import time
+from collections import defaultdict, deque
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from inneros_commerce.api import router, set_service
+from inneros_commerce.api import get_service, router, set_service
 from inneros_commerce.service import CommerceService
 from inneros_commerce.store import CommerceStore
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _STOREFRONT_DIR = _REPO_ROOT / "deploy" / "commerce-storefront"
 
+_WRITE_PROTECTED_PATHS = (
+    "/api/commerce/orders",
+    "/api/commerce/stripe/checkout",
+    "/api/commerce/stripe/payment-link",
+    "/api/commerce/stripe/webhook/",
+)
+_STRICT_RATELIMIT_PATHS = (
+    "/api/commerce/orders",
+    "/api/commerce/stripe/checkout",
+    "/api/commerce/stripe/payment-link",
+)
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _commerce_role() -> str:
+    return os.environ.get("INNEROS_COMMERCE_ROLE", "primary").strip().lower() or "primary"
+
+
+def _write_enabled() -> bool:
+    role = _commerce_role()
+    default_write = role != "backup_readonly"
+    return _env_bool("INNEROS_COMMERCE_WRITE_ENABLED", default_write) and role != "backup_readonly"
+
 
 def _cors_origins() -> list[str]:
+    plane = os.environ.get("INNEROS_COMMERCE_PLANE", "unknown").strip().lower()
     raw = os.environ.get("INNEROS_COMMERCE_CORS_ORIGINS", "")
     defaults = [
         "https://innerchispa.us",
         "https://www.innerchispa.us",
-        "http://localhost:8765",
-        "http://127.0.0.1:8765",
+        "https://commerce.innerchispa.us",
     ]
-    extra = [o.strip() for o in raw.split(",") if o.strip()]
+    if plane != "cloud":
+        defaults.extend(["http://localhost:8765", "http://127.0.0.1:8765"])
+    extra = [o.strip() for o in raw.split(",") if o.strip() and o.strip() != "*"]
     return list(dict.fromkeys(defaults + extra))
+
+
+class _SlidingWindowRateLimiter:
+    """In-process per-IP sliding-window rate limiter (60s window)."""
+
+    def __init__(self, general_rpm: int = 120, strict_rpm: int = 20) -> None:
+        self.general_rpm = max(1, general_rpm)
+        self.strict_rpm = max(1, strict_rpm)
+        self._buckets: dict[str, deque[float]] = defaultdict(deque)
+        self._lock = threading.Lock()
+
+    def allow(self, key: str, strict: bool = False) -> tuple[bool, int]:
+        limit = self.strict_rpm if strict else self.general_rpm
+        bucket_key = f"{'strict' if strict else 'gen'}:{key}"
+        now = time.monotonic()
+        cutoff = now - 60.0
+        with self._lock:
+            q = self._buckets[bucket_key]
+            while q and q[0] <= cutoff:
+                q.popleft()
+            if len(q) >= limit:
+                retry_after = max(1, int(60.0 - (now - q[0])) + 1)
+                return False, retry_after
+            q.append(now)
+            return True, 0
+
+
+def _client_ip(request: Request) -> str:
+    if _env_bool("INNEROS_COMMERCE_TRUST_PROXY", True):
+        fwd = request.headers.get("x-forwarded-for", "")
+        if fwd:
+            return fwd.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
 
 
 def create_app() -> FastAPI:
@@ -35,29 +103,91 @@ def create_app() -> FastAPI:
     set_service(CommerceService(store=store, use_owner_vault=True))
 
     app = FastAPI(title="InnerOS Commerce API", version="1.0.0")
+    general_rpm = int(os.environ.get("INNEROS_COMMERCE_RATE_LIMIT_RPM", "120"))
+    strict_rpm = int(os.environ.get("INNEROS_COMMERCE_STRICT_RATE_LIMIT_RPM", "20"))
+    limiter = _SlidingWindowRateLimiter(general_rpm=general_rpm, strict_rpm=strict_rpm)
+
+    @app.middleware("http")
+    async def commerce_security_and_guard(request: Request, call_next):
+        path = request.url.path
+
+        # 1. Single-writer / read-only backup guard
+        if request.method == "POST" and any(path.startswith(p) for p in _WRITE_PROTECTED_PATHS):
+            if not _write_enabled():
+                return JSONResponse(
+                    status_code=503,
+                    content={
+                        "ok": False,
+                        "error": "read_only_backup_node",
+                        "role": _commerce_role(),
+                        "detail": "This node is in read-only backup/standby mode and cannot accept live orders.",
+                    },
+                )
+
+        # 2. Per-IP rate limiting (skip health/readyz probes)
+        if path not in ("/api/commerce/health", "/api/commerce/readyz", "/api/commerce/plane"):
+            ip = _client_ip(request)
+            strict = request.method == "POST" and any(path.startswith(p) for p in _STRICT_RATELIMIT_PATHS)
+            allowed, retry_after = limiter.allow(ip, strict=strict)
+            if not allowed:
+                return JSONResponse(
+                    status_code=429,
+                    headers={"Retry-After": str(retry_after)},
+                    content={"ok": False, "error": "rate_limit_exceeded", "retry_after": retry_after},
+                )
+
+        response = await call_next(request)
+
+        # 3. Security headers
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        if path.startswith("/api/commerce/"):
+            response.headers.setdefault("Cache-Control", "no-store")
+        if os.environ.get("INNEROS_COMMERCE_PLANE", "").strip().lower() == "cloud":
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        return response
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=_cors_origins(),
         allow_credentials=False,
         allow_methods=["GET", "POST", "OPTIONS"],
-        allow_headers=["*"],
+        allow_headers=["Content-Type", "Authorization", "X-Commerce-Admin-Token", "Stripe-Signature"],
     )
     app.include_router(router)
 
+    @app.get("/api/commerce/readyz")
+    def commerce_readyz():
+        try:
+            svc = get_service()
+            svc.store._conn.execute("SELECT 1").fetchone()
+            return {
+                "ok": True,
+                "plane": os.environ.get("INNEROS_COMMERCE_PLANE", "unknown"),
+                "role": _commerce_role(),
+                "write_enabled": _write_enabled(),
+                "catalog_skus": len(svc.catalog._items),
+                "datafast_enabled": False,
+            }
+        except Exception as exc:
+            return JSONResponse(status_code=503, content={"ok": False, "error": f"db_unready:{exc}"})
+
     @app.get("/api/commerce/plane")
-    def commerce_plane() -> dict[str, str]:
-        plane = os.environ.get("INNEROS_COMMERCE_PLANE", "cloud")
-        base = os.environ.get("INNEROS_COMMERCE_PUBLIC_BASE", "").rstrip("/")
-        fallback = os.environ.get("INNEROS_COMMERCE_FALLBACK_BASE", "").rstrip("/")
+    def plane_info() -> dict[str, object]:
         return {
-            "plane": plane,
-            "public_base": base,
-            "fallback_base": fallback,
-            "storefront_mount": "/store/" if _STOREFRONT_DIR.is_dir() else "",
+            "plane": os.environ.get("INNEROS_COMMERCE_PLANE", "local"),
+            "role": _commerce_role(),
+            "write_enabled": _write_enabled(),
+            "datafast_enabled": False,
+            "environment_separation": "test_and_live_isolated",
+            "public_base": os.environ.get("INNEROS_COMMERCE_PUBLIC_BASE", ""),
+            "fallback_base": os.environ.get("INNEROS_COMMERCE_FALLBACK_BASE", ""),
+            "cors_origins": _cors_origins(),
         }
 
     if _STOREFRONT_DIR.is_dir():
-        app.mount("/store", StaticFiles(directory=str(_STOREFRONT_DIR), html=True), name="store")
+        app.mount("/store", StaticFiles(directory=str(_STOREFRONT_DIR), html=True), name="storefront")
 
     return app
 

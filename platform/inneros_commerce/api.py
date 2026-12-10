@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import hmac
+import os
 from decimal import Decimal
 from typing import Any
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from inneros_commerce.models import SellerEntity
@@ -11,6 +13,24 @@ from inneros_commerce.service import CommerceService
 
 router = APIRouter(prefix="/api/commerce", tags=["commerce"])
 _service: CommerceService | None = None
+
+
+def require_admin_token(
+    x_commerce_admin_token: str | None = Header(None, alias="X-Commerce-Admin-Token"),
+    authorization: str | None = Header(None),
+) -> None:
+    """Protect admin endpoints in production/cloud/staging or whenever token is configured."""
+    expected = os.environ.get("INNEROS_COMMERCE_ADMIN_TOKEN", "").strip()
+    plane = os.environ.get("INNEROS_COMMERCE_PLANE", "unknown").strip().lower()
+    if not expected:
+        if plane in ("cloud", "prod", "production", "staging"):
+            raise HTTPException(503, "admin_token_not_configured")
+        return
+    provided = (x_commerce_admin_token or "").strip()
+    if not provided and authorization and authorization.lower().startswith("bearer "):
+        provided = authorization[7:].strip()
+    if not provided or not hmac.compare_digest(provided, expected):
+        raise HTTPException(401, "invalid_admin_token")
 
 
 def get_service() -> CommerceService:
@@ -142,7 +162,7 @@ def stripe_payment_link(body: StripePaymentLinkBody, request: Request) -> dict[s
     return result
 
 
-@router.get("/admin/payment-deliveries/pending")
+@router.get("/admin/payment-deliveries/pending", dependencies=[Depends(require_admin_token)])
 def pending_payment_deliveries(limit: int = 50) -> dict[str, Any]:
     """Outbox for SMTP/WhatsApp workers — pending payment URLs (lab/staging)."""
     return {"items": get_service().list_pending_payment_deliveries(limit=limit)}
@@ -200,6 +220,6 @@ def get_order(order_id: str, tenant_id: str) -> dict[str, Any]:
     return rec
 
 
-@router.post("/admin/emergency-stop")
+@router.post("/admin/emergency-stop", dependencies=[Depends(require_admin_token)])
 def emergency_stop(enabled: bool) -> dict[str, Any]:
     return get_service().emergency_stop(enabled)

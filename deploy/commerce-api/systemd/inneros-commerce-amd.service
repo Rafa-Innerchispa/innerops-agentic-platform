@@ -1,0 +1,23 @@
+[Unit]
+Description=InnerOS Commerce API (AMD 1.5 dev/backup node - independent of MCP/Mongo/Temporal)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rlopez
+WorkingDirectory=/home/rlopez/data/commerce/platform
+Environment=PYTHONPATH=/home/rlopez/data/commerce/platform
+Environment=INNEROS_COMMERCE_DB_PATH=/home/rlopez/data/commerce/var/commerce.db
+Environment=INNEROS_COMMERCE_PLANE=local
+Environment=INNEROS_COMMERCE_ROLE=backup_readonly
+Environment=INNEROS_COMMERCE_WRITE_ENABLED=false
+EnvironmentFile=-/home/rlopez/data/commerce/commerce.env
+ExecStart=/home/rlopez/data/venvs/inneros-commerce/bin/uvicorn inneros_commerce.production_app:app --host 127.0.0.1 --port 8168
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
