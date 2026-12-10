@@ -1,0 +1,15 @@
+services:
+  commerce-api:
+    build:
+      context: ../..
+      dockerfile: deploy/commerce-api/Dockerfile
+    ports:
+      - "8168:8168"
+    env_file:
+      - .env
+    volumes:
+      - commerce_data:/data
+    restart: unless-stopped
+
+volumes:
+  commerce_data:

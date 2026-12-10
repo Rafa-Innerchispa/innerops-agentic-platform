@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>InnerOS Access One</title>
+    <link rel="stylesheet" href="assets/store.css" />
+  </head>
+  <body>
+    <header>
+      <a href="index.html">← Inicio</a>
+      <a href="catalog.html">Catálogo</a>
+    </header>
+    <main>
+      <h1>InnerOS Access One</h1>
+      <p>
+        Control de acceso local para edificios y sitios: edge, visitantes, sincronización con tu operación
+        (producto en desarrollo activo — Baires y laboratorio InnerOS).
+      </p>
+      <ul>
+        <li>Implementación por sitio / edificio</li>
+        <li>RBAC, visitantes, integración con carril Buildings</li>
+        <li>No sustituye HikCentral sin acuerdo de alcance</li>
+      </ul>
+      <div id="access-one-actions">
+        <p class="status">Cargando precio desde catálogo…</p>
+      </div>
+    </main>
+    <script src="config.js"></script>
+    <script src="config.local.js"></script>
+    <script src="assets/commerce.js"></script>
+    <script>
+      const SKU = "SKU-BUILDINGS-ACCESS-ONE";
+      const box = document.getElementById("access-one-actions");
+      InnerOSCommerce.loadCatalogStorefront()
+        .then((data) => {
+          const item = (data.items || []).find((i) => i.sku === SKU);
+          if (!item) {
+            box.innerHTML =
+              '<a class="btn btn-secondary" href="checkout.html?sku=SKU-BUILDINGS-ACCESS-ONE&quote=1">Solicitar información</a>';
+            return;
+          }
+          const price = InnerOSCommerce.formatPrice(item);
+          const btn = item.checkout_enabled
+            ? `<a class="btn btn-primary" href="checkout.html?sku=${encodeURIComponent(SKU)}">Pagar implementación</a>`
+            : `<a class="btn btn-secondary" href="checkout.html?sku=${encodeURIComponent(SKU)}&quote=1">Solicitar cotización (${price})</a>`;
+          box.innerHTML = `<p class="price">${price}</p><div>${btn}</div>`;
+        })
+        .catch((e) => {
+          box.innerHTML = `<p class="status">${e.message}</p>`;
+        });
+    </script>
+  </body>
+</html>

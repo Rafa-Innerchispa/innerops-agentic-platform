@@ -1,0 +1,18 @@
+FROM python:3.12-slim
+
+WORKDIR /app
+COPY platform/requirements.txt /app/platform/requirements.txt
+RUN pip install --no-cache-dir -r /app/platform/requirements.txt
+
+COPY platform/inneros_commerce /app/platform/inneros_commerce
+COPY deploy/commerce-storefront /app/deploy/commerce-storefront
+
+ENV PYTHONPATH=/app/platform
+ENV INNEROS_COMMERCE_DB_PATH=/data/commerce.db
+ENV INNEROS_COMMERCE_PLANE=cloud
+ENV INNEROS_COMMERCE_PUBLIC_BASE=https://commerce.innerchispa.us
+
+EXPOSE 8168
+VOLUME /data
+
+CMD ["uvicorn", "inneros_commerce.production_app:app", "--host", "0.0.0.0", "--port", "8168"]

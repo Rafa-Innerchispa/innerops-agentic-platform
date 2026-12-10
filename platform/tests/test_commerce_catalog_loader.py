@@ -32,6 +32,20 @@ def test_approved_catalog_loads_238_skus() -> None:
     assert sum(1 for i in items.values() if i.checkout_enabled) == 0
 
 
+def test_storefront_browse_lists_non_internal_skus() -> None:
+    p = PLATFORM_ROOT / "inneros_commerce" / "data" / "catalog_approved.json"
+    if not p.is_file():
+        pytest.skip("full catalog not present")
+    from inneros_commerce.catalog import CatalogService
+    from inneros_commerce.models import SellerEntity
+
+    svc = CatalogService()
+    browse = svc.list_for_seller(SellerEntity.INNERCHISPA_LLC, storefront_browse=True)
+    public = svc.list_for_seller(SellerEntity.INNERCHISPA_LLC, public_offer=True)
+    assert len(browse) >= len(public)
+    assert len(browse) >= 70
+
+
 def test_no_silent_demo_fallback_without_lab_flag(monkeypatch) -> None:
     monkeypatch.delenv("INNEROS_COMMERCE_LAB_DEMO", raising=False)
     monkeypatch.delenv("INNEROS_COMMERCE_CATALOG_JSON", raising=False)

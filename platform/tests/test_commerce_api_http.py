@@ -139,3 +139,15 @@ def test_http_catalog_authoritative_price(client: TestClient) -> None:
     assert cat.status_code == 200
     items = {i["sku"]: i for i in cat.json()["items"]}
     assert Decimal(items["SKU-WEB-LAUNCH"]["unit_price"]) == Decimal("590.00")
+
+
+def test_http_storefront_catalog_mode(client: TestClient) -> None:
+    cat = client.get(
+        "/api/commerce/catalog/ent_innerchispa",
+        params={"storefront": True},
+    )
+    assert cat.status_code == 200
+    body = cat.json()
+    assert body["mode"] == "storefront"
+    # LAB_DEMO SKUs are INTERNAL — storefront list may be empty in HTTP fixture
+    assert isinstance(body["items"], list)

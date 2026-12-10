@@ -58,21 +58,34 @@ class StripePaymentLinkBody(BaseModel):
 
 @router.get("/health")
 def commerce_health() -> dict[str, Any]:
+    import os
+
     svc = get_service()
     return {
         "ok": True,
         "module": "inneros_commerce",
+        "plane": os.environ.get("INNEROS_COMMERCE_PLANE", "unknown"),
+        "catalog_skus": len(svc.catalog._items),
         "payments_enabled": svc.store.payments_enabled(),
         "local_providers": svc.local_provider_status(),
     }
 
 
 @router.get("/catalog/{seller_entity}")
-def catalog(seller_entity: SellerEntity, public_only: bool = True) -> dict[str, Any]:
+def catalog(
+    seller_entity: SellerEntity,
+    public_only: bool = True,
+    storefront: bool = False,
+) -> dict[str, Any]:
     svc = get_service()
+    if storefront:
+        items = svc.list_catalog(seller_entity, storefront_browse=True)
+    else:
+        items = svc.list_catalog(seller_entity, public_offer=public_only)
     return {
         "catalog_version": svc.catalog.meta.get("catalog_version"),
-        "items": svc.list_catalog(seller_entity, public_offer=public_only),
+        "mode": "storefront" if storefront else ("public" if public_only else "full"),
+        "items": items,
     }
 
 

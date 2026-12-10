@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Producto — InnerChispa</title>
+    <link rel="stylesheet" href="assets/store.css" />
+  </head>
+  <body>
+    <header><a href="catalog.html">← Catálogo</a></header>
+    <main id="product-main">
+      <p>Cargando…</p>
+    </main>
+    <script src="config.js"></script>
+    <script src="config.local.js"></script>
+    <script src="assets/commerce.js"></script>
+    <script>
+      const sku = new URLSearchParams(location.search).get("sku");
+      const main = document.getElementById("product-main");
+      if (!sku) {
+        main.innerHTML = "<p>Falta parámetro sku</p>";
+      } else {
+        InnerOSCommerce.loadCatalogStorefront()
+          .then((data) => {
+            const item = (data.items || []).find((i) => i.sku === sku);
+            if (!item) {
+              main.innerHTML = "<p>SKU no encontrado en catálogo.</p>";
+              return;
+            }
+            const pay = item.checkout_enabled
+              ? `<a class="btn btn-primary" href="checkout.html?sku=${encodeURIComponent(sku)}">Pagar con Stripe</a>`
+              : `<a class="btn btn-secondary" href="checkout.html?sku=${encodeURIComponent(sku)}&quote=1">Solicitar cotización</a>`;
+            main.innerHTML = `
+              <h1>${item.title}</h1>
+              <p class="meta">${item.sku} · ${item.commercial_status || ""}</p>
+              <p class="price">${InnerOSCommerce.formatPrice(item)}</p>
+              <p>${item.billing_kind === "monthly" ? "Suscripción mensual" : "Pago único"}</p>
+              <div class="actions">${pay}</div>`;
+            document.title = item.title + " — InnerChispa";
+          })
+          .catch((e) => {
+            main.innerHTML = `<p>${e.message}</p>`;
+          });
+      }
+    </script>
+  </body>
+</html>
