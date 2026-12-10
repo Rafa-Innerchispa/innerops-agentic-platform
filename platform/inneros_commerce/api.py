@@ -3,9 +3,17 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from inneros_commerce.commerce_auth import (
+    assert_public_tenant,
+    is_admin_request,
+    is_ops_request,
+    require_admin,
+    require_ops,
+    verify_order_access_token,
+)
 from inneros_commerce.models import SellerEntity
 from inneros_commerce.service import CommerceService
 
@@ -37,6 +45,23 @@ class CreateOrderBody(BaseModel):
     buyer_email: str
     terms_version: str
     client_total: str | None = None
+    order_intent: str = Field(default="checkout", pattern="^(checkout|order)$")
+
+
+class MixedCartBody(BaseModel):
+    tenant_id: str = Field(min_length=2, max_length=80)
+    lines: list[LineIn]
+    buyer_email: str
+    terms_version: str
+    order_intent: str = Field(default="checkout", pattern="^(checkout|order)$")
+
+
+class QuoteBody(BaseModel):
+    seller_entity: SellerEntity
+    tenant_id: str = Field(min_length=2, max_length=80)
+    lines: list[LineIn]
+    buyer_email: str
+    notes: str = ""
 
 
 class StripeCheckoutBody(BaseModel):
@@ -56,6 +81,20 @@ class StripePaymentLinkBody(BaseModel):
     queue_notification: bool = True
 
 
+def _buyer_may_read_order(request: Request, order: dict[str, Any], tenant_id: str) -> bool:
+    if is_admin_request(request):
+        return True
+    if order["tenant_id"] != tenant_id:
+        return False
+    token = request.headers.get("X-Commerce-Order-Token", "")
+    return verify_order_access_token(
+        order_id=order["order_id"],
+        tenant_id=tenant_id,
+        buyer_email=str(order.get("buyer_email") or ""),
+        token=token,
+    )
+
+
 @router.get("/health")
 def commerce_health() -> dict[str, Any]:
     import os
@@ -71,26 +110,77 @@ def commerce_health() -> dict[str, Any]:
     }
 
 
+@router.get("/payment-methods")
+def payment_methods() -> dict[str, Any]:
+    return get_service().payment_methods()
+
+
+@router.get("/catalog/families/{seller_entity}")
+def catalog_families(seller_entity: SellerEntity, storefront: bool = True) -> dict[str, Any]:
+    return {"families": get_service().list_catalog_families(seller_entity, storefront=storefront)}
+
+
 @router.get("/catalog/{seller_entity}")
 def catalog(
+    request: Request,
     seller_entity: SellerEntity,
     public_only: bool = True,
     storefront: bool = False,
 ) -> dict[str, Any]:
+    admin = is_admin_request(request)
+    if not public_only and not admin:
+        raise HTTPException(403, "catalog_full_requires_admin")
+    effective_public = True if storefront else public_only
     svc = get_service()
     if storefront:
         items = svc.list_catalog(seller_entity, storefront_browse=True)
     else:
-        items = svc.list_catalog(seller_entity, public_offer=public_only)
+        items = svc.list_catalog(seller_entity, public_offer=effective_public and not admin)
     return {
         "catalog_version": svc.catalog.meta.get("catalog_version"),
-        "mode": "storefront" if storefront else ("public" if public_only else "full"),
+        "mode": "storefront" if storefront else ("public" if effective_public else "full"),
         "items": items,
     }
 
 
+@router.post("/quotes")
+def create_quote(request: Request, body: QuoteBody) -> dict[str, Any]:
+    admin = is_admin_request(request)
+    assert_public_tenant(body.tenant_id, admin=admin)
+    result = get_service().create_commercial_quote(
+        seller_entity=body.seller_entity,
+        tenant_id=body.tenant_id,
+        lines=[line.model_dump() for line in body.lines],
+        buyer_email=body.buyer_email,
+        notes=body.notes,
+    )
+    if not result.get("ok"):
+        raise HTTPException(403, result)
+    return result
+
+
+@router.post("/carts/checkout")
+def mixed_cart_checkout(request: Request, body: MixedCartBody) -> dict[str, Any]:
+    admin = is_admin_request(request)
+    assert_public_tenant(body.tenant_id, admin=admin)
+    result = get_service().create_orders_from_mixed_cart(
+        tenant_id=body.tenant_id,
+        lines=[line.model_dump() for line in body.lines],
+        buyer_email=body.buyer_email,
+        terms_version=body.terms_version,
+        client_ip=request.client.host if request.client else "unknown",
+        user_agent=request.headers.get("user-agent", ""),
+        order_intent=body.order_intent,
+    )
+    if not result.get("ok"):
+        raise HTTPException(403, result)
+    return result
+
+
 @router.post("/orders")
-def create_order(body: CreateOrderBody, request: Request) -> dict[str, Any]:
+def create_order(request: Request, body: CreateOrderBody) -> dict[str, Any]:
+    admin = is_admin_request(request)
+    assert_public_tenant(body.tenant_id, admin=admin)
     client_total = Decimal(body.client_total) if body.client_total else None
     result = get_service().create_order(
         seller_entity=body.seller_entity,
@@ -101,6 +191,7 @@ def create_order(body: CreateOrderBody, request: Request) -> dict[str, Any]:
         client_ip=request.client.host if request.client else "unknown",
         user_agent=request.headers.get("user-agent", ""),
         client_total=client_total,
+        order_intent=body.order_intent,
     )
     if not result.get("ok"):
         raise HTTPException(403, result)
@@ -143,17 +234,41 @@ def stripe_payment_link(body: StripePaymentLinkBody, request: Request) -> dict[s
 
 
 @router.get("/admin/payment-deliveries/pending")
-def pending_payment_deliveries(limit: int = 50) -> dict[str, Any]:
-    """Outbox for SMTP/WhatsApp workers — pending payment URLs (lab/staging)."""
+def pending_payment_deliveries(request: Request, limit: int = 50) -> dict[str, Any]:
+    require_ops(request)
     return {"items": get_service().list_pending_payment_deliveries(limit=limit)}
+
+
+@router.post("/admin/email-outbox/process")
+def process_email_outbox(request: Request, limit: int = 25) -> dict[str, Any]:
+    require_ops(request)
+    return get_service().process_email_outbox(limit=limit)
+
+
+@router.post("/admin/orders/{order_id}/confirm-payment")
+def admin_confirm_payment(request: Request, order_id: str) -> dict[str, Any]:
+    require_admin(request)
+    result = get_service().operator_confirm_payment(order_id)
+    if not result.get("ok"):
+        raise HTTPException(400, result)
+    return result
+
+
+@router.post("/admin/orders/{order_id}/activate")
+def admin_activate_order(request: Request, order_id: str) -> dict[str, Any]:
+    require_admin(request)
+    result = get_service().operator_activate_order(order_id)
+    if not result.get("ok"):
+        raise HTTPException(400, result)
+    return result
 
 
 @router.post("/stripe/webhook/{environment}")
 async def stripe_webhook(
     environment: str,
     request: Request,
-    stripe_signature: str | None = Header(None, alias="Stripe-Signature"),
 ) -> dict[str, Any]:
+    stripe_signature = request.headers.get("Stripe-Signature")
     if environment not in ("test", "live"):
         raise HTTPException(400, "invalid_environment")
     payload = await request.body()
@@ -176,7 +291,8 @@ class FinanceQuoteBody(BaseModel):
 
 
 @router.post("/finance/quote")
-def finance_quote(body: FinanceQuoteBody) -> dict[str, Any]:
+def finance_quote(request: Request, body: FinanceQuoteBody) -> dict[str, Any]:
+    require_admin(request)
     from decimal import Decimal
 
     direct = Decimal(body.direct_cost) if body.direct_cost else None
@@ -188,18 +304,39 @@ def finance_quote(body: FinanceQuoteBody) -> dict[str, Any]:
 
 
 @router.get("/entitlements")
-def entitlements(tenant_id: str) -> dict[str, Any]:
+def entitlements(request: Request, tenant_id: str) -> dict[str, Any]:
+    if not is_admin_request(request):
+        raise HTTPException(401, "admin_auth_required")
     return {"items": get_service().list_tenant_entitlements(tenant_id)}
 
 
 @router.get("/orders/{order_id}")
-def get_order(order_id: str, tenant_id: str) -> dict[str, Any]:
-    rec = get_service().reconcile_order(order_id, tenant_id)
-    if not rec:
+def get_order(request: Request, order_id: str, tenant_id: str) -> dict[str, Any]:
+    order = get_service().store.get_order(order_id)
+    if not order or not _buyer_may_read_order(request, order, tenant_id):
         raise HTTPException(404, "not_found")
-    return rec
+    return get_service().reconcile_order(order_id, tenant_id) or {}
+
+
+@router.get("/quotes/{quote_id}")
+def get_quote(request: Request, quote_id: str, tenant_id: str) -> dict[str, Any]:
+    quote = get_service().store.get_quote(quote_id)
+    if not quote:
+        raise HTTPException(404, "not_found")
+    if quote["tenant_id"] != tenant_id and not is_admin_request(request):
+        raise HTTPException(404, "not_found")
+    return quote
+
+
+@router.get("/inventory-hint/{sku}")
+def inventory_hint(request: Request, sku: str) -> dict[str, Any]:
+    require_admin(request)
+    from inneros_commerce.contifico_bridge import inventory_hint_for_sku
+
+    return inventory_hint_for_sku(sku)
 
 
 @router.post("/admin/emergency-stop")
-def emergency_stop(enabled: bool) -> dict[str, Any]:
+def emergency_stop(request: Request, enabled: bool) -> dict[str, Any]:
+    require_admin(request)
     return get_service().emergency_stop(enabled)

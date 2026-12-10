@@ -4,6 +4,7 @@ import os
 from decimal import Decimal
 
 from inneros_commerce.catalog_loader import load_catalog_file
+from inneros_commerce.commercial_permissions import buyer_catalog_payload, storefront_visible
 from inneros_commerce.models import CatalogItem, CommercialStatus, SellerEntity
 
 # Lab-only demo SKUs — never used in production unless INNEROS_COMMERCE_LAB_DEMO=true
@@ -86,12 +87,16 @@ class CatalogService:
         storefront_browse: bool = False,
     ) -> list[CatalogItem]:
         out = [i for i in self._items.values() if i.seller_entity == seller]
-        if storefront_browse:
-            out = [i for i in out if i.commercial_status is not CommercialStatus.INTERNAL]
-        elif public_offer:
-            out = [i for i in out if i.commercial_status is not CommercialStatus.INTERNAL]
-            out = [i for i in out if i.metadata.get("publicar_web") is not False]
+        if storefront_browse or public_offer:
+            out = [i for i in out if storefront_visible(i)]
         return sorted(out, key=lambda x: x.sku)
+
+    def list_families(self, seller: SellerEntity, *, storefront: bool = True) -> list[dict[str, str | int]]:
+        groups: dict[str, int] = {}
+        for item in self.list_for_seller(seller, storefront_browse=storefront, public_offer=not storefront):
+            fam = item.family or item.metadata.get("linea_negocio") or item.metadata.get("familia_comercial") or "general"
+            groups[str(fam)] = groups.get(str(fam), 0) + 1
+        return [{"family": k, "sku_count": v} for k, v in sorted(groups.items())]
 
     def assert_seller_match(self, sku: str, seller: SellerEntity) -> CatalogItem:
         item = self._items.get(sku)
