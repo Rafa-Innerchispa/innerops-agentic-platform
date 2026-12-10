@@ -120,6 +120,17 @@ class CommerceStore:
                 sku TEXT PRIMARY KEY,
                 quantity INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS payment_delivery_queue (
+                delivery_id TEXT PRIMARY KEY,
+                order_id TEXT NOT NULL,
+                payment_id TEXT NOT NULL,
+                channel TEXT NOT NULL,
+                recipient TEXT NOT NULL,
+                payment_url TEXT NOT NULL,
+                status TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                sent_at TEXT
+            );
             """
         )
         cur = self._conn.execute("SELECT value FROM commerce_settings WHERE key='payments_enabled'")
@@ -356,6 +367,60 @@ class CommerceStore:
             """,
             (order_id, terms_version, _now(), buyer_email.lower()),
         )
+
+    def enqueue_payment_delivery(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        order_id: str,
+        payment_id: str,
+        recipient: str,
+        payment_url: str,
+        channel: str = "email",
+    ) -> str:
+        import uuid
+
+        delivery_id = f"del_{uuid.uuid4().hex[:16]}"
+        conn.execute(
+            """
+            INSERT INTO payment_delivery_queue (
+                delivery_id, order_id, payment_id, channel, recipient,
+                payment_url, status, created_at
+            ) VALUES (?,?,?,?,?,?,?,?)
+            """,
+            (
+                delivery_id,
+                order_id,
+                payment_id,
+                channel,
+                recipient.lower(),
+                payment_url,
+                "pending",
+                _now(),
+            ),
+        )
+        return delivery_id
+
+    def get_payment_delivery_url(self, payment_id: str) -> str | None:
+        row = self._conn.execute(
+            """
+            SELECT payment_url FROM payment_delivery_queue
+            WHERE payment_id=? ORDER BY created_at DESC LIMIT 1
+            """,
+            (payment_id,),
+        ).fetchone()
+        return str(row["payment_url"]) if row else None
+
+    def list_pending_payment_deliveries(self, *, limit: int = 50) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            """
+            SELECT * FROM payment_delivery_queue
+            WHERE status='pending'
+            ORDER BY created_at ASC LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        return [dict(r) for r in rows]
 
     def close(self) -> None:
         self._conn.close()
