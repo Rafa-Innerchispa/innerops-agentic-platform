@@ -4,12 +4,22 @@ services:
       context: ../..
       dockerfile: deploy/commerce-api/Dockerfile
     ports:
-      - "8168:8168"
+      - "127.0.0.1:8168:8168"
     env_file:
       - .env
     volumes:
       - commerce_data:/data
     restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.50
+    pids_limit: 100
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
 
 volumes:
   commerce_data:
