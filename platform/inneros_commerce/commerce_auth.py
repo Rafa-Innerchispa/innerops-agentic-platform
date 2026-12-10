@@ -11,6 +11,10 @@ from typing import Annotated
 from fastapi import Header, HTTPException, Request
 
 
+def _plane() -> str:
+    return os.environ.get("INNEROS_COMMERCE_PLANE", "unknown").strip().lower()
+
+
 def _admin_token() -> str:
     return os.environ.get("INNEROS_COMMERCE_ADMIN_TOKEN", "").strip()
 
@@ -20,7 +24,10 @@ def _ops_token() -> str:
 
 
 def _order_secret() -> str:
-    return os.environ.get("INNEROS_COMMERCE_ORDER_SECRET", "").strip() or _admin_token()
+    secret = os.environ.get("INNEROS_COMMERCE_ORDER_SECRET", "").strip()
+    if secret:
+        return secret
+    return _admin_token()
 
 
 def public_tenant_allowlist() -> frozenset[str]:
@@ -59,6 +66,18 @@ def _extract_bearer(authorization: str | None) -> str:
     return ""
 
 
+def _admin_candidate(request: Request | None, header_val: str | None, authorization: str | None) -> str:
+    if request is not None:
+        header_val = (
+            header_val
+            or request.headers.get("X-Commerce-Admin-Token")
+            or request.headers.get("X-InnerOS-Commerce-Admin")
+            or ""
+        ).strip()
+        authorization = authorization or request.headers.get("Authorization")
+    return (header_val or _extract_bearer(authorization)).strip()
+
+
 def is_admin_request(
     request: Request,
     x_commerce_admin: str | None = None,
@@ -67,9 +86,7 @@ def is_admin_request(
     expected = _admin_token()
     if not expected:
         return False
-    header_val = (x_commerce_admin or request.headers.get("X-InnerOS-Commerce-Admin") or "").strip()
-    bearer = _extract_bearer(authorization or request.headers.get("Authorization"))
-    candidate = header_val or bearer
+    candidate = _admin_candidate(request, x_commerce_admin, authorization)
     return bool(candidate and secrets.compare_digest(candidate, expected))
 
 
@@ -83,20 +100,62 @@ def is_ops_request(
     expected = _ops_token()
     if not expected:
         return False
-    header_val = (x_commerce_ops or request.headers.get("X-InnerOS-Commerce-Ops") or "").strip()
+    header_val = (
+        (x_commerce_ops or "")
+        or request.headers.get("X-InnerOS-Commerce-Ops")
+        or request.headers.get("X-Commerce-Ops-Token")
+        or ""
+    ).strip()
     bearer = _extract_bearer(authorization or request.headers.get("Authorization"))
     candidate = header_val or bearer
     return bool(candidate and secrets.compare_digest(candidate, expected))
 
 
+def require_admin_token(
+    x_commerce_admin_token: str | None = Header(None, alias="X-Commerce-Admin-Token"),
+    x_inneros_admin: str | None = Header(None, alias="X-InnerOS-Commerce-Admin"),
+    authorization: str | None = Header(None),
+) -> None:
+    """FastAPI dependency — fail-closed on cloud when token missing."""
+    expected = _admin_token()
+    plane = _plane()
+    if not expected:
+        if plane in ("cloud", "prod", "production", "staging"):
+            raise HTTPException(status_code=503, detail="admin_token_not_configured")
+        return
+    provided = (x_commerce_admin_token or x_inneros_admin or _extract_bearer(authorization)).strip()
+    if not provided or not secrets.compare_digest(provided, expected):
+        raise HTTPException(status_code=401, detail="invalid_admin_token")
+
+
+def require_ops_token(
+    request: Request,
+    x_commerce_ops: str | None = Header(None, alias="X-InnerOS-Commerce-Ops"),
+    authorization: str | None = Header(None),
+) -> None:
+    if is_ops_request(request, x_commerce_ops=x_commerce_ops, authorization=authorization):
+        return
+    plane = _plane()
+    if plane in ("cloud", "prod", "production", "staging"):
+        raise HTTPException(status_code=401, detail="ops_auth_required")
+    raise HTTPException(status_code=401, detail="ops_auth_required")
+
+
 def require_admin(request: Request) -> None:
-    if not is_admin_request(request):
-        raise HTTPException(status_code=401, detail="admin_auth_required")
+    require_admin_token(
+        x_commerce_admin_token=request.headers.get("X-Commerce-Admin-Token"),
+        x_inneros_admin=request.headers.get("X-InnerOS-Commerce-Admin"),
+        authorization=request.headers.get("Authorization"),
+    )
 
 
 def require_ops(request: Request) -> None:
-    if not is_ops_request(request):
+    if is_ops_request(request):
+        return
+    plane = _plane()
+    if plane in ("cloud", "prod", "production", "staging"):
         raise HTTPException(status_code=401, detail="ops_auth_required")
+    raise HTTPException(status_code=401, detail="ops_auth_required")
 
 
 def assert_public_tenant(tenant_id: str, *, admin: bool) -> None:
@@ -106,12 +165,18 @@ def assert_public_tenant(tenant_id: str, *, admin: bool) -> None:
         raise HTTPException(status_code=403, detail="tenant_not_allowed_for_public_storefront")
 
 
-def AdminAuth(request: Request) -> None:
-    require_admin(request)
-
-
-def OpsAuth(request: Request) -> None:
-    require_ops(request)
+def buyer_may_access_order(request: Request, order: dict, tenant_id: str) -> bool:
+    if is_admin_request(request):
+        return True
+    if order["tenant_id"] != tenant_id:
+        return False
+    token = request.headers.get("X-Commerce-Order-Token", "")
+    return verify_order_access_token(
+        order_id=order["order_id"],
+        tenant_id=tenant_id,
+        buyer_email=str(order.get("buyer_email") or ""),
+        token=token,
+    )
 
 
 AdminDep = Annotated[None, Header(alias="X-InnerOS-Commerce-Admin")]

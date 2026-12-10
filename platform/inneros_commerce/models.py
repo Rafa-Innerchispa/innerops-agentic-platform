@@ -78,24 +78,14 @@ class CatalogItem:
         return self.checkout_enabled
 
     def allows_quote_request(self) -> bool:
-        if self.commercial_status == CommercialStatus.INTERNAL:
-            return False
-        if self.metadata.get("publicar_web") is False:
-            return False
-        return self.commercial_status in (
-            CommercialStatus.QUOTE_ONLY,
-            CommercialStatus.PROPOSAL,
-            CommercialStatus.PILOT,
-            CommercialStatus.APPROVED,
-        )
+        from inneros_commerce.commercial_permissions import permissions_for_item
+
+        return permissions_for_item(self)["can_request_quote"]
 
     def allows_pending_order(self) -> bool:
-        """Contract / order without immediate hosted checkout."""
-        if self.price_tbd or self.unit_price <= 0:
-            return False
-        if self.commercial_status in (CommercialStatus.QUOTE_ONLY, CommercialStatus.INTERNAL):
-            return False
-        return True
+        from inneros_commerce.commercial_permissions import permissions_for_item
+
+        return permissions_for_item(self)["can_place_order"]
 
 
 @dataclass

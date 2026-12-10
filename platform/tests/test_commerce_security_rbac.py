@@ -92,6 +92,33 @@ def test_order_requires_token_or_admin(client: TestClient) -> None:
     assert allowed.status_code == 200
 
 
+def test_stripe_checkout_requires_order_token(client: TestClient) -> None:
+    created = client.post(
+        "/api/commerce/orders",
+        json={
+            "seller_entity": "ent_innerchispa",
+            "tenant_id": "innerchispa",
+            "lines": [{"sku": "SKU-WEB-LAUNCH", "quantity": 1}],
+            "buyer_email": "buyer@example.com",
+            "terms_version": "gov03-v0.1",
+        },
+    )
+    assert created.status_code == 200
+    order_id = created.json()["order"]["order_id"]
+    denied = client.post(
+        "/api/commerce/stripe/checkout",
+        json={
+            "order_id": order_id,
+            "tenant_id": "innerchispa",
+            "environment": "test",
+            "idempotency_key": "rbac-1",
+            "success_url": "https://example.com/success",
+            "cancel_url": "https://example.com/cancel",
+        },
+    )
+    assert denied.status_code == 403
+
+
 def test_reject_arbitrary_tenant(client: TestClient) -> None:
     resp = client.post(
         "/api/commerce/orders",

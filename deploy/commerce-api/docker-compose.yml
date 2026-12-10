@@ -3,13 +3,20 @@ services:
     build:
       context: ../..
       dockerfile: deploy/commerce-api/Dockerfile
+    container_name: inneros-commerce-api
+    restart: unless-stopped
     ports:
-      - "8168:8168"
+      - "127.0.0.1:8168:8168"
     env_file:
       - .env
     volumes:
       - commerce_data:/data
-    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8168/api/commerce/readyz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
 volumes:
   commerce_data:
