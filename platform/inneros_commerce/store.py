@@ -129,6 +129,32 @@ class CommerceStore:
                 payment_url TEXT NOT NULL,
                 status TEXT NOT NULL,
                 created_at TEXT NOT NULL,
+                sent_at TEXT,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT
+            );
+            CREATE TABLE IF NOT EXISTS commercial_quotes (
+                quote_id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                seller_entity TEXT NOT NULL,
+                buyer_email TEXT NOT NULL,
+                lines_json TEXT NOT NULL,
+                notes TEXT,
+                status TEXT NOT NULL,
+                reference_code TEXT NOT NULL UNIQUE,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS commerce_email_outbox (
+                message_id TEXT PRIMARY KEY,
+                template TEXT NOT NULL,
+                recipient TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                status TEXT NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT,
+                provider_message_id TEXT,
+                created_at TEXT NOT NULL,
                 sent_at TEXT
             );
             """
@@ -421,6 +447,105 @@ class CommerceStore:
             (limit,),
         ).fetchall()
         return [dict(r) for r in rows]
+
+    def mark_payment_delivery(self, delivery_id: str, *, status: str, error: str | None = None) -> None:
+        with self.transaction() as conn:
+            conn.execute(
+                """
+                UPDATE payment_delivery_queue
+                SET status=?, attempts=attempts+1, last_error=?, sent_at=CASE WHEN ?= 'sent' THEN ? ELSE sent_at END
+                WHERE delivery_id=?
+                """,
+                (status, error, status, _now(), delivery_id),
+            )
+
+    def new_quote_id(self) -> str:
+        return f"quo_{uuid.uuid4().hex[:16]}"
+
+    def create_quote(self, conn: sqlite3.Connection, row: dict[str, Any]) -> None:
+        conn.execute(
+            """
+            INSERT INTO commercial_quotes (
+                quote_id, tenant_id, seller_entity, buyer_email, lines_json,
+                notes, status, reference_code, created_at, updated_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?)
+            """,
+            (
+                row["quote_id"],
+                row["tenant_id"],
+                row["seller_entity"],
+                row["buyer_email"],
+                json.dumps(row["lines"]),
+                row.get("notes"),
+                row["status"],
+                row["reference_code"],
+                row["created_at"],
+                row["updated_at"],
+            ),
+        )
+
+    def get_quote(self, quote_id: str) -> dict[str, Any] | None:
+        row = self._conn.execute("SELECT * FROM commercial_quotes WHERE quote_id=?", (quote_id,)).fetchone()
+        if not row:
+            return None
+        data = dict(row)
+        data["lines"] = json.loads(data["lines_json"])
+        return data
+
+    def enqueue_email(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        template: str,
+        recipient: str,
+        payload: dict[str, Any],
+    ) -> str:
+        message_id = f"msg_{uuid.uuid4().hex[:16]}"
+        conn.execute(
+            """
+            INSERT INTO commerce_email_outbox (
+                message_id, template, recipient, payload_json, status, created_at
+            ) VALUES (?,?,?,?,?,?)
+            """,
+            (message_id, template, recipient.lower(), json.dumps(payload), "pending", _now()),
+        )
+        return message_id
+
+    def list_pending_emails(self, *, limit: int = 50) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            """
+            SELECT * FROM commerce_email_outbox
+            WHERE status='pending' AND attempts < 8
+            ORDER BY created_at ASC LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        out = []
+        for row in rows:
+            item = dict(row)
+            item["payload"] = json.loads(item["payload_json"])
+            out.append(item)
+        return out
+
+    def mark_email_delivery(
+        self,
+        message_id: str,
+        *,
+        status: str,
+        error: str | None = None,
+        provider_message_id: str | None = None,
+    ) -> None:
+        with self.transaction() as conn:
+            conn.execute(
+                """
+                UPDATE commerce_email_outbox
+                SET status=?, attempts=attempts+1, last_error=?,
+                    provider_message_id=COALESCE(?, provider_message_id),
+                    sent_at=CASE WHEN ?= 'sent' THEN ? ELSE sent_at END
+                WHERE message_id=?
+                """,
+                (status, error, provider_message_id, status, _now(), message_id),
+            )
 
     def close(self) -> None:
         self._conn.close()

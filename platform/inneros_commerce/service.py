@@ -8,6 +8,8 @@ from decimal import Decimal
 from typing import Any
 
 from inneros_commerce.catalog import CatalogService
+from inneros_commerce.commerce_auth import issue_order_access_token
+from inneros_commerce.commercial_permissions import assert_checkout_environment, buyer_catalog_payload
 from inneros_commerce.credentials import CredentialBroker, EnvCredentialBroker
 from inneros_commerce.models import (
     CartLine,
@@ -77,23 +79,7 @@ class CommerceService:
         rows = self.catalog.list_for_seller(
             seller_entity, public_offer=public_offer, storefront_browse=storefront_browse
         )
-        return [
-            {
-                "sku": i.sku,
-                "title": i.title,
-                "unit_price": str(i.unit_price) if not i.price_tbd else None,
-                "price_tbd": i.price_tbd,
-                "currency": i.currency,
-                "subscription_interval": i.subscription_interval,
-                "billing_kind": i.billing_kind,
-                "commercial_status": i.commercial_status.value,
-                "checkout_enabled": i.checkout_enabled,
-                "family": i.family,
-                "related_sku": i.related_sku,
-                "inventory": i.inventory,
-            }
-            for i in rows
-        ]
+        return [buyer_catalog_payload(i) for i in rows]
 
     def create_order(
         self,
@@ -106,9 +92,17 @@ class CommerceService:
         client_ip: str,
         user_agent: str = "",
         client_total: Decimal | None = None,
+        order_intent: str = "checkout",
+        notify_buyer: bool = True,
     ) -> dict[str, Any]:
         cart = [CartLine(sku=str(x["sku"]), quantity=int(x["quantity"])) for x in lines]
-        quote = self.pricing.quote(seller_entity=seller_entity, tenant_id=tenant_id, lines=cart)
+        intent = "checkout" if order_intent == "checkout" else "order"
+        try:
+            quote = self.pricing.quote(
+                seller_entity=seller_entity, tenant_id=tenant_id, lines=cart, intent=intent
+            )
+        except PermissionError as exc:
+            return {"ok": False, "error": str(exc)}
         tamper = False
         if client_total is not None and client_total != quote.total:
             tamper = True
@@ -149,7 +143,125 @@ class CommerceService:
                     return {"ok": False, "error": "insufficient_inventory", "sku": line.sku}
             self.store.create_order(conn, order_row)
             self.store.record_terms(conn, order_id, terms_version, buyer_email)
-        return {"ok": True, "order": self.store.get_order(order_id), "quote": quote}
+            if notify_buyer and order_intent == "order":
+                self.store.enqueue_email(
+                    conn,
+                    template="order_pending_payment",
+                    recipient=buyer_email,
+                    payload={
+                        "order_id": order_id,
+                        "total": str(quote.total),
+                        "currency": quote.currency,
+                        "buyer_email": buyer_email.lower(),
+                    },
+                )
+        order = self.store.get_order(order_id)
+        token = issue_order_access_token(
+            order_id=order_id, tenant_id=tenant_id, buyer_email=buyer_email
+        )
+        return {
+            "ok": True,
+            "order": order,
+            "quote": quote,
+            "order_access_token": token or None,
+        }
+
+    def create_orders_from_mixed_cart(
+        self,
+        *,
+        tenant_id: str,
+        lines: list[dict[str, Any]],
+        buyer_email: str,
+        terms_version: str,
+        client_ip: str,
+        user_agent: str = "",
+        order_intent: str = "checkout",
+    ) -> dict[str, Any]:
+        buckets: dict[SellerEntity, list[dict[str, Any]]] = {}
+        for line in lines:
+            sku = str(line["sku"])
+            item = self.catalog.get(sku)
+            if not item:
+                return {"ok": False, "error": "unknown_sku", "sku": sku}
+            buckets.setdefault(item.seller_entity, []).append(line)
+        orders: list[dict[str, Any]] = []
+        for seller, seller_lines in buckets.items():
+            created = self.create_order(
+                seller_entity=seller,
+                tenant_id=tenant_id,
+                lines=seller_lines,
+                buyer_email=buyer_email,
+                terms_version=terms_version,
+                client_ip=client_ip,
+                user_agent=user_agent,
+                order_intent=order_intent,
+            )
+            if not created.get("ok"):
+                return created
+            orders.append(created)
+        return {"ok": True, "orders": orders, "seller_count": len(orders)}
+
+    def create_commercial_quote(
+        self,
+        *,
+        seller_entity: SellerEntity,
+        tenant_id: str,
+        lines: list[dict[str, Any]],
+        buyer_email: str,
+        notes: str = "",
+    ) -> dict[str, Any]:
+        cart = [CartLine(sku=str(x["sku"]), quantity=int(x["quantity"])) for x in lines]
+        try:
+            priced = self.pricing.quote(
+                seller_entity=seller_entity, tenant_id=tenant_id, lines=cart, intent="quote"
+            )
+        except PermissionError as exc:
+            return {"ok": False, "error": str(exc)}
+        quote_id = self.store.new_quote_id()
+        reference_code = f"ICQ-{quote_id[-8:].upper()}"
+        now = _now()
+        row = {
+            "quote_id": quote_id,
+            "tenant_id": tenant_id,
+            "seller_entity": seller_entity.value,
+            "buyer_email": buyer_email.lower(),
+            "lines": [
+                line.__dict__ | {"unit_price": str(line.unit_price), "line_total": str(line.line_total)}
+                for line in priced.lines
+            ],
+            "notes": notes,
+            "status": "submitted",
+            "reference_code": reference_code,
+            "created_at": now,
+            "updated_at": now,
+        }
+        with self.store.transaction() as conn:
+            self.store.create_quote(conn, row)
+            self.store.enqueue_email(
+                conn,
+                template="quote_submitted",
+                recipient=buyer_email,
+                payload={
+                    "reference_code": reference_code,
+                    "quote_id": quote_id,
+                    "buyer_email": buyer_email.lower(),
+                    "seller_entity": seller_entity.value,
+                },
+            )
+        return {"ok": True, "quote": self.store.get_quote(quote_id), "reference_code": reference_code}
+
+    def _validate_order_checkout_environment(self, order: dict[str, Any], environment: str) -> str | None:
+        for line in order.get("lines") or []:
+            item = self.catalog.get(str(line.get("sku", "")))
+            if not item:
+                return "unknown_sku"
+            if environment == "test" and item.allows_checkout():
+                continue
+            try:
+                assert_checkout_environment(item, environment)
+            except (PermissionError, ValueError) as exc:
+                return str(exc)
+        return None
 
     def start_stripe_checkout(
         self,
@@ -176,6 +288,9 @@ class CommerceService:
             return {"ok": False, "error": "order_not_payable"}
         if order["seller_entity"] != SellerEntity.INNERCHISPA_LLC.value:
             return {"ok": False, "error": "stripe_only_innerchispa_llc"}
+        env_err = self._validate_order_checkout_environment(order, environment)
+        if env_err:
+            return {"ok": False, "error": env_err}
 
         creds = self.broker.stripe_credentials(environment)
         if not creds:
@@ -260,6 +375,9 @@ class CommerceService:
             return {"ok": False, "error": "order_not_payable"}
         if order["seller_entity"] != SellerEntity.INNERCHISPA_LLC.value:
             return {"ok": False, "error": "stripe_only_innerchispa_llc"}
+        env_err = self._validate_order_checkout_environment(order, environment)
+        if env_err:
+            return {"ok": False, "error": env_err}
 
         creds = self.broker.stripe_credentials(environment)
         if not creds:
@@ -502,3 +620,64 @@ class CommerceService:
             "currency": order["currency"],
             "fulfilled": fulfilled,
         }
+
+    def list_catalog_families(self, seller_entity: SellerEntity, *, storefront: bool = True) -> list[dict[str, Any]]:
+        return self.catalog.list_families(seller_entity, storefront=storefront)
+
+    def payment_methods(self) -> dict[str, Any]:
+        return {
+            "stripe": {"checkout": True, "payment_link": True, "environments": ["test", "live"]},
+            "datafast": self.local_providers.status(PaymentProvider.DATAFAST),
+            "payphone": self.local_providers.status(PaymentProvider.PAYPHONE),
+            "coordinated_transfer": {"enabled": True, "auto_activation": False},
+        }
+
+    def operator_confirm_payment(self, order_id: str) -> dict[str, Any]:
+        order = self.store.get_order(order_id)
+        if not order:
+            return {"ok": False, "error": "order_not_found"}
+        if order["status"] != OrderStatus.PENDING_PAYMENT.value:
+            return {"ok": False, "error": "invalid_status", "status": order["status"]}
+        with self.store.transaction() as conn:
+            self.store.update_order_status(conn, order_id, OrderStatus.PAID)
+        return {"ok": True, "order_id": order_id, "status": OrderStatus.PAID.value, "activated": False}
+
+    def operator_activate_order(self, order_id: str, *, actor: str = "operator") -> dict[str, Any]:
+        order = self.store.get_order(order_id)
+        if not order:
+            return {"ok": False, "error": "order_not_found"}
+        if order["status"] != OrderStatus.PAID.value:
+            return {"ok": False, "error": "payment_required", "status": order["status"]}
+        if self.store.fulfillment_exists(order_id):
+            return {"ok": True, "order_id": order_id, "fulfilled": True, "duplicate": True}
+        ent_id = f"ent_{hashlib.sha256(order_id.encode()).hexdigest()[:16]}"
+        with self.store.transaction() as conn:
+            inserted = self.store.record_fulfillment(conn, order_id, ent_id, actor)
+            order_snapshot = self.store.get_order(order_id) or {}
+            provision = provision_from_order(order_snapshot)
+            module_ids = list(provision.get("module_ids") or [])
+            entitlement_row = None
+            if inserted:
+                self.store.update_order_status(conn, order_id, OrderStatus.FULFILLED)
+                entitlement_row = persist_entitlement(
+                    entitlement_id=ent_id,
+                    order_id=order_id,
+                    tenant_id=str(order_snapshot.get("tenant_id", "")),
+                    seller_entity=str(order_snapshot.get("seller_entity", "")),
+                    module_ids=module_ids,
+                    provision=provision,
+                    buyer_email=str(order_snapshot.get("buyer_email", "")),
+                    conn=conn,
+                )
+        return {
+            "ok": True,
+            "order_id": order_id,
+            "fulfilled": True,
+            "entitlement_id": ent_id,
+            "entitlement": entitlement_row,
+        }
+
+    def process_email_outbox(self, *, limit: int = 25) -> dict[str, Any]:
+        from inneros_commerce.email_worker import process_commerce_email_batch
+
+        return process_commerce_email_batch(self.store, limit=limit)

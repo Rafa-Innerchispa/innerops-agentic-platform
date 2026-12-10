@@ -1,60 +1,107 @@
-# Commerce API — contrato para páginas comerciales (Codex / Web Studio)
+# Commerce API — contrato para Codex / Web Studio (P0)
 
-**Módulo:** `platform/inneros_commerce` · **Staging app:** `inneros_commerce.staging_app:app`  
-**Rama:** `cursor/secure-commerce-payment-guardian-70b2` · **OPS:** `ops_4828c5a160b5`
+**Módulo:** `platform/inneros_commerce` · **Apps:** `inneros_commerce.staging_app:app` | `production_app:app`  
+**Orden:** `ops_d1db387f8c4f` · **Catálogo:** `platform/inneros_commerce/data/catalog_approved.json` (238 SKU, no reimportar ZIP)
 
-## Principios
+## Principios (Codex no implementa reglas comerciales)
 
-- Precio y SKU **solo** desde backend (`GET /api/commerce/catalog/{seller_entity}` + `POST /orders`).
-- **No** campos de tarjeta en el frontend; Stripe Checkout alojado.
-- Confirmación de pago **solo** vía webhook firmado (redirect del navegador no activa servicios).
-- Entidad vendedora inmutable por SKU: `ent_innerchispa` → Stripe test/live; `ent_pcdoctor` → pasarelas locales (placeholder deshabilitado).
+- Precios, permisos y clasificación **solo** desde API (`permissions` por SKU).
+- **No** campos de tarjeta en el frontend.
+- Activación de servicios **solo** tras pago verificado (Stripe webhook firmado) o `POST /admin/orders/{id}/activate` por operador (pago coordinado ya confirmado).
+- `tenant_id` público limitado a allowlist (`INNEROS_COMMERCE_PUBLIC_TENANTS`); pedidos devuelven `order_access_token` para consulta de estado.
 
-## Endpoints
+## Autenticación
 
-| Método | Ruta | Uso |
-|--------|------|-----|
-| GET | `/api/commerce/health` | `payments_enabled`, proveedores locales |
-| GET | `/api/commerce/catalog/{seller_entity}` | Catálogo autorizado (`ent_innerchispa`, `ent_pcdoctor`) |
-| POST | `/api/commerce/orders` | Crea pedido; body `seller_entity`, `tenant_id`, `lines[]`, `buyer_email`, `terms_version`; opcional `client_total` (tamper → 403) |
-| POST | `/api/commerce/stripe/checkout` | Sesión Checkout; `environment`: `test` \| `live`, `idempotency_key` obligatorio |
-| POST | `/api/commerce/stripe/payment-link` | URL compartible (cotización/WhatsApp); encola envío email en outbox |
-| GET | `/api/commerce/admin/payment-deliveries/pending` | Cola `pending` para worker SMTP2GO (staging) |
-| POST | `/api/commerce/stripe/webhook/{environment}` | Stripe → plataforma (raw body + `Stripe-Signature`) |
-| GET | `/api/commerce/orders/{order_id}?tenant_id=` | Estado reconciliación |
-| GET | `/api/commerce/entitlements?tenant_id=` | Entitlements tras fulfillment |
-| POST | `/api/commerce/finance/quote` | Simulación Dinero (Decimal, sin cobro) |
-| POST | `/api/commerce/admin/emergency-stop?enabled=` | Kill switch pagos |
+| Rol | Header | Uso |
+|-----|--------|-----|
+| Admin | `X-InnerOS-Commerce-Admin: <token>` | Catálogo completo, finanzas, emergency-stop, confirmación/activación |
+| Ops worker | `X-InnerOS-Commerce-Ops: <token>` | Cola SMTP, procesar outbox |
+| Comprador | `X-Commerce-Order-Token: <token>` | `GET /orders/{id}` (token devuelto en `POST /orders`) |
 
-## Flujo Stripe sandbox (test)
+Env: `INNEROS_COMMERCE_ADMIN_TOKEN`, `INNEROS_COMMERCE_OPS_TOKEN`, `INNEROS_COMMERCE_ORDER_SECRET`.
 
-1. `POST /orders` → `order_id`, `total` USD desde servidor.
-2. `POST /stripe/checkout` → `checkout_url`, `payment_id`, `checkout_session_id`.
-3. Redirigir comprador a `checkout_url` (Stripe test cards).
-4. Webhook `checkout.session.completed` → fulfillment único + entitlement.
-5. `GET /orders/{id}` → `status: fulfilled`.
+## Endpoints públicos (storefront)
 
-## Credenciales
+| Método | Ruta | Notas |
+|--------|------|-------|
+| GET | `/api/commerce/health` | Estado módulo |
+| GET | `/api/commerce/payment-methods` | Stripe, Datafast (próximamente), transferencia coordinada |
+| GET | `/api/commerce/catalog/{seller}` | `storefront=true` recomendado; `public_only` ignorado si no admin |
+| GET | `/api/commerce/catalog/families/{seller}` | Agrupación Access One, Second Brain, etc. |
+| POST | `/api/commerce/quotes` | QuoteOps / cotización (SKUs `quote_only`) |
+| POST | `/api/commerce/orders` | Pedido por vendedor; `order_intent`: `checkout` \| `order` (pendiente pago) |
+| POST | `/api/commerce/carts/checkout` | Carrito mixto → **una orden por vendedor** (LLC vs PC Doctor) |
+| POST | `/api/commerce/stripe/checkout` | Solo LLC; `environment` `test` \| `live` según `permissions` |
+| POST | `/api/commerce/stripe/payment-link` | Link compartible + cola email |
+| GET | `/api/commerce/orders/{id}?tenant_id=` | Requiere `X-Commerce-Order-Token` |
+| GET | `/api/commerce/quotes/{id}?tenant_id=` | Estado cotización |
 
-- **Credential Broker / Owner Vault:** categoría `stripe`, claves `STRIPE_SECRET_KEY_TEST`, `STRIPE_WEBHOOK_SECRET_TEST` (env fallback en lab).
-- **E2E real Stripe:** BLOQUEADO sin secretos en VM; usar tests con `FakeStripeTransport` o staging autorizado.
+## Payload catálogo (ejemplo)
 
-## Ejecutar staging local
-
-```bash
-cd innerops-agentic-platform
-pip install -r platform/requirements.txt
-# layout CI evita shadowing stdlib `platform`:
-GATE_ROOT=/tmp/inneros-commerce-staging
-mkdir -p "$GATE_ROOT/platform/tests" && ln -s "$(pwd)/platform/inneros_commerce" "$GATE_ROOT/platform/inneros_commerce"
-PYTHONPATH="$(pwd)/platform" uvicorn inneros_commerce.staging_app:app --host 127.0.0.1 --port 8190
+```json
+{
+  "sku": "SKU-…",
+  "title": "…",
+  "unit_price": "49.00",
+  "price_tbd": false,
+  "currency": "USD",
+  "commercial_status": "approved",
+  "permissions": {
+    "can_publish": true,
+    "can_request_quote": false,
+    "can_place_order": true,
+    "can_checkout_test": true,
+    "can_checkout_live": false
+  }
+}
 ```
+
+Codex muestra botones según `permissions` únicamente.
+
+## Flujos
+
+### Pedido + Stripe (InnerChispa LLC)
+
+1. `POST /orders` → `order_id`, `order_access_token`, `total`
+2. `POST /stripe/checkout` o `payment-link`
+3. Webhook `checkout.session.completed` → `paid` + fulfillment (si aplica módulo)
+4. `GET /orders/{id}` con token → `fulfilled`
+
+### Cotización sin precio público
+
+1. `POST /quotes` → `reference_code` (ej. `ICQ-…`)
+2. Email vía cola SMTP2GO (`POST /admin/email-outbox/process` worker)
+
+### Carrito mixto
+
+`POST /carts/checkout` con líneas de distintos `seller_entity` → `{ "orders": [ … ] }`.
+
+### Pago coordinado (sin auto-activación)
+
+1. `POST /orders` con `order_intent=order` → pendiente
+2. Admin: `POST /admin/orders/{id}/confirm-payment` → `paid`, **sin** entitlement
+3. Admin: `POST /admin/orders/{id}/activate` → fulfillment manual
+
+## Ops / integraciones
+
+| Método | Ruta | Auth |
+|--------|------|------|
+| GET | `/admin/payment-deliveries/pending` | Ops |
+| POST | `/admin/email-outbox/process` | Ops (SMTP2GO) |
+| POST | `/admin/emergency-stop` | Admin |
+| POST | `/finance/quote` | Admin (margen, fees; no buyer) |
+| GET | `/inventory-hint/{sku}` | Admin (Contífico bridge; sin inventar datos) |
+| POST | `/stripe/webhook/{test\|live}` | Stripe signature |
+
+## Proveedores
+
+- **Stripe:** checkout + payment links (LLC).
+- **Datafast / Payphone:** `disabled` / pending en `GET /payment-methods`.
+- **SMTP2GO:** `SMTP2GO_API_KEY`, `SMTP2GO_SENDER`.
 
 ## Pruebas
 
 ```bash
-# Misma técnica que inneros-runtime-gates.yml (copiar tests, symlink siblings)
-PYTHONPATH=.../platform pytest test_commerce_secure_payment.py test_commerce_api_http.py -q
+cd innerops-agentic-platform/platform
+PYTHONPATH=. pytest tests/test_commerce_secure_payment.py tests/test_commerce_api_http.py tests/test_commerce_security_rbac.py -q
 ```
-
-Estado componentes: ver `docs/OPS_RESULT_ops_4828c5a160b5.md`.

@@ -78,11 +78,9 @@ def _row_to_item(row: dict[str, Any]) -> CatalogItem:
     else:
         status = _status(row.get("commercial_status") or row.get("estado"))
     unit_price = _money(row.get("unit_price") or row.get("precio_publicado"), price_tbd=price_tbd)
-    checkout = bool(
-        row.get("checkout_enabled")
-        or row.get("checkout_test_enabled")
-        or row.get("checkout_live_enabled")
-    )
+    checkout_test = bool(row.get("checkout_test_enabled"))
+    checkout_live = bool(row.get("checkout_live_enabled"))
+    checkout = bool(row.get("checkout_enabled") or checkout_test or checkout_live)
     if row.get("requiere_aprobacion_owner"):
         checkout = False
     if row.get("stripe_ok") is False:
@@ -91,6 +89,32 @@ def _row_to_item(row: dict[str, Any]) -> CatalogItem:
         checkout = False
     if price_tbd or unit_price <= 0:
         checkout = False
+    metadata = {
+        k: row[k]
+        for k in (
+            "prioridad",
+            "pagina_web",
+            "fuente_notion",
+            "fuente_precio",
+            "provisioning",
+            "qué_incluye",
+            "qué_NO_incluye",
+            "publicar_web",
+            "proveedor_objetivo",
+            "stripe_ok",
+            "datafast_ok",
+            "checkout_test_enabled",
+            "checkout_live_enabled",
+            "solo_cotizacion",
+            "linea_negocio",
+            "familia_comercial",
+        )
+        if k in row
+    }
+    if checkout_test:
+        metadata.setdefault("checkout_test_enabled", True)
+    if checkout_live:
+        metadata.setdefault("checkout_live_enabled", True)
     return CatalogItem(
         sku=sku,
         seller_entity=_seller(row.get("seller_entity") or row.get("entidad_vendedora")),
@@ -103,25 +127,9 @@ def _row_to_item(row: dict[str, Any]) -> CatalogItem:
         checkout_enabled=checkout,
         price_tbd=price_tbd,
         billing_kind=billing,
-        family=(str(row.get("family") or row.get("familia") or "") or None),
+        family=(str(row.get("family") or row.get("familia") or row.get("familia_comercial") or "") or None),
         related_sku=(str(row["related_sku"]) if row.get("related_sku") else None),
-        metadata={
-            k: row[k]
-            for k in (
-                "prioridad",
-                "pagina_web",
-                "fuente_notion",
-                "fuente_precio",
-                "provisioning",
-                "qué_incluye",
-                "qué_NO_incluye",
-                "publicar_web",
-                "proveedor_objetivo",
-                "stripe_ok",
-                "datafast_ok",
-            )
-            if k in row
-        },
+        metadata=metadata,
     )
 
 

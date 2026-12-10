@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import threading
 import time
@@ -20,13 +21,11 @@ from inneros_commerce.store import CommerceStore
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _STOREFRONT_DIR = _REPO_ROOT / "deploy" / "commerce-storefront"
 
-_WRITE_PROTECTED_PATHS = (
-    "/api/commerce/orders",
-    "/api/commerce/stripe/checkout",
-    "/api/commerce/stripe/payment-link",
-    "/api/commerce/stripe/webhook/",
-)
+_MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+_READONLY_EXEMPT_POST_PATHS = frozenset({"/api/commerce/finance/quote"})
 _STRICT_RATELIMIT_PATHS = (
+    "/api/commerce/quotes",
+    "/api/commerce/carts/checkout",
     "/api/commerce/orders",
     "/api/commerce/stripe/checkout",
     "/api/commerce/stripe/payment-link",
@@ -64,6 +63,48 @@ def _cors_origins() -> list[str]:
     return list(dict.fromkeys(defaults + extra))
 
 
+def _trusted_proxy_networks() -> tuple[ipaddress._BaseNetwork, ...]:
+    raw = os.environ.get("INNEROS_COMMERCE_TRUSTED_PROXIES", "127.0.0.1/32,::1/128")
+    nets: list[ipaddress._BaseNetwork] = []
+    for item in raw.split(","):
+        token = item.strip()
+        if not token:
+            continue
+        try:
+            nets.append(ipaddress.ip_network(token, strict=False))
+        except ValueError:
+            continue
+    return tuple(nets)
+
+
+def _is_trusted_proxy(peer_ip: str, nets: tuple[ipaddress._BaseNetwork, ...]) -> bool:
+    if not peer_ip or not nets:
+        return False
+    try:
+        addr = ipaddress.ip_address(peer_ip)
+    except ValueError:
+        return False
+    return any(addr in net for net in nets)
+
+
+def _client_ip(request: Request, trusted_nets: tuple[ipaddress._BaseNetwork, ...]) -> str:
+    peer_ip = request.client.host if request.client else ""
+    if _env_bool("INNEROS_COMMERCE_TRUST_PROXY", True) and _is_trusted_proxy(peer_ip, trusted_nets):
+        fwd = request.headers.get("x-forwarded-for", "")
+        if fwd:
+            # Walk from right to left and return first non-trusted hop (or leftmost if all trusted)
+            hops = [h.strip() for h in fwd.split(",") if h.strip()]
+            for hop in reversed(hops):
+                if not _is_trusted_proxy(hop, trusted_nets):
+                    return hop
+            if hops:
+                return hops[0]
+        real_ip = request.headers.get("x-real-ip", "").strip()
+        if real_ip:
+            return real_ip
+    return peer_ip or "unknown"
+
+
 class _SlidingWindowRateLimiter:
     """In-process per-IP sliding-window rate limiter (60s window)."""
 
@@ -89,15 +130,8 @@ class _SlidingWindowRateLimiter:
             return True, 0
 
 
-def _client_ip(request: Request) -> str:
-    if _env_bool("INNEROS_COMMERCE_TRUST_PROXY", True):
-        fwd = request.headers.get("x-forwarded-for", "")
-        if fwd:
-            return fwd.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
-
-
 def create_app() -> FastAPI:
+    os.environ.setdefault("INNEROS_COMMERCE_STOREFRONT_MODE", "launch")
     db_path = os.environ.get("INNEROS_COMMERCE_DB_PATH")
     store = CommerceStore(db_path) if db_path else CommerceStore()
     set_service(CommerceService(store=store, use_owner_vault=True))
@@ -106,13 +140,18 @@ def create_app() -> FastAPI:
     general_rpm = int(os.environ.get("INNEROS_COMMERCE_RATE_LIMIT_RPM", "120"))
     strict_rpm = int(os.environ.get("INNEROS_COMMERCE_STRICT_RATE_LIMIT_RPM", "20"))
     limiter = _SlidingWindowRateLimiter(general_rpm=general_rpm, strict_rpm=strict_rpm)
+    trusted_nets = _trusted_proxy_networks()
 
     @app.middleware("http")
     async def commerce_security_and_guard(request: Request, call_next):
         path = request.url.path
 
-        # 1. Single-writer / read-only backup guard
-        if request.method == "POST" and any(path.startswith(p) for p in _WRITE_PROTECTED_PATHS):
+        # 1. Single-writer / read-only backup guard across ALL state-mutating endpoints
+        if (
+            request.method in _MUTATING_METHODS
+            and path.startswith("/api/commerce/")
+            and path not in _READONLY_EXEMPT_POST_PATHS
+        ):
             if not _write_enabled():
                 return JSONResponse(
                     status_code=503,
@@ -120,13 +159,13 @@ def create_app() -> FastAPI:
                         "ok": False,
                         "error": "read_only_backup_node",
                         "role": _commerce_role(),
-                        "detail": "This node is in read-only backup/standby mode and cannot accept live orders.",
+                        "detail": "This node is in read-only backup/standby mode and cannot accept state-mutating operations.",
                     },
                 )
 
-        # 2. Per-IP rate limiting (skip health/readyz probes)
+        # 2. Per-IP rate limiting (skip health/readyz probes; trust forwarded headers only from trusted proxies)
         if path not in ("/api/commerce/health", "/api/commerce/readyz", "/api/commerce/plane"):
-            ip = _client_ip(request)
+            ip = _client_ip(request, trusted_nets)
             strict = request.method == "POST" and any(path.startswith(p) for p in _STRICT_RATELIMIT_PATHS)
             allowed, retry_after = limiter.allow(ip, strict=strict)
             if not allowed:
@@ -153,7 +192,14 @@ def create_app() -> FastAPI:
         allow_origins=_cors_origins(),
         allow_credentials=False,
         allow_methods=["GET", "POST", "OPTIONS"],
-        allow_headers=["Content-Type", "Authorization", "X-Commerce-Admin-Token", "Stripe-Signature"],
+        allow_headers=[
+            "Content-Type",
+            "Authorization",
+            "X-InnerOS-Commerce-Admin",
+            "X-InnerOS-Commerce-Ops",
+            "X-Commerce-Order-Token",
+            "Stripe-Signature",
+        ],
     )
     app.include_router(router)
 

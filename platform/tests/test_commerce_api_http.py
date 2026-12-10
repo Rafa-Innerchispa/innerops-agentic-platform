@@ -32,7 +32,10 @@ from fastapi.testclient import TestClient
 
 
 @pytest.fixture()
-def client() -> TestClient:
+def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    monkeypatch.setenv("INNEROS_COMMERCE_ORDER_SECRET", "order-test-secret")
+    monkeypatch.setenv("INNEROS_COMMERCE_ADMIN_TOKEN", "order-test-secret")
+    monkeypatch.setenv("INNEROS_COMMERCE_PUBLIC_TENANTS", "innerchispa,storefront,buyer_self_service")
     broker = MapCredentialBroker(
         {
             "test": StripeCredentials(
@@ -68,7 +71,9 @@ def _stripe_e2e(client: TestClient) -> dict[str, Any]:
         },
     )
     assert order_resp.status_code == 200, order_resp.text
-    order_id = order_resp.json()["order"]["order_id"]
+    order_body = order_resp.json()
+    order_id = order_body["order"]["order_id"]
+    order_token = order_body["order_access_token"]
 
     checkout = client.post(
         "/api/commerce/stripe/checkout",
@@ -106,10 +111,18 @@ def _stripe_e2e(client: TestClient) -> dict[str, Any]:
     assert wh.status_code == 200, wh.text
     assert wh.json().get("fulfilled") is True
 
-    rec = client.get(f"/api/commerce/orders/{order_id}", params={"tenant_id": "innerchispa"})
+    rec = client.get(
+        f"/api/commerce/orders/{order_id}",
+        params={"tenant_id": "innerchispa"},
+        headers={"X-Commerce-Order-Token": order_token},
+    )
     assert rec.status_code == 200
     assert rec.json()["status"] == "fulfilled"
-    ent = client.get("/api/commerce/entitlements", params={"tenant_id": "innerchispa"})
+    ent = client.get(
+        "/api/commerce/entitlements",
+        params={"tenant_id": "innerchispa"},
+        headers={"X-InnerOS-Commerce-Admin": "order-test-secret"},
+    )
     assert ent.status_code == 200
     assert len(ent.json()["items"]) >= 1
     return {"order_id": order_id}
@@ -135,7 +148,11 @@ def test_http_price_tamper_rejected(client: TestClient) -> None:
 
 
 def test_http_catalog_authoritative_price(client: TestClient) -> None:
-    cat = client.get("/api/commerce/catalog/ent_innerchispa", params={"public_only": False})
+    cat = client.get(
+        "/api/commerce/catalog/ent_innerchispa",
+        params={"public_only": False},
+        headers={"X-InnerOS-Commerce-Admin": "order-test-secret"},
+    )
     assert cat.status_code == 200
     items = {i["sku"]: i for i in cat.json()["items"]}
     assert Decimal(items["SKU-WEB-LAUNCH"]["unit_price"]) == Decimal("590.00")
