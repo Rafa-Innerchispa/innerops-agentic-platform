@@ -118,6 +118,7 @@ def catalog(
     seller_entity: SellerEntity,
     public_only: bool = True,
     storefront: bool = False,
+    channel: str = "innerchispa",
 ) -> dict[str, Any]:
     admin = is_admin_request(request)
     if not public_only and not admin:
@@ -128,6 +129,10 @@ def catalog(
         items = svc.list_catalog(seller_entity, storefront_browse=True)
     else:
         items = svc.list_catalog(seller_entity, public_offer=effective_public and not admin)
+    if storefront:
+        if channel not in ("innerchispa", "pcdoctor", "creatorcore"):
+            raise HTTPException(422, "invalid_channel")
+        items = [i for i in items if channel in i.get("storefront_channels", ["innerchispa", "pcdoctor", "creatorcore"])]
     return {
         "catalog_version": svc.catalog.meta.get("catalog_version"),
         "mode": "storefront" if storefront else ("public" if effective_public else "full"),
@@ -192,6 +197,16 @@ def create_order(request: Request, body: CreateOrderBody) -> dict[str, Any]:
 
 @router.post("/stripe/checkout")
 def stripe_checkout(body: StripeCheckoutBody, request: Request) -> dict[str, Any]:
+    import os
+    from urllib.parse import urlsplit
+    if os.environ.get("INNEROS_COMMERCE_MANAGED_STOREFRONT") == "true":
+        for url in (body.success_url, body.cancel_url):
+            parsed = urlsplit(url)
+            if (parsed.scheme != "https" or parsed.hostname not in (
+                "innerchispa.us", "www.innerchispa.us", "pcdoctor.ai", "www.pcdoctor.ai",
+                "creatorcore.ai", "www.creatorcore.ai") or parsed.username or parsed.password
+                or parsed.port not in (None,443) or not parsed.path.startswith("/commerce/")):
+                raise HTTPException(422, "invalid_checkout_return_url")
     if body.environment not in ("test", "live"):
         raise HTTPException(status_code=400, detail="invalid_environment")
     _require_order_access(request, body.order_id, body.tenant_id)
@@ -331,3 +346,6 @@ def inventory_hint(request: Request, sku: str) -> dict[str, Any]:
 def emergency_stop(request: Request, enabled: bool) -> dict[str, Any]:
     require_admin(request)
     return get_service().emergency_stop(enabled)
+
+from inneros_commerce.catalog_admin import router as catalog_admin_router
+router.include_router(catalog_admin_router)

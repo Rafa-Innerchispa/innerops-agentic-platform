@@ -1,0 +1,6 @@
+# Isolated Commerce runtime; no operational MCP, device or Baires dependencies.
+fastapi>=0.109.0,<1
+uvicorn>=0.27.0,<1
+httpx>=0.27.0,<1
+pydantic>=2.0.0,<3
+stripe>=11.0.0,<13.0.0

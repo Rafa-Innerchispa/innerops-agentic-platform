@@ -79,6 +79,17 @@ class CatalogService:
     def tracked_skus(self) -> list[tuple[str, int]]:
         return [(sku, item.inventory) for sku, item in self._items.items() if item.inventory is not None]
 
+    def get_for_tenant(self, sku: str, tenant_id: str) -> CatalogItem | None:
+        item = self.get(sku)
+        if tenant_id == "storefront" and getattr(self, "offer_store", None) is not None:
+            from inneros_commerce.catalog_admin import apply_offer
+            if os.environ.get("INNEROS_COMMERCE_MANAGED_STOREFRONT") == "true":
+                from inneros_commerce.catalog_admin import saved_offer
+                if saved_offer(self.offer_store, sku)[1] is None:
+                    return None
+            return apply_offer(self.offer_store, item)
+        return item
+
     def get(self, sku: str) -> CatalogItem | None:
         return self._items.get(sku)
 
@@ -90,6 +101,12 @@ class CatalogService:
         storefront_browse: bool = False,
     ) -> list[CatalogItem]:
         out = [i for i in self._items.values() if i.seller_entity == seller]
+        if (storefront_browse or public_offer) and getattr(self, "offer_store", None) is not None:
+            from inneros_commerce.catalog_admin import apply_offer
+            if os.environ.get("INNEROS_COMMERCE_MANAGED_STOREFRONT") == "true":
+                from inneros_commerce.catalog_admin import saved_offer
+                out = [i for i in out if saved_offer(self.offer_store, i.sku)[1] is not None]
+            out = [apply_offer(self.offer_store, i) for i in out]
         if storefront_browse or public_offer:
             out = [i for i in out if storefront_visible(i)]
         return sorted(out, key=lambda x: x.sku)
@@ -101,8 +118,8 @@ class CatalogService:
             groups[str(fam)] = groups.get(str(fam), 0) + 1
         return [{"family": k, "sku_count": v} for k, v in sorted(groups.items())]
 
-    def assert_seller_match(self, sku: str, seller: SellerEntity) -> CatalogItem:
-        item = self._items.get(sku)
+    def assert_seller_match(self, sku: str, seller: SellerEntity, tenant_id: str = "") -> CatalogItem:
+        item = self.get_for_tenant(sku, tenant_id)
         if not item:
             raise KeyError("unknown_sku")
         if item.seller_entity != seller:

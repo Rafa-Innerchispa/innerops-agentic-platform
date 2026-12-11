@@ -9,6 +9,10 @@ from inneros_commerce.store import CommerceStore
 
 
 def _render(template: str, payload: dict[str, Any]) -> tuple[str, str]:
+    if template == "owner_quote_received":
+        return (f"Commerce � nueva solicitud {payload.get('reference_code', '')}",
+                f"Contacto: {payload.get('buyer_email', '')}\nReferencia: {payload.get('reference_code', '')}\n"
+                f"Necesidad: {payload.get('notes', '')}\nProductos: {payload.get('lines', [])}\n")
     if template == "quote_submitted":
         ref = payload.get("reference_code", "")
         subject = f"InnerChispa — cotización recibida ({ref})"

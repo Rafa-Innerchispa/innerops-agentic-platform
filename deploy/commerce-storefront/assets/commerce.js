@@ -20,6 +20,13 @@
           "'": "&#39;",
         })[c],
     );
+  const brands = ["innerchispa", "pcdoctor", "creatorcore"];
+  const requestedBrand = params.get("brand");
+  if (brands.includes(requestedBrand))
+    sessionStorage.setItem("commerce.brand", requestedBrand);
+  const channel = brands.includes(sessionStorage.getItem("commerce.brand"))
+    ? sessionStorage.getItem("commerce.brand")
+    : "innerchispa";
   const sellers = {
     ent_innerchispa: "InnerChispa LLC",
     ent_pcdoctor: "PC Doctor Ecuador",
@@ -226,7 +233,10 @@
     const results = await Promise.allSettled(
       Object.keys(sellers).map(async (seller) => {
         const d = await api(
-          "/api/commerce/catalog/" + seller + "?storefront=true",
+          "/api/commerce/catalog/" +
+            seller +
+            "?storefront=true&channel=" +
+            encodeURIComponent(channel),
         );
         if (!Array.isArray(d.items)) throw Error("catalog");
         return d.items
@@ -670,22 +680,36 @@
       }[s] || t("Estado por confirmar", "Status to confirm")
     );
   }
-  function stripeAllowed(r) {
-    return (
+  function stripeEnvironment(r) {
+    if (
+      cfg.allowStripeLive === true &&
+      methods.stripe?.enabled === true &&
+      methods.stripe?.environments?.includes("live") &&
+      r.lines?.every((sku) => perm(item(sku), "can_checkout_live"))
+    )
+      return "live";
+    if (
       cfg.preview === true &&
       cfg.allowStripeTest === true &&
+      methods.stripe?.environments?.includes("test") &&
+      r.lines?.every((sku) => perm(item(sku), "can_checkout_test"))
+    )
+      return "test";
+    return null;
+  }
+  function stripeAllowed(r) {
+    return (
       r.kind === "order" &&
       r.seller === "ent_innerchispa" &&
       r.token &&
       r.status === "pending_payment" &&
       r.lines?.length &&
-      r.lines.every((sku) => perm(item(sku), "can_checkout_test")) &&
-      methods.stripe?.environments?.includes("test")
+      stripeEnvironment(r)
     );
   }
   function confirmation() {
     const rows = receipts();
-    main.innerHTML = `<section class="wrap section confirmation"><p class="eyebrow">${t("EL SIGUIENTE PASO YA TIENE REFERENCIA", "YOUR NEXT STEP HAS A REFERENCE")}</p><h1 class="page-title">${rows.length ? t("Seguimos conectados.", "Let’s stay connected.") : t("Tus referencias.", "Your references.")}</h1><p class="muted">${t("Conserva tus referencias. Un pedido pendiente de pago no significa que se haya cobrado o activado el servicio.", "Keep your references. An order awaiting payment is not proof of payment or service activation.")}</p><div class="reference-grid">${rows.map((r, n) => `<article class="reference"><p class="eyebrow">${esc(sellers[r.seller])}</p><h2>${esc(r.reference || r.id)}</h2><p>${statusText(r.status)}</p>${r.total != null ? `<p>${t("Total informado por servidor", "Server-confirmed total")}: ${esc(r.currency)} ${esc(r.total)}</p>` : ""}<p class="muted small">${t("No se ha confirmado el envío del correo. Esta referencia permite continuar el seguimiento.", "Email delivery has not been confirmed. Use this reference to follow up.")}</p><button class="button secondary compact" data-track="${n}">${t("Actualizar estado", "Refresh status")} ↻</button>${stripeAllowed(r) ? `<button class="button primary compact" data-stripe="${n}">${t("Abrir Stripe de prueba", "Open Stripe test")}</button>` : ""}<p id="track-${n}" role="status"></p></article>`).join("") || `<div class="empty"><h2>${t("Todavía no hay solicitudes en esta sesión.", "No requests in this session yet.")}</h2><a href="catalog.html" class="button primary">${t("Explorar soluciones", "Explore solutions")}</a></div>`}</div><a class="text-link" href="catalog.html">← ${t("Volver al catálogo", "Back to catalog")}</a></section>`;
+    main.innerHTML = `<section class="wrap section confirmation"><p class="eyebrow">${t("EL SIGUIENTE PASO YA TIENE REFERENCIA", "YOUR NEXT STEP HAS A REFERENCE")}</p><h1 class="page-title">${rows.length ? t("Seguimos conectados.", "Let’s stay connected.") : t("Tus referencias.", "Your references.")}</h1><p class="muted">${t("Conserva tus referencias. Un pedido pendiente de pago no significa que se haya cobrado o activado el servicio.", "Keep your references. An order awaiting payment is not proof of payment or service activation.")}</p><div class="reference-grid">${rows.map((r, n) => `<article class="reference"><p class="eyebrow">${esc(sellers[r.seller])}</p><h2>${esc(r.reference || r.id)}</h2><p>${statusText(r.status)}</p>${r.total != null ? `<p>${t("Total informado por servidor", "Server-confirmed total")}: ${esc(r.currency)} ${esc(r.total)}</p>` : ""}<p class="muted small">${t("No se ha confirmado el envío del correo. Esta referencia permite continuar el seguimiento.", "Email delivery has not been confirmed. Use this reference to follow up.")}</p><button class="button secondary compact" data-track="${n}">${t("Actualizar estado", "Refresh status")} ↻</button>${stripeAllowed(r) ? `<button class="button primary compact" data-stripe="${n}">${stripeEnvironment(r) === "live" ? t("Pagar con Stripe", "Pay with Stripe") : t("Abrir Stripe de prueba", "Open Stripe test")}</button>` : ""}<p id="track-${n}" role="status"></p></article>`).join("") || `<div class="empty"><h2>${t("Todavía no hay solicitudes en esta sesión.", "No requests in this session yet.")}</h2><a href="catalog.html" class="button primary">${t("Explorar soluciones", "Explore solutions")}</a></div>`}</div><a class="text-link" href="catalog.html">← ${t("Volver al catálogo", "Back to catalog")}</a></section>`;
   }
   async function track(index) {
     const r = receipts()[index],
@@ -713,7 +737,7 @@
     if (!stripeAllowed(r)) return;
     const box = $("#track-" + index);
     try {
-      const d = await api("/api/commerce/stripe/payment-link", {
+      const d = await api("/api/commerce/stripe/checkout", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -722,12 +746,13 @@
         body: JSON.stringify({
           order_id: r.id,
           tenant_id: r.tenant,
-          environment: "test",
-          idempotency_key: "storefront-test-" + r.id,
-          queue_notification: false,
+          environment: stripeEnvironment(r),
+          idempotency_key: "storefront-" + stripeEnvironment(r) + "-" + r.id,
+          success_url: location.origin + location.pathname,
+          cancel_url: location.origin + location.pathname,
         }),
       });
-      const u = new URL(d.payment_url);
+      const u = new URL(d.checkout_url);
       if (
         u.protocol !== "https:" ||
         u.username ||
@@ -738,8 +763,8 @@
       location.assign(u.href);
     } catch {
       box.textContent = t(
-        "No se pudo preparar el enlace de prueba. No se ha confirmado un pago.",
-        "The test link could not be prepared. Payment has not been confirmed.",
+        "No se pudo preparar el enlace de pago. No se ha confirmado un pago.",
+        "The payment link could not be prepared. Payment has not been confirmed.",
       );
     }
   }

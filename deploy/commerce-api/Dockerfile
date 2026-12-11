@@ -1,11 +1,12 @@
 FROM python:3.12-slim
 
 WORKDIR /app
-COPY platform/requirements.txt /app/platform/requirements.txt
-RUN pip install --no-cache-dir -r /app/platform/requirements.txt
+COPY deploy/commerce-api/requirements.txt /app/commerce-requirements.txt
+RUN pip install --no-cache-dir -r /app/commerce-requirements.txt
 
 COPY platform/inneros_commerce /app/platform/inneros_commerce
 COPY deploy/commerce-storefront /app/deploy/commerce-storefront
+COPY deploy/commerce-admin /app/deploy/commerce-admin
 
 ENV PYTHONPATH=/app/platform
 ENV INNEROS_COMMERCE_DB_PATH=/data/commerce.db
