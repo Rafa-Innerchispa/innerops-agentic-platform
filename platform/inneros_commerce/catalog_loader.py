@@ -38,6 +38,7 @@ def _status(raw: Any) -> CommercialStatus:
         "cotizacion": CommercialStatus.QUOTE_ONLY,
         "internal": CommercialStatus.INTERNAL,
         "interno": CommercialStatus.INTERNAL,
+        "no_publicar": CommercialStatus.PROPOSAL,
     }
     return mapping.get(s, CommercialStatus.PROPOSAL)
 
@@ -115,6 +116,12 @@ def _row_to_item(row: dict[str, Any]) -> CatalogItem:
         metadata.setdefault("checkout_test_enabled", True)
     if checkout_live:
         metadata.setdefault("checkout_live_enabled", True)
+    estado_raw = str(row.get("estado") or row.get("commercial_status") or "").lower()
+    if estado_raw.replace(" ", "_") == "no_publicar":
+        metadata["no_publicar"] = True
+    if row.get("pedido_autorizado") is not None:
+        metadata["pedido_autorizado"] = bool(row.get("pedido_autorizado"))
+    metadata["estado"] = row.get("estado") or row.get("commercial_status")
     return CatalogItem(
         sku=sku,
         seller_entity=_seller(row.get("seller_entity") or row.get("entidad_vendedora")),

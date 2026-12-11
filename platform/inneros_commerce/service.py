@@ -39,6 +39,19 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _scoped_idempotency_key(
+    *,
+    seller_entity: str,
+    tenant_id: str,
+    environment: str,
+    client_key: str,
+) -> str:
+    composite = f"{seller_entity}|{tenant_id}|{environment}|{client_key}".strip()
+    if len(composite) <= 240:
+        return composite
+    return hashlib.sha256(composite.encode()).hexdigest()
+
+
 class CommerceService:
     """Order → guardian → Stripe Checkout → webhook → single fulfillment."""
 
@@ -255,8 +268,6 @@ class CommerceService:
             item = self.catalog.get(str(line.get("sku", "")))
             if not item:
                 return "unknown_sku"
-            if environment == "test" and item.allows_checkout():
-                continue
             try:
                 assert_checkout_environment(item, environment)
             except (PermissionError, ValueError) as exc:
@@ -277,13 +288,18 @@ class CommerceService:
         if not self.store.payments_enabled():
             return {"ok": False, "error": "payments_suspended"}
 
-        existing = self.store.get_payment_by_idempotency(idempotency_key)
-        if existing:
-            return {"ok": True, "payment": existing, "idempotent": True}
-
         order = self.store.get_order(order_id)
         if not order or order["tenant_id"] != tenant_id:
             return {"ok": False, "error": "order_not_found"}
+        scoped_key = _scoped_idempotency_key(
+            seller_entity=str(order["seller_entity"]),
+            tenant_id=tenant_id,
+            environment=environment,
+            client_key=idempotency_key,
+        )
+        existing = self.store.get_payment_by_idempotency(scoped_key)
+        if existing:
+            return {"ok": True, "payment": existing, "idempotent": True}
         if order["status"] not in (OrderStatus.PENDING_PAYMENT.value, OrderStatus.DRAFT.value):
             return {"ok": False, "error": "order_not_payable"}
         if order["seller_entity"] != SellerEntity.INNERCHISPA_LLC.value:
@@ -306,7 +322,7 @@ class CommerceService:
             "status": PaymentStatus.CREATED.value,
             "expected_amount": str(order["total"]),
             "expected_currency": order["currency"],
-            "idempotency_key": idempotency_key,
+            "idempotency_key": scoped_key,
             "created_at": now,
             "updated_at": now,
         }
@@ -357,7 +373,16 @@ class CommerceService:
         if not self.store.payments_enabled():
             return {"ok": False, "error": "payments_suspended"}
 
-        existing = self.store.get_payment_by_idempotency(idempotency_key)
+        order = self.store.get_order(order_id)
+        if not order or order["tenant_id"] != tenant_id:
+            return {"ok": False, "error": "order_not_found"}
+        scoped_key = _scoped_idempotency_key(
+            seller_entity=str(order["seller_entity"]),
+            tenant_id=tenant_id,
+            environment=environment,
+            client_key=idempotency_key,
+        )
+        existing = self.store.get_payment_by_idempotency(scoped_key)
         if existing:
             url = self.store.get_payment_delivery_url(existing["payment_id"])
             return {
@@ -367,10 +392,6 @@ class CommerceService:
                 "idempotent": True,
                 "payment_channel": "payment_link",
             }
-
-        order = self.store.get_order(order_id)
-        if not order or order["tenant_id"] != tenant_id:
-            return {"ok": False, "error": "order_not_found"}
         if order["status"] not in (OrderStatus.PENDING_PAYMENT.value, OrderStatus.DRAFT.value):
             return {"ok": False, "error": "order_not_payable"}
         if order["seller_entity"] != SellerEntity.INNERCHISPA_LLC.value:
@@ -393,7 +414,7 @@ class CommerceService:
             "status": PaymentStatus.CREATED.value,
             "expected_amount": str(order["total"]),
             "expected_currency": order["currency"],
-            "idempotency_key": idempotency_key,
+            "idempotency_key": scoped_key,
             "created_at": now,
             "updated_at": now,
         }

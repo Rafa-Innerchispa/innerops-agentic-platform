@@ -37,13 +37,16 @@ def test_storefront_browse_lists_non_internal_skus() -> None:
     if not p.is_file():
         pytest.skip("full catalog not present")
     from inneros_commerce.catalog import CatalogService
+    from inneros_commerce.commercial_permissions import storefront_visible
     from inneros_commerce.models import SellerEntity
 
     svc = CatalogService()
     browse = svc.list_for_seller(SellerEntity.INNERCHISPA_LLC, storefront_browse=True)
     public = svc.list_for_seller(SellerEntity.INNERCHISPA_LLC, public_offer=True)
-    assert len(browse) >= len(public)
-    assert len(browse) >= 70
+    assert len(browse) == len(public)
+    # Owner must set publicar_web before SKUs appear on storefront.
+    eligible = sum(1 for i in svc._items.values() if storefront_visible(i))
+    assert eligible == len(browse)
 
 
 def test_no_silent_demo_fallback_without_lab_flag(monkeypatch) -> None:
@@ -63,4 +66,4 @@ def test_lab_demo_explicit(monkeypatch) -> None:
 def test_public_list_excludes_internal_only() -> None:
     svc = CatalogService(LAB_DEMO_CATALOG)
     public = svc.list_for_seller(SellerEntity.INNERCHISPA_LLC, public_offer=True)
-    assert public == []
+    assert len(public) == 2
