@@ -196,8 +196,8 @@
     if (
       !confirm(
         enabled
-          ? "�Habilitar el permiso global de Stripe? Cada producto conserva sus propios permisos. No se realiza ning�n cobro al guardar."
-          : "�Pausar nuevos pagos de esta tienda?",
+          ? "¿Habilitar el permiso global de Stripe? Cada producto conserva sus propios permisos. No se realiza ningún cobro al guardar."
+          : "¿Pausar nuevos pagos de esta tienda?",
       )
     )
       return;
@@ -225,7 +225,7 @@
       $("#requests").innerHTML =
         "<h2>Solicitudes de la tienda</h2><p>Las necesidades se guardan al enviar la solicitud. Avisos por correo: " +
         esc(data.owner_email || "sin configurar") +
-        ". El env�o no se da por confirmado.</p>" +
+        ". El envío no se da por confirmado.</p>" +
         data.quotes
           .map(
             (r) =>
@@ -233,7 +233,7 @@
               esc(r.reference_code) +
               "</strong><p>" +
               esc(r.buyer_email) +
-              " � " +
+              " · " +
               esc(r.status) +
               '</p><pre style="white-space:pre-wrap">' +
               esc(r.notes) +
@@ -247,18 +247,18 @@
               esc(r.order_id) +
               "</strong><p>" +
               esc(r.buyer_email) +
-              " � " +
+              " · " +
               esc(r.total) +
               " " +
               esc(r.currency) +
-              " � " +
+              " · " +
               esc(r.status) +
               "</p></article>",
           )
           .join("") +
         (data.quotes.length || data.orders.length
           ? ""
-          : "<p>Todav�a no hay solicitudes de la tienda.</p>");
+          : "<p>Todavía no hay solicitudes de la tienda.</p>");
     } catch (e) {
       status(e.message);
     }
