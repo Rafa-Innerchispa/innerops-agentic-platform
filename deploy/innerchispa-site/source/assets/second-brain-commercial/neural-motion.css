@@ -1,0 +1,29 @@
+/* Decorative neural activity: artwork motion, never live inference telemetry. */
+.sb-neural-scene{perspective:1000px}
+.sb-neural-body{position:absolute;inset:0;transform-origin:56% 46%;animation:sb-brain-drift 12s ease-in-out infinite;will-change:transform}
+.sb-neural-brain{animation:sb-brain-luminance 5s ease-in-out infinite;filter:brightness(1) saturate(.98)}
+.sb-neural-illumination{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;mix-blend-mode:screen;opacity:.44;filter:brightness(1.2) saturate(.8);mask-image:linear-gradient(115deg,transparent 34%,#000 48%,transparent 62%);mask-size:250% 100%;animation:sb-brain-light 6s ease-in-out infinite}
+.sb-hero .sb-neural-figure .sb-neural-life{position:absolute;inset:0;width:100%;height:100%;max-width:none;overflow:visible;pointer-events:none;filter:none;transform:none}
+.sb-synapse-line{fill:none;stroke:#a8edff;stroke-width:1.4;stroke-linecap:round;stroke-dasharray:3 12 1 84;opacity:0;filter:drop-shadow(0 0 4px #ad80ff);animation:sb-synapse-travel 4.6s linear infinite;animation-delay:var(--synapse-delay)}
+.sb-synapse-core{fill:#dbfcff;filter:drop-shadow(0 0 6px #7bdfff);animation:sb-synapse-spark 3.8s ease-in-out infinite;animation-delay:var(--synapse-delay)}
+.sb-synapse-wave{fill:none;stroke:#9cbdff;stroke-width:1;transform-box:fill-box;transform-origin:center;opacity:0;animation:sb-synapse-wave 3.8s ease-out infinite;animation-delay:var(--synapse-delay)}
+.sb-neural-wire{stroke-width:1;opacity:.45}
+.sb-neural-stream{stroke:#94caff;stroke-width:2.3;stroke-linecap:round;stroke-dasharray:14 86;opacity:.65;animation:sb-signal-travel 4.5s linear infinite;animation-delay:var(--signal-delay);filter:drop-shadow(0 0 5px #9d82ff)}
+.sb-signal-packet{fill:none;stroke:#d4ffff;stroke-width:3;stroke-linecap:round;stroke-dasharray:1 99;filter:drop-shadow(0 0 6px #62e5ff);animation:sb-signal-travel 4.5s linear infinite;animation-delay:var(--signal-delay)}
+.sb-signal-route:nth-of-type(even) .sb-neural-stream,.sb-signal-route:nth-of-type(even) .sb-signal-packet{animation-direction:reverse}
+.sb-knowledge-bit{animation:sb-neural-bit 6s ease-in-out infinite,sb-knowledge-glow 4.5s ease-in-out infinite}
+.sb-knowledge-bit i{animation:sb-synapse-spark 3s ease-in-out infinite}
+.sb-neural-aura{animation:sb-living-aura 6s ease-in-out infinite}
+.sb-paused *,.sb-paused *::before,.sb-paused *::after{animation-play-state:paused!important}
+@keyframes sb-brain-drift{0%,100%{transform:translate3d(0,5px,0) rotateX(-2deg) rotateY(-3deg) rotateZ(-.6deg)}50%{transform:translate3d(0,-10px,0) rotateX(2deg) rotateY(3deg) rotateZ(.6deg)}}
+@keyframes sb-brain-luminance{0%,100%{filter:brightness(.97) saturate(.95)}50%{filter:brightness(1.12) saturate(1.06)}}
+@keyframes sb-brain-light{0%,100%{mask-position:100% 0;opacity:.14}50%{mask-position:0 0;opacity:.48}}
+@keyframes sb-synapse-travel{0%{stroke-dashoffset:100;opacity:0}15%,75%{opacity:.75}100%{stroke-dashoffset:0;opacity:0}}
+@keyframes sb-synapse-spark{0%,55%,100%{opacity:.35}18%{opacity:1}35%{opacity:.65}}
+@keyframes sb-synapse-wave{0%{transform:scale(.3);opacity:0}15%{opacity:.65}65%,100%{transform:scale(3.1);opacity:0}}
+@keyframes sb-signal-travel{from{stroke-dashoffset:100}to{stroke-dashoffset:0}}
+@keyframes sb-knowledge-glow{0%,100%{border-color:#b89dff40;box-shadow:0 6px 25px #09051270}45%{border-color:#90dfff85;box-shadow:0 0 19px #7762dd30}}
+@keyframes sb-living-aura{0%,100%{opacity:.35;transform:scale(.96)}50%{opacity:.8;transform:scale(1.09)}}
+@media(max-width:800px){.sb-neural-body{animation-name:sb-brain-drift-mobile}.sb-synapse-line{stroke-width:1.8}}
+@keyframes sb-brain-drift-mobile{0%,100%{transform:translateY(3px) rotateZ(-.5deg)}50%{transform:translateY(-5px) rotateZ(.5deg)}}
+@media(prefers-reduced-motion:reduce){.sb-neural-body,.sb-neural-brain,.sb-neural-illumination,.sb-neural-life *,.sb-neural-traces *,.sb-knowledge-bit,.sb-knowledge-bit i,.sb-neural-aura{animation:none!important;transform:none!important}.sb-neural-illumination{display:none}.sb-synapse-line,.sb-synapse-wave{opacity:0}.sb-neural-stream,.sb-signal-packet{opacity:.4}}

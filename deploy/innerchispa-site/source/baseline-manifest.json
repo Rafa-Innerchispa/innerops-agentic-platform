@@ -1,0 +1,581 @@
+{
+  "source": "live_sftp",
+  "remote_root": "public_html/innerchispa.us/",
+  "files": [
+    {
+      "path": "404.html",
+      "sha256": "07445e9d39d55f5b9c0e596db87f7fb03bde5e74d73d430b5b7569d701581369",
+      "bytes": 7739
+    },
+    {
+      "path": "about.html",
+      "sha256": "4fbef53a9b62fdce8cdfcd6e08cbb507b5bf85262a5d32158a88869a82ef5f54",
+      "bytes": 17124
+    },
+    {
+      "path": "ai-data.html",
+      "sha256": "fb032fb46d3c2e493c688e8e8845de52eb565a417d967e5f337965eaf434c62c",
+      "bytes": 11588
+    },
+    {
+      "path": "alliances.html",
+      "sha256": "30154f4b67a55ec76f4297ccfca2e2f0600b705edf23ff8d53965e98c1690e62",
+      "bytes": 10610
+    },
+    {
+      "path": "architecture.html",
+      "sha256": "d609f2869a97f6932dd7993e1d58d14d0fb5b1cafd777ec76425e2add010d226",
+      "bytes": 14002
+    },
+    {
+      "path": "assets/business-services/services.css",
+      "sha256": "be0339952ec947cdb76420257a992a63dc10a992251c73d9af6938564e6c142f",
+      "bytes": 14450
+    },
+    {
+      "path": "assets/innerchispa-20261106/mark.svg",
+      "sha256": "a983c0ce2e252f0323ce777e7c4c48ab02945f0c6483b92d79d1c432af404489",
+      "bytes": 251
+    },
+    {
+      "path": "assets/innerchispa-20261106/site.css",
+      "sha256": "7172c05b33e5b4aa970a2317f801cd34d0d3045076ea84ce8f293c2c63b313bc",
+      "bytes": 22608
+    },
+    {
+      "path": "assets/innerchispa-20261106/site.js",
+      "sha256": "5d03a68a483deabf422e780088a2420167baaa60724b076d689c4d7fffe538bb",
+      "bytes": 3961
+    },
+    {
+      "path": "assets/project-qualification/qualification.css",
+      "sha256": "e335ba0027d3cf987b0c570109a18e4bc468943840989a14dc7a92b659a11417",
+      "bytes": 2203
+    },
+    {
+      "path": "assets/second-brain-commercial/immersive.css",
+      "sha256": "19521d8930aafa6c8b7e76cd9e44d66af392d89934051bf6012e60a3c79542bf",
+      "bytes": 11012
+    },
+    {
+      "path": "assets/second-brain-commercial/innerchispa-home-entry.css",
+      "sha256": "9ef0f81d8f7c2bec0907c99665ff03d94b2f37c3ad35efe3e5d47d63db488700",
+      "bytes": 1072
+    },
+    {
+      "path": "assets/second-brain-commercial/neural-motion.css",
+      "sha256": "c0c0d649ce49900dc9edf3ce66795ea9fc1c5b1d78de83abf7d115131ceecb24",
+      "bytes": 4120
+    },
+    {
+      "path": "assets/second-brain-commercial/neural.css",
+      "sha256": "ff2a783fad2b011c63080cb0ae7f509c89bb717f65e35fad8e59890a5f389dc6",
+      "bytes": 13695
+    },
+    {
+      "path": "assets/second-brain-commercial/premium.css",
+      "sha256": "b9c1b4e5a74953daf28a98e21a91c37279e4379680de9ca6409b682d9856fdef",
+      "bytes": 6007
+    },
+    {
+      "path": "assets/second-brain-commercial/product.css",
+      "sha256": "447139d75f030cf95d17b82ff8dc534417a66b4197ea098d5c0880fb9c5ce99c",
+      "bytes": 16030
+    },
+    {
+      "path": "build-log.html",
+      "sha256": "ce9e53bca65af62330b85c64530a22f48ef90f5fd2a7d8cc9e2f3b14c00dc311",
+      "bytes": 11904
+    },
+    {
+      "path": "capacitaciones-ia/index.html",
+      "sha256": "0179a00431c16ce8e80002bb67ef0ea90423997b5dd717858d30072406fa2bd3",
+      "bytes": 26209
+    },
+    {
+      "path": "commerce/access-one.html",
+      "sha256": "2701ee65a6fbeaa3458816a600dc70545d78f725db53bcf5c95766f04137116e",
+      "bytes": 2190
+    },
+    {
+      "path": "commerce/catalog.html",
+      "sha256": "49baa853a57c1e2936ecb21f0fe5327692dc526b222959e15b6a195ae3fd3bd2",
+      "bytes": 2171
+    },
+    {
+      "path": "commerce/checkout.html",
+      "sha256": "99c7ac19c6f76b7f011c2490a526e2af03873d663f9dbafa016e07eabb27d00b",
+      "bytes": 2175
+    },
+    {
+      "path": "commerce/compare.html",
+      "sha256": "807d683357e9aac4639258f9877a97c5ab11423d33b8e2be9314efb3fa578c67",
+      "bytes": 2171
+    },
+    {
+      "path": "commerce/confirmation.html",
+      "sha256": "644ca156ad5fa92a7f57d1e87a0479dc9ab07acc6da75e1e5c2729c2d1f4497d",
+      "bytes": 2191
+    },
+    {
+      "path": "commerce/en/access-one.html",
+      "sha256": "d8a2a739bb453b14dde72c97c8c8ddf916f660c6226cbe04f600582f653477c3",
+      "bytes": 2179
+    },
+    {
+      "path": "commerce/en/catalog.html",
+      "sha256": "24d68a759941203dc6860a1c43818851cbc4606bf51efc8cd314530fa62b9c89",
+      "bytes": 2160
+    },
+    {
+      "path": "commerce/en/checkout.html",
+      "sha256": "c09cca96ea16aa809362e1a3154365c20d94e45edf007a0a4dccfc8cc8b00692",
+      "bytes": 2164
+    },
+    {
+      "path": "commerce/en/compare.html",
+      "sha256": "1edfe7a053834585596cba21d1f369817248b045e75ea1c0ae6a95da779b2b02",
+      "bytes": 2160
+    },
+    {
+      "path": "commerce/en/confirmation.html",
+      "sha256": "8e6152fcd1a68e166225d6aef32b3105f6ecf88536ef91f4ef5e64f9d17ceecf",
+      "bytes": 2180
+    },
+    {
+      "path": "commerce/en/guide.html",
+      "sha256": "2d566d6facc1a6ca122bbc58f06f906a6a34981a8d1ca74fbac4c7340bc923cd",
+      "bytes": 2152
+    },
+    {
+      "path": "commerce/en/index.html",
+      "sha256": "e214cd3cfe69c0eff7ca437e30100f3b496ca9943f5f333c0b1b7eb0478b64fb",
+      "bytes": 2142
+    },
+    {
+      "path": "commerce/en/product.html",
+      "sha256": "c9dab855287ff937f17134933b28880d809955f7ef3e67cd68c13cb55853f74e",
+      "bytes": 2160
+    },
+    {
+      "path": "commerce/en/solution.html",
+      "sha256": "f5f625a9ef92aa8ffb051be8e518e9eed700eb2334001216915bb71ceaea9cc2",
+      "bytes": 2164
+    },
+    {
+      "path": "commerce/guide.html",
+      "sha256": "29fbb4f20fb5d21c927bc492d99fc9557507f0831066df9b19a4f7e739504d39",
+      "bytes": 2163
+    },
+    {
+      "path": "commerce/index.html",
+      "sha256": "0ce4f8fcd79782324c97c27f6c68d6cdd523d557a7a681f785897aa3ae4dffdb",
+      "bytes": 2153
+    },
+    {
+      "path": "commerce/product.html",
+      "sha256": "866b1ec28aeca1cc11a0e82e917d5799fcea02eeabbea10d232dbeb15469db07",
+      "bytes": 2171
+    },
+    {
+      "path": "commerce/solution.html",
+      "sha256": "739b76b06468d944bdb02ae92393ae256e38dc56d2034b204220f03f5561f477",
+      "bytes": 2175
+    },
+    {
+      "path": "contact.html",
+      "sha256": "6abfeb31619192093a9ff3fdcfab171b6752ae13cf07a744ce2bde61db2473d9",
+      "bytes": 11538
+    },
+    {
+      "path": "cookie-policy.html",
+      "sha256": "c222b5240185ad58eaec2d390c92abc965473bab653a31a19904d86dc46544af",
+      "bytes": 4991
+    },
+    {
+      "path": "cookies.html",
+      "sha256": "00db25310a80ae5750fbfcf6f36ec1afbe5e3ffc2b8028e44bcfcf7a98edb2af",
+      "bytes": 4232
+    },
+    {
+      "path": "data-rights.html",
+      "sha256": "6485070a4c9b028db5a7342ebc323fb4269b3b97cb585ff342001a8e930284d6",
+      "bytes": 4410
+    },
+    {
+      "path": "data-treatment.html",
+      "sha256": "332b467ee9109addeef3aec4af4b4669e9e268735008f8f69128a9c2960dd733",
+      "bytes": 11531
+    },
+    {
+      "path": "deck.html",
+      "sha256": "2c9227ce0efc8df52524696516cd7038e9969cfd6323e7793278987b931594ef",
+      "bytes": 10062
+    },
+    {
+      "path": "ecosystem.html",
+      "sha256": "b64943b7c3188592d00a6f51b8c001ee9ccf03efae280114869d22c0b0423901",
+      "bytes": 17486
+    },
+    {
+      "path": "en/404.html",
+      "sha256": "5b38c57437b83e853670abc42d740f8d2a819d9b0343986bc54008b614120504",
+      "bytes": 7713
+    },
+    {
+      "path": "en/about.html",
+      "sha256": "b9072e238a5fd14743db0910b55817de7727f63863efd30337ea9638bb465d1e",
+      "bytes": 16570
+    },
+    {
+      "path": "en/ai-data.html",
+      "sha256": "47ae1bd66d6bfa2856bf0242584b0925b8f466dd1b187d729e8b2a0c8dd4b983",
+      "bytes": 11678
+    },
+    {
+      "path": "en/ai-training/index.html",
+      "sha256": "59711ef98b39bf39af48173c5f8904a331cd4e0d608c8eee4947ed617f5d4216",
+      "bytes": 25487
+    },
+    {
+      "path": "en/alliances.html",
+      "sha256": "7d6c25a162304b06abaeaa6078a724f39a7b7125c5326e2cf874247637283fbf",
+      "bytes": 10391
+    },
+    {
+      "path": "en/architecture.html",
+      "sha256": "b3bd2f5358c508d03e8ae419d4cbe319985e20b5f48cf8149003cc8ed6faeb85",
+      "bytes": 13865
+    },
+    {
+      "path": "en/build-log.html",
+      "sha256": "4b4a42418f51de7a9484c7df40297f3d6d06bcee24b6249f7b66557a0d478ae7",
+      "bytes": 11650
+    },
+    {
+      "path": "en/contact.html",
+      "sha256": "362ebf338a292c084d79c5d630b9db4e9ae9c2ae926094dcdb03825e97e60c33",
+      "bytes": 11541
+    },
+    {
+      "path": "en/cookie-policy.html",
+      "sha256": "2cf059f6f7b32b60c8d9e6b8231131a5f282a29fbb27d9d38414dc2c84ee0727",
+      "bytes": 4807
+    },
+    {
+      "path": "en/cookies.html",
+      "sha256": "526220e21fe8e7ff776fa9c415b9b6c24e9879781a3fe1c548b4deda2f979816",
+      "bytes": 4107
+    },
+    {
+      "path": "en/data-rights.html",
+      "sha256": "57bbe6bbaa4a4b527edadf32718cd9d86551f859037fbded8ea365a85b915d0b",
+      "bytes": 4270
+    },
+    {
+      "path": "en/data-treatment.html",
+      "sha256": "0afe5734681ad568cb5864a17d89c416e7dee81708e76c581cd47d7a336d3b8f",
+      "bytes": 11800
+    },
+    {
+      "path": "en/ecosystem.html",
+      "sha256": "301a8c65808f3aeb275bb6f96f327a876f1f588ab7941edac11562118b700458",
+      "bytes": 16907
+    },
+    {
+      "path": "en/founder-dossier.html",
+      "sha256": "631a5a43ef1cd7e9c31b66c9cc4711174d6ee5a547169596d621fd2c03e90dc2",
+      "bytes": 15958
+    },
+    {
+      "path": "en/index.html",
+      "sha256": "e11636c008178764727cece42731ec357979ed3d6b7adce53e2b940e4477875d",
+      "bytes": 22112
+    },
+    {
+      "path": "en/infrastructure.html",
+      "sha256": "14b1e33364335448547bf07f2acf98379eb2873c5e895caf9ecde114715011eb",
+      "bytes": 13451
+    },
+    {
+      "path": "en/innerops.html",
+      "sha256": "6ba3a0caf970cb827875f3052b52578219372fbfa805d677307f7bf60d5d294f",
+      "bytes": 13906
+    },
+    {
+      "path": "en/inneros.html",
+      "sha256": "9b584caf262590da74413c3bc64265b6bf2e5e1f196428babdbf2f0a725e43af",
+      "bytes": 15448
+    },
+    {
+      "path": "en/inneros/index.html",
+      "sha256": "c767b73c728601366ac89e7c83490da60fd00ae985a0beec37c7753a03166112",
+      "bytes": 29323
+    },
+    {
+      "path": "en/investors.html",
+      "sha256": "975fe3a5b0e73f659d09c2bd0d58459899413642d16c1938f8e556055ca864ce",
+      "bytes": 12000
+    },
+    {
+      "path": "en/legal-notice.html",
+      "sha256": "a5e106a7cb41d433f3be21dc6e3296488353b6a51aff7a8e36fad3cad3b7eda4",
+      "bytes": 4165
+    },
+    {
+      "path": "en/legal.html",
+      "sha256": "a5e106a7cb41d433f3be21dc6e3296488353b6a51aff7a8e36fad3cad3b7eda4",
+      "bytes": 4165
+    },
+    {
+      "path": "en/living-lab.html",
+      "sha256": "6e8da65bd8cc3eaf7d304e83fea8d7451fd0ef7daf07269e9f1f5dd9a7e92fb8",
+      "bytes": 10687
+    },
+    {
+      "path": "en/pcdoctor.html",
+      "sha256": "aff96f82d42637283a446a64b646a07aab7b2684f6ffcba40255599f6ae0c5e5",
+      "bytes": 12364
+    },
+    {
+      "path": "en/pitch-deck.html",
+      "sha256": "e38be2adf854f3e47d4b0892266674af27b767fa620f2aaf01a5dc569c7946bd",
+      "bytes": 13220
+    },
+    {
+      "path": "en/privacy-notice.html",
+      "sha256": "56dc923a0b77d4c11ca7c5ef619aeada5ae521babe8d74305efcc150f29cce22",
+      "bytes": 8435
+    },
+    {
+      "path": "en/privacy.html",
+      "sha256": "8666df2d74dfa205a17143365de90c99e3b99280fa8e9a1e1aaf657c450f4b32",
+      "bytes": 7116
+    },
+    {
+      "path": "en/product-founderos.html",
+      "sha256": "c3ab628fe41abb4db37e6dd4bd3281f17b9992ce36f30c3f5eb5a7f4888e888c",
+      "bytes": 10735
+    },
+    {
+      "path": "en/product-smart-quoter.html",
+      "sha256": "95aaa07c307b03b577a239b5f517d34a366ce07d921ba939059cac53d3c4bb25",
+      "bytes": 11105
+    },
+    {
+      "path": "en/product-vigilos.html",
+      "sha256": "cf1ada6f7dba9b2ec32a84fee17ea3df02cb77e2c522b64fda756295ee98e6b9",
+      "bytes": 11206
+    },
+    {
+      "path": "en/product-workforce-ai.html",
+      "sha256": "38da9d2cf04436cb9284dc622282c4b90be031d56317af7e1877ee14368643ba",
+      "bytes": 11259
+    },
+    {
+      "path": "en/products.html",
+      "sha256": "4ccbe498a118ebbe9203bde1105a5861e7498a7ec45c252909620614dfb56bd2",
+      "bytes": 14213
+    },
+    {
+      "path": "en/project-hybrid-ops.html",
+      "sha256": "783bfa059c796291df10cb499608ba801428ed8bb50b20792054756c5c00607c",
+      "bytes": 11101
+    },
+    {
+      "path": "en/projects.html",
+      "sha256": "628572e801c2acf10d48fe76340c24562909ba9cb210865287282e0e1347120c",
+      "bytes": 19777
+    },
+    {
+      "path": "en/ralphiia.html",
+      "sha256": "49f9680723a294cdd17cc6e3872c746378b11d7b3fc77f10e175146bb9378177",
+      "bytes": 13905
+    },
+    {
+      "path": "en/responsible-ai.html",
+      "sha256": "311311d27363a11a123e8413a2601f81e37237f501bef802e329313d0db2cdc1",
+      "bytes": 11033
+    },
+    {
+      "path": "en/second-brain/index.html",
+      "sha256": "9a7f25d9ad781d0f0b90c3b44494dcf6726687a53b1f9a867e5104b21ca35a98",
+      "bytes": 53306
+    },
+    {
+      "path": "en/security.html",
+      "sha256": "b28575cc65108d5e2fdbc37dd28de20654c73c075e396dce5c21542f0d88d9e4",
+      "bytes": 11003
+    },
+    {
+      "path": "en/solutions.html",
+      "sha256": "cb3174b0dd55895f5204531236c762ad225f87b02c855784fe4ababe50ce10ac",
+      "bytes": 14230
+    },
+    {
+      "path": "en/technologies.html",
+      "sha256": "501a9bcd8a5cf81b41211a314ac8954ee738bc577389a4d3e717f9f5ddcbe00f",
+      "bytes": 11393
+    },
+    {
+      "path": "en/terms.html",
+      "sha256": "8fd3973642dd74c8d6ecf8bae3def89ab52a6c566864e54c40716cc5d6d40fb2",
+      "bytes": 11908
+    },
+    {
+      "path": "founder-dossier.html",
+      "sha256": "6c8aaa3d6c6520eb0744cade2221bc81b0f89c7374bfeae485d65fc012b362b6",
+      "bytes": 15662
+    },
+    {
+      "path": "founder.html",
+      "sha256": "e39da10ca4a6e7d94e7a3ec71a00d20e384ad2a3871f2afc225ed99bf5809628",
+      "bytes": 10417
+    },
+    {
+      "path": "index.html",
+      "sha256": "df191a684a661615f38efa01fbc6da42d025fda7c5f314b4eb92af54be32cac8",
+      "bytes": 22631
+    },
+    {
+      "path": "infrastructure.html",
+      "sha256": "d55ea2901a65921e4bc272d5a3106f62db972accc0f1abb03677de88fc308850",
+      "bytes": 13529
+    },
+    {
+      "path": "innerops.html",
+      "sha256": "c01ba469180fed8dbe311f64022795a1c671f88886a719f8188aa1faab958944",
+      "bytes": 14080
+    },
+    {
+      "path": "inneros.html",
+      "sha256": "e72e9c9c220994e92e9a8049d175479c715844ab296bf0403f23a8daa80edaad",
+      "bytes": 15613
+    },
+    {
+      "path": "inneros/index.html",
+      "sha256": "3108fe589a0e2daf03ee3384a20a4bcad1499211040e47d1d280a734ffb0462f",
+      "bytes": 30116
+    },
+    {
+      "path": "investors.html",
+      "sha256": "ceb67657d1a5381d3e3682652b8b202d9fa415be7d163c14778f2162618dcff0",
+      "bytes": 11855
+    },
+    {
+      "path": "legal-notice.html",
+      "sha256": "e5a96677da3f7fa1e81996f1c74bcba3d7039d4240d5a36a4d2331e0a6e18e73",
+      "bytes": 4268
+    },
+    {
+      "path": "legal.html",
+      "sha256": "e5a96677da3f7fa1e81996f1c74bcba3d7039d4240d5a36a4d2331e0a6e18e73",
+      "bytes": 4268
+    },
+    {
+      "path": "living-lab.html",
+      "sha256": "1b6b956e86101ed20bca427877eef47af11cc8f41b8cee248228d9ff6b60344d",
+      "bytes": 10601
+    },
+    {
+      "path": "pcdoctor.html",
+      "sha256": "1783723d08840eeed6e864739391ac1c6e5cb2a73ee584f49cfe64d07ad1ffc1",
+      "bytes": 12523
+    },
+    {
+      "path": "pitch-deck.html",
+      "sha256": "e369aa19f76b53e841a9d0ad1fa5a41346a5251562537ab2bc4c2e353b6dd66f",
+      "bytes": 13308
+    },
+    {
+      "path": "privacy-notice.html",
+      "sha256": "c7c507ddbfe9dc96aac76deb8710b97149874e3e2402f54922c5ecb7d6a7790f",
+      "bytes": 8948
+    },
+    {
+      "path": "privacy.html",
+      "sha256": "5d7b0750a7149b021dd0d56d6220f964028ab68f6e615ffedfc08899fd7ba253",
+      "bytes": 7488
+    },
+    {
+      "path": "product-founderos.html",
+      "sha256": "5fa5864f50d76d868b0ca6ae4eb9c5f5cf95a4577fe1038f16086dc2de34ee3b",
+      "bytes": 10794
+    },
+    {
+      "path": "product-smart-quoter.html",
+      "sha256": "6401fc1576cfd346599c6084109fb6246fce3b550265b512d7ac232e3b20a8b1",
+      "bytes": 11036
+    },
+    {
+      "path": "product-vigilos.html",
+      "sha256": "4ac27085f8e24acb24e4bf5933d1a6f72ec166c836077012b83eeb8c1ebccadd",
+      "bytes": 11217
+    },
+    {
+      "path": "product-workforce-ai.html",
+      "sha256": "1f64073293cdac7170f016fc5180d8e56cf8b57aef10a8840172db0ab96511db",
+      "bytes": 11315
+    },
+    {
+      "path": "products.html",
+      "sha256": "d594824373e9d51ae659cb8c97b293d62cc3e7ca1ab7ff23796f8d75658e31cb",
+      "bytes": 14415
+    },
+    {
+      "path": "project-hybrid-ops.html",
+      "sha256": "f3c13490503f690089bc483ff043e518359308775ad5f70c45d5d71db2f1e270",
+      "bytes": 11313
+    },
+    {
+      "path": "projects.html",
+      "sha256": "305d72a6c917012963d2950655c1bd69e1a26432346a3c19b0122fd6bf1e7612",
+      "bytes": 20059
+    },
+    {
+      "path": "ralphiia.html",
+      "sha256": "5f8c21a742b1b0ff49e6ec08a9f2c97e744dbeaffcb1f1d059422745823f8e58",
+      "bytes": 13939
+    },
+    {
+      "path": "responsible-ai.html",
+      "sha256": "05e7e7de17146a238f4a07f1f44f838b55a12d54b84aa7693d8782c71a03c4e8",
+      "bytes": 11104
+    },
+    {
+      "path": "second-brain/index.html",
+      "sha256": "b5cabaeaec2a81650c4b1ab2c5fa56784f1c0f776c6bf9f4bfd0df464b26f2c7",
+      "bytes": 54973
+    },
+    {
+      "path": "security.html",
+      "sha256": "c8502a3f87c5dd15341d5393b6a3c3b6c84d7712f8c0122175056083c0df7633",
+      "bytes": 10770
+    },
+    {
+      "path": "sitemap.xml",
+      "sha256": "9f7f2f93f119afd8969c0e8e34fd3355e83eb591c346d46d171796721ed8ca27",
+      "bytes": 7038
+    },
+    {
+      "path": "solutions.html",
+      "sha256": "73634ffbf7b02fe6bc83d188c2afd2f300f833aeb51ff05253cce48ebe701a9b",
+      "bytes": 14208
+    },
+    {
+      "path": "technologies.html",
+      "sha256": "a784722a960d30cc8ba23a816e70357a6cef38026f4ec0abb2367061f9aa0640",
+      "bytes": 11155
+    },
+    {
+      "path": "terms.html",
+      "sha256": "efe61d4359d54364e2c287bdaa793c679440a85bb86da21d89a39976606b549d",
+      "bytes": 11503
+    },
+    {
+      "path": "commerce/assets/commerce.js",
+      "sha256": "e11c1374137cd93b898f6d77eb2fd18ee6845aea148adeae476052186df6fb1d",
+      "bytes": 59332
+    }
+  ]
+}
