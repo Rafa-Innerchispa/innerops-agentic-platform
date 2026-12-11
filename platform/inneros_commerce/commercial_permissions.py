@@ -20,6 +20,11 @@ def _is_no_publicar(item: CatalogItem) -> bool:
 
 def permissions_for_item(item: CatalogItem) -> dict[str, bool]:
     """Visibility, quote, order, and checkout are independently authorized."""
+    explicit = item.metadata.get("storefront_permissions")
+    if isinstance(explicit, dict):
+        # Only server-validated storefront revisions set this field.
+        return {key: explicit.get(key) is True for key in (
+            "can_publish", "can_request_quote", "can_place_order", "can_checkout_test", "can_checkout_live")}
     status = item.commercial_status
     internal = status is CommercialStatus.INTERNAL
     quote_only = status is CommercialStatus.QUOTE_ONLY or _meta_bool(item, "solo_cotizacion")
@@ -78,7 +83,7 @@ def buyer_catalog_payload(item: CatalogItem) -> dict[str, Any]:
     if item.inventory is not None and perms["can_place_order"]:
         payload["inventory"] = item.inventory
     meta = item.metadata
-    for key in ("pagina_web", "prioridad", "qué_incluye", "qué_NO_incluye", "proveedor_objetivo"):
+    for key in ("pagina_web", "prioridad", "qué_incluye", "qué_NO_incluye", "proveedor_objetivo", "storefront_channels", "storefront_revision"):
         if key in meta:
             payload[key] = meta[key]
     return payload

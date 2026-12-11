@@ -24,6 +24,7 @@ _STOREFRONT_DIR = _REPO_ROOT / "deploy" / "commerce-storefront"
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _READONLY_EXEMPT_POST_PATHS = frozenset({"/api/commerce/finance/quote"})
 _STRICT_RATELIMIT_PATHS = (
+    "/api/commerce/admin/session",
     "/api/commerce/orders",
     "/api/commerce/quotes",
     "/api/commerce/carts/checkout",
@@ -56,6 +57,8 @@ def _cors_origins() -> list[str]:
         "https://innerchispa.us",
         "https://www.innerchispa.us",
         "https://commerce.innerchispa.us",
+        "https://pcdoctor.ai", "https://www.pcdoctor.ai",
+        "https://creatorcore.ai", "https://www.creatorcore.ai",
     ]
     if plane != "cloud":
         defaults.extend(["http://localhost:8765", "http://127.0.0.1:8765"])
@@ -136,7 +139,7 @@ def create_app() -> FastAPI:
     store = CommerceStore(db_path) if db_path else CommerceStore()
     set_service(CommerceService(store=store, use_owner_vault=True))
 
-    app = FastAPI(title="InnerOS Commerce API", version="1.0.0")
+    app = FastAPI(title="InnerOS Commerce API", version="1.0.0", docs_url=None, redoc_url=None, openapi_url=None)
     general_rpm = int(os.environ.get("INNEROS_COMMERCE_RATE_LIMIT_RPM", "120"))
     strict_rpm = int(os.environ.get("INNEROS_COMMERCE_STRICT_RATE_LIMIT_RPM", "20"))
     limiter = _SlidingWindowRateLimiter(general_rpm=general_rpm, strict_rpm=strict_rpm)
@@ -224,6 +227,7 @@ def create_app() -> FastAPI:
     @app.get("/api/commerce/plane")
     def plane_info() -> dict[str, object]:
         return {
+            "source_sha": os.environ.get("INNEROS_COMMERCE_SOURCE_SHA", "unknown"),
             "plane": os.environ.get("INNEROS_COMMERCE_PLANE", "local"),
             "role": _commerce_role(),
             "write_enabled": _write_enabled(),
@@ -233,6 +237,10 @@ def create_app() -> FastAPI:
             "fallback_base": os.environ.get("INNEROS_COMMERCE_FALLBACK_BASE", ""),
             "cors_origins": _cors_origins(),
         }
+
+    admin_dir = _REPO_ROOT / "deploy" / "commerce-admin"
+    if admin_dir.is_dir():
+        app.mount("/api/commerce/admin/panel", StaticFiles(directory=str(admin_dir), html=True), name="commerce-admin")
 
     if _STOREFRONT_DIR.is_dir():
         app.mount("/store", StaticFiles(directory=str(_STOREFRONT_DIR), html=True), name="storefront")

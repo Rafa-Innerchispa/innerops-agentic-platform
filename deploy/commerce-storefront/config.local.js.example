@@ -1,9 +1,2 @@
-// Renombrar a config.local.js en hosting (no commitear secretos).
-window.INNEROS_COMMERCE = {
-  ...(window.INNEROS_COMMERCE || {}),
-  apiBases: [
-    "https://commerce.innerchispa.us",
-    "https://amd-tailnet.ts.net",
-  ],
-  stripeEnvironment: "test",
-};
+// Configure the single public API authority in config.js.
+// Do not publish private preview endpoints or administrative credentials.

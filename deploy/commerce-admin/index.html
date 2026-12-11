@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Administrar productos · InnerChispa</title>
+    <link rel="stylesheet" href="admin.css?v=1" />
+    <script defer src="admin.js?v=1"></script>
+  </head>
+  <body>
+    <header>
+      <a href="https://www.innerchispa.us/commerce/"
+        >InnerChispa<span> Commerce</span></a
+      ><button id="logout" hidden>Cerrar sesión</button>
+    </header>
+    <main>
+      <p class="eyebrow">ADMINISTRACIÓN COMERCIAL</p>
+      <h1>Tu catálogo. Tus decisiones.</h1>
+      <p class="lead">
+        Precios y ofertas para InnerChispa, PCDoctor y CreatorCore. Los cambios
+        se aplican a nuevas solicitudes de la tienda; conservan los pedidos y
+        acuerdos existentes de Baires.
+      </p>
+      <section id="login-panel">
+        <h2>Acceso privado</h2>
+        <form id="login">
+          <label
+            >Clave de administración<input
+              name="key"
+              type="password"
+              autocomplete="current-password"
+              required
+              minlength="32" /></label
+          ><button type="submit">Entrar al panel</button>
+        </form>
+        <p>La clave se valida en el servidor. No se guarda en el navegador.</p>
+      </section>
+      <p id="status" role="status" aria-live="polite"></p>
+      <section id="workspace" hidden>
+        <div class="summary" id="readiness"></div>
+        <p>
+          <button id="payments-toggle">Revisar permiso de pagos</button>
+          <button id="requests-button">Ver solicitudes recibidas</button>
+        </p>
+        <section id="requests" hidden></section>
+        <div class="toolbar">
+          <label
+            >Buscar un producto<input
+              id="search"
+              type="search"
+              placeholder="Nombre o código de producto" /></label
+          ><label
+            >Estado<select id="state">
+              <option value="all">Todos</option>
+              <option value="draft">Sin publicar</option>
+              <option value="published">Publicados</option>
+            </select></label
+          >
+          <p id="count" role="status"></p>
+        </div>
+        <div class="layout">
+          <div id="products" aria-label="Productos"></div>
+          <section id="editor" aria-label="Editar oferta">
+            <p>
+              Selecciona un producto para revisar su alcance y configurar su
+              oferta.
+            </p>
+          </section>
+        </div>
+      </section>
+    </main>
+    <footer>
+      Los precios no cambian contratos anteriores ni suscripciones existentes.
+      Stripe requiere credenciales y validación del entorno. Las mensualidades
+      se pueden preparar como cotización; su cobro recurrente aún no está
+      habilitado.
+    </footer>
+  </body>
+</html>

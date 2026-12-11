@@ -1,0 +1,6 @@
+{
+  "name": "innerchispa-commerce-storefront",
+  "private": true,
+  "scripts": {"test": "node tests/run.cjs"},
+  "devDependencies": {"playwright": "1.65.2"}
+}

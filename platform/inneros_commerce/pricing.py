@@ -30,7 +30,7 @@ class PricingEngine:
         for line in lines:
             if line.quantity < 1 or line.quantity > 99:
                 raise ValueError("invalid_quantity")
-            item = self.catalog.assert_seller_match(line.sku, seller_entity)
+            item = self.catalog.assert_seller_match(line.sku, seller_entity, tenant_id)
             if intent == "quote":
                 assert_quote_allowed(item)
             else:

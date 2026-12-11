@@ -1,0 +1,21 @@
+name: Commerce administration safeguards
+on:
+  pull_request:
+    paths: ['platform/inneros_commerce/**', 'platform/tests/test_commerce*.py', 'deploy/commerce-admin/**', '.github/workflows/commerce-admin.yml']
+permissions:
+  contents: read
+jobs:
+  commerce-admin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r deploy/commerce-api/requirements.txt pytest
+      - run: |
+          docker build -f deploy/commerce-api/Dockerfile -t commerce-smoke .
+          docker run --rm commerce-smoke python -c "from inneros_commerce.production_app import app; assert app"
+      - run: python -m pytest -q platform/tests/test_commerce*.py
+        env:
+          PYTHONPATH: platform:platform/tests

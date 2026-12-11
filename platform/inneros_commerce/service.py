@@ -66,6 +66,9 @@ class CommerceService:
     ) -> None:
         self.store = store or CommerceStore()
         self.catalog = catalog or CatalogService()
+        from inneros_commerce.catalog_admin import initialize
+        initialize(self.store)
+        self.catalog.offer_store = self.store
         self.pricing = PricingEngine(self.catalog)
         if broker is not None:
             self.broker = broker
@@ -193,7 +196,7 @@ class CommerceService:
         buckets: dict[SellerEntity, list[dict[str, Any]]] = {}
         for line in lines:
             sku = str(line["sku"])
-            item = self.catalog.get(sku)
+            item = self.catalog.get_for_tenant(sku, tenant_id)
             if not item:
                 return {"ok": False, "error": "unknown_sku", "sku": sku}
             buckets.setdefault(item.seller_entity, []).append(line)
@@ -250,6 +253,13 @@ class CommerceService:
         }
         with self.store.transaction() as conn:
             self.store.create_quote(conn, row)
+            if tenant_id == "storefront":
+                import os
+                owner_email = os.environ.get("INNEROS_COMMERCE_OWNER_EMAIL", "").strip()
+                if owner_email:
+                    self.store.enqueue_email(conn, template="owner_quote_received", recipient=owner_email,
+                        payload={"reference_code":reference_code,"buyer_email":buyer_email.lower(),
+                                 "seller_entity":seller_entity.value,"notes":notes,"lines":row["lines"]})
             self.store.enqueue_email(
                 conn,
                 template="quote_submitted",
@@ -265,7 +275,7 @@ class CommerceService:
 
     def _validate_order_checkout_environment(self, order: dict[str, Any], environment: str) -> str | None:
         for line in order.get("lines") or []:
-            item = self.catalog.get(str(line.get("sku", "")))
+            item = self.catalog.get_for_tenant(str(line.get("sku", "")), order["tenant_id"])
             if not item:
                 return "unknown_sku"
             try:
@@ -646,6 +656,11 @@ class CommerceService:
         return self.catalog.list_families(seller_entity, storefront=storefront)
 
     def payment_methods(self) -> dict[str, Any]:
+        import os
+        if os.environ.get("INNEROS_COMMERCE_MANAGED_STOREFRONT") == "true":
+            environments = [env for env in ("test", "live") if self.broker.stripe_credentials(env)]
+            return {"stripe":{"checkout":True,"payment_link":False,"enabled":self.store.payments_enabled(),"environments":environments},
+                    "coordinated_transfer":{"enabled":True,"auto_activation":False},"datafast":{"enabled":False}}
         return {
             "stripe": {"checkout": True, "payment_link": True, "environments": ["test", "live"]},
             "datafast": self.local_providers.status(PaymentProvider.DATAFAST),
