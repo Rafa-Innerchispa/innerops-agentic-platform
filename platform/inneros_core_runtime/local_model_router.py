@@ -201,6 +201,9 @@ EXTERNAL_TASKS = {
     "critical_review",
     "external_research",
     "vision_ocr",
+    "design_premium",
+    "visual_review",
+    "complex_programming",
 }
 
 HIGH_RISK_PATTERNS = re.compile(
@@ -1084,11 +1087,18 @@ def route_ai_task(title: str, body: str, task_type: str | None = None) -> dict[s
         decision = "execute_external"
         model = None
         reason = "vision/OCR external route preferred when local llava is not enough"
-    elif normalized in {"architecture_complex", "critical_review"}:
-        runtime = "openai"
+    elif normalized in {"architecture_complex", "critical_review", "design_premium", "visual_review", "complex_programming"}:
+        runtime = "openai_responses_api"
         decision = "execute_external"
-        model = None
-        reason = "critical architecture/review routed to external model"
+        model_map = {
+            "design_premium": "gpt-6-luna",
+            "visual_review": "gpt-6.2-sol",
+            "complex_programming": "gpt-6.1-terra",
+            "architecture_complex": "gpt-6.1-terra",
+            "critical_review": "gpt-6.2-sol",
+        }
+        model = model_map.get(normalized, "gpt-4.1-mini")
+        reason = f"{normalized} escalated explicitly to OpenAI Responses API ({model})"
     elif normalized == "external_research":
         runtime = "gemini"
         decision = "execute_external"
@@ -1127,6 +1137,40 @@ def route_ai_task(title: str, body: str, task_type: str | None = None) -> dict[s
         "backend": backend,
         "selected_node": "amd" if provider_id == "local-amd-5" else ("intel" if provider_id == "local-intel-4" else None),
     }
+
+
+def get_dev_model_selector() -> dict[str, Any]:
+    """Return Dev Swarm model selector (Qwen AMD local-first + authorized OpenAI Responses models)."""
+    from inneros_core_runtime.openai_responses_provider import get_budget_status, list_authorized_models
+
+    return {
+        "ok": True,
+        "default_provider": "qwen_amd_local",
+        "models": list_authorized_models(),
+        "budget": get_budget_status(),
+    }
+
+
+def execute_dev_assist_with_selector(
+    prompt: str,
+    *,
+    task_type: str = "coding",
+    preferred_model: str | None = None,
+    escalate: bool = False,
+    max_output_tokens: int = 256,
+    project: str = "dev-swarm",
+) -> dict[str, Any]:
+    """Execute Dev Swarm assistance: Qwen AMD first, explicit OpenAI escalation for premium/complex tasks."""
+    from inneros_core_runtime.openai_responses_provider import assist_dev
+
+    explicit_escalation = escalate or task_type in {"design_premium", "visual_review", "complex_programming"}
+    return assist_dev(
+        prompt,
+        project=project,
+        escalate=explicit_escalation,
+        openai_model=preferred_model,
+        max_output_tokens=max_output_tokens,
+    )
 
 
 @guard_local_inference
