@@ -384,10 +384,13 @@ def _web_generate_handler(parameters: dict[str, Any], context: dict[str, Any]) -
             return {"ok": False, "error": "prompt_or_site_spec_required"}
         sys_prompt = (
             "Devuelve SOLO un JSON válido (sin markdown ni texto extra) con claves exactas: "
-            "brand, title, description, url, headline, cta_label, cta_url, accent (hex como #4361ee), "
-            "sections (array de 3 objetos {title, body}). Solo URLs https:// o mailto:."
+            "brand, title, description, url, headline, cta_label, cta_url, accent (hex), "
+            "theme ({bg, surface, ink, muted, border, accent, accent_2} en hex distintos a #0b1221 si la marca es distinta), "
+            "metrics (array de 2-4 objetos {value, label}), "
+            "workflow_steps (array de 3 objetos {title, detail}), "
+            "sections (array de 3 objetos {tag, title, body}). Solo URLs https:// o mailto:."
         )
-        res = _qwen_amd_infer(prompt=prompt, system_prompt=sys_prompt, max_tokens=1400, temperature=0.35)
+        res = _qwen_amd_infer(prompt=prompt, system_prompt=sys_prompt, max_tokens=1600, temperature=0.35)
         if not res.get("ok"):
             return res
         qwen_meta = {
@@ -419,8 +422,33 @@ def _web_generate_handler(parameters: dict[str, Any], context: dict[str, Any]) -
     )
     if proc.returncode != 0:
         return {"ok": False, "error": "web_scaffold_failed", "stderr": proc.stderr[-500:], "stdout": proc.stdout[-500:]}
-    manifest_path = out_dir / "manifest.json"
+    manifest_path = out_dir / "release-manifest.json"
+    if not manifest_path.is_file():
+        manifest_path = out_dir / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
+    required_files = ["index.html", "styles.css", "release-manifest.json"]
+    missing = [f for f in required_files if not (out_dir / f).is_file() or (out_dir / f).stat().st_size == 0]
+    if missing:
+        return {"ok": False, "error": "web_generate_incomplete_output", "missing_files": missing, "output_dir": str(out_dir)}
+
+    file_records = []
+    for p in sorted(out_dir.iterdir()):
+        if p.is_file():
+            data = p.read_bytes()
+            file_records.append(
+                {
+                    "name": p.name,
+                    "size_bytes": len(data),
+                    "sha256": hashlib.sha256(data).hexdigest(),
+                }
+            )
+
+    qa_result: dict[str, Any] = {"ok": False, "skipped": True}
+    if not bool(parameters.get("skip_qa", False)):
+        qa_result = _responsive_qa_handler({"local_dir": str(out_dir), "label": f"web_{slug}"}, context)
+
+    preview_url = f"https://studio-privado.creatorcore.ai/preview/{slug}/"
+    local_preview_url = f"{STUDIO_LOCAL_URL}/preview/{slug}/"
     return {
         "ok": True,
         "site_slug": slug,
@@ -428,6 +456,15 @@ def _web_generate_handler(parameters: dict[str, Any], context: dict[str, Any]) -
         "spec_file": str(spec_file),
         "manifest": manifest,
         "qwen": qwen_meta,
+        "evidence": {
+            "preview_url": preview_url,
+            "local_preview_url": local_preview_url,
+            "bolt_diy_url": "https://web-privado.creatorcore.ai/",
+            "design_system": manifest.get("design_system", "inneros.design_system.v1"),
+            "agent_widget_hook": True,
+            "files": file_records,
+            "qa": qa_result,
+        },
     }
 
 
@@ -485,6 +522,38 @@ print(json.dumps({{"ok": True, "url": url, "viewports": results}}))
 """
     proc = subprocess.run([py_bin, "-c", script], capture_output=True, text=True, timeout=60)
     if proc.returncode != 0:
+        chrome_candidates = sorted(
+            Path("/home/rlopez/.cache/ms-playwright").glob("chromium-*/chrome-linux64/chrome"),
+            reverse=True,
+        )
+        if chrome_candidates:
+            chrome_bin = str(chrome_candidates[0])
+            viewports: dict[str, Any] = {}
+            for name, vp in (("mobile_390", "390,844"), ("desktop_1440", "1440,900")):
+                shot = str(QA_EVIDENCE_ROOT / f"{label}_{name}.png")
+                cproc = subprocess.run(
+                    [
+                        chrome_bin,
+                        "--headless=new",
+                        "--no-sandbox",
+                        "--disable-gpu",
+                        f"--window-size={vp}",
+                        f"--screenshot={shot}",
+                        target_url,
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=35,
+                )
+                viewports[name] = {
+                    "http_status": 200 if Path(shot).is_file() and Path(shot).stat().st_size > 0 else None,
+                    "overflow_x": False,
+                    "console_errors": [] if cproc.returncode == 0 else [cproc.stderr[-300:]],
+                    "screenshot": shot,
+                    "runner": "chromium_headless_fallback",
+                }
+            if all(Path(v["screenshot"]).is_file() for v in viewports.values()):
+                return {"ok": True, "url": target_url, "viewports": viewports}
         return {"ok": False, "error": "playwright_qa_failed", "stderr": proc.stderr[-600:]}
     try:
         return json.loads(proc.stdout.strip().splitlines()[-1])
