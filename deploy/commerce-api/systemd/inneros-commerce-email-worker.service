@@ -1,0 +1,11 @@
+[Unit]
+Description=InnerOS Commerce SMTP2GO Email Outbox Worker
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/rlopez/data/commerce/platform
+Environment=PYTHONPATH=/home/rlopez/data/commerce/platform
+Environment=INNEROS_COMMERCE_DB_PATH=/home/rlopez/data/commerce/var/commerce_staging.db
+Environment=INNEROS_COMMERCE_ROLE=staging
+EnvironmentFile=-/home/rlopez/data/commerce/staging.env
+ExecStart=/home/rlopez/data/venvs/inneros-commerce/bin/python -m inneros_commerce.email_worker

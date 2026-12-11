@@ -38,8 +38,14 @@ def process_commerce_email_batch(store: CommerceStore, *, limit: int = 25) -> di
         return {"ok": False, "error": "smtp2go_not_configured", "processed": 0}
     sent = failed = 0
     for row in store.list_pending_emails(limit=limit):
-        subject, text = _render(row["template"], row["payload"])
-        result = send_transactional_email(to_email=row["recipient"], subject=subject, text_body=text)
+        payload = row["payload"] or {}
+        subject, text = _render(row["template"], payload)
+        result = send_transactional_email(
+            to_email=row["recipient"],
+            subject=subject,
+            text_body=text,
+            seller_entity=payload.get("seller_entity"),
+        )
         if result.get("ok"):
             store.mark_email_delivery(
                 row["message_id"], status="sent", provider_message_id=str(result.get("provider_message_id") or "")
@@ -53,7 +59,12 @@ def process_commerce_email_batch(store: CommerceStore, *, limit: int = 25) -> di
             "payment_link",
             {"payment_url": delivery["payment_url"], "order_id": delivery["order_id"]},
         )
-        result = send_transactional_email(to_email=delivery["recipient"], subject=subject, text_body=text)
+        result = send_transactional_email(
+            to_email=delivery["recipient"],
+            subject=subject,
+            text_body=text,
+            seller_entity=delivery.get("seller_entity"),
+        )
         if result.get("ok"):
             store.mark_payment_delivery(delivery["delivery_id"], status="sent")
             sent += 1
@@ -63,3 +74,16 @@ def process_commerce_email_batch(store: CommerceStore, *, limit: int = 25) -> di
             )
             failed += 1
     return {"ok": True, "sent": sent, "failed": failed}
+
+
+if __name__ == "__main__":
+    import json
+    import os
+
+    db_path = os.environ.get("INNEROS_COMMERCE_DB_PATH")
+    role = os.environ.get("INNEROS_COMMERCE_ROLE", "primary").strip().lower()
+    if role == "backup_readonly":
+        print(json.dumps({"ok": False, "skipped": "backup_readonly"}))
+    else:
+        _store = CommerceStore(db_path) if db_path else CommerceStore()
+        print(json.dumps(process_commerce_email_batch(_store)))

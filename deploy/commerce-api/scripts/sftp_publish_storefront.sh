@@ -6,8 +6,11 @@ set -euo pipefail
 
 MODE="${1:---dry-run}"
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
-DIST_DIR="${ROOT}/dist/commerce-storefront"
-REMOTE_DIR="${SFTP_REMOTE_DIR:-public_html/commerce}"
+DIST_DIR="${COMMERCE_DIST_DIR:-${ROOT}/dist/commerce-storefront}"
+SFTP_HOST="${SFTP_HOST:-23.111.160.154}"
+SFTP_USER="${SFTP_USER:-pcdoctor}"
+SFTP_IDENTITY="${SFTP_IDENTITY:-${HOME}/.ssh/id_ed25519}"
+REMOTE_DIR="${SFTP_REMOTE_DIR:-public_html/innerchispa.us/commerce}"
 BACKUP_BASE="${COMMERCE_SFTP_BACKUP_DIR:-${ROOT}/var/sftp_backups}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 
