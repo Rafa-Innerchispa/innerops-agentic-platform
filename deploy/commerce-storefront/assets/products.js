@@ -99,8 +99,8 @@ window.COMMERCE_STORIES = (t) => ({
       "A visitor arrives at reception. Staff identify who they are visiting and follow a defined process to register their arrival. Modules and devices are chosen for that operation.",
     ),
     scope: t(
-      "Software, instalación y equipos se distinguen en la propuesta. Las integraciones, módulos vehiculares y servicios adicionales requieren revisión. Las condiciones de clientes existentes se conservan.",
-      "Software, installation and equipment are listed separately in the proposal. Integrations, vehicle modules and additional services require review. Existing customer terms are preserved.",
+      "Software, instalación y equipos se distinguen en la propuesta. Las integraciones, módulos vehiculares y servicios adicionales requieren revisión. Los accesos y dispositivos disponibles se revisan contigo.",
+      "Software, installation and equipment are listed separately in the proposal. Integrations, vehicle modules and additional services require review. We review the available access points and devices with you.",
     ),
     next: t(
       "Hablemos de cómo recibe tu edificio.",
@@ -522,4 +522,18 @@ window.COMMERCE_STORIES = (t) => ({
       "Give your digital presence a clear foundation.",
     ),
   },
+});
+
+/* Plain-language definitions keep discovery cards specific. */
+window.COMMERCE_PLAIN = t => ({
+ brain:{kind:t('Memoria de conocimiento para equipos','A knowledge memory for teams'),what:t('Reúne documentos y procedimientos para consultar respuestas con sus fuentes.','Bring documents and procedures together to find answers with their sources.'),example:t('Por ejemplo: perdemos tiempo buscando procedimientos y documentos entre varias personas.','For example: we spend too much time looking for procedures across our team.')},
+ buildings:{kind:t('Gestión de accesos y visitas para edificios','Access and visitor management for buildings'),what:t('Organiza residentes, visitas y credenciales en el trabajo diario de la recepción.','Organize residents, visitors and credentials in reception’s daily work.'),example:t('Por ejemplo: administramos un edificio y queremos ordenar las visitas y sus registros.','For example: we manage a building and need a clearer visitor registration process.')},
+ connect:{kind:t('Integración de aplicaciones y procesos','Application and workflow integration'),what:t('Conecta herramientas autorizadas para que tu equipo tenga menos tareas manuales entre ellas.','Connect authorized tools to reduce manual work between applications.'),example:t('Por ejemplo: copiamos datos del correo a una hoja y luego a otra aplicación.','For example: we copy email data into a spreadsheet and then into another app.')},
+ cloud:{kind:t('Alojamiento administrado para proyectos de IA','Managed hosting for AI projects'),what:t('Un entorno compartido o dedicado para alojar memoria y conexiones de tus herramientas de IA.','A shared or dedicated environment for your AI tools’ memory and connections.'),example:t('Por ejemplo: necesito alojar la memoria y las conexiones de mi asistente de IA.','For example: I need a place to host my AI assistant’s memory and connections.')},
+ creator:{kind:t('Desarrollo de aplicaciones a medida','Custom application development'),what:t('Diseñamos y desarrollamos una aplicación a partir del problema que necesita resolver tu equipo.','We design and develop an application around the problem your team needs to solve.'),example:t('Por ejemplo: quiero una aplicación para organizar los pedidos y el trabajo de mi equipo.','For example: I need an app to organize orders and my team’s work.')},
+ web:{kind:t('Diseño y desarrollo de páginas web','Website design and development'),what:t('Una web para presentar tu negocio, recibir consultas o preparar un catálogo y sus funciones comerciales.','A website to present your business, receive inquiries or build a catalog and its commercial features.'),example:t('Por ejemplo: necesito una web que explique mis servicios y permita pedir cotizaciones.','For example: I need a website that explains my services and accepts quote requests.')},
+ localai:{kind:t('IA en infraestructura propia o dedicada','AI on your own or dedicated infrastructure'),what:t('Evaluamos equipos, modelos y aplicaciones para ejecutar IA cerca de tus datos.','We assess hardware, models and applications to run AI close to your data.'),example:t('Por ejemplo: queremos usar IA con documentos internos y evaluar qué equipos necesitamos.','For example: we want to use AI with internal documents and assess the hardware we need.')},
+ academy:{kind:t('Formación práctica en inteligencia artificial','Practical AI training'),what:t('Programas de aprendizaje para que personas y equipos apliquen IA a su trabajo.','Learning programs that help people and teams apply AI to their work.'),example:t('Por ejemplo: mi equipo necesita aprender a usar IA para sus tareas de oficina.','For example: my team needs to learn how to use AI in office tasks.')},
+ equipment:{kind:t('Equipos, instalación y servicios técnicos','Equipment, installation and technical services'),what:t('Soluciones de equipos, redes y seguridad con instalación y soporte según la ubicación.','Equipment, network and security solutions with installation and support subject to location.'),example:t('Por ejemplo: necesito revisar la red y los equipos de nuestra oficina.','For example: I need a review of our office network and equipment.')},
+ hosting:{kind:t('Dominios, alojamiento web y mantenimiento','Domains, web hosting and maintenance'),what:t('La base para publicar y mantener tu sitio, con recursos y renovaciones acordados.','The foundation for publishing and maintaining your website, with agreed resources and renewals.'),example:t('Por ejemplo: necesito un dominio y alojamiento para publicar la web de mi negocio.','For example: I need a domain and hosting to publish my business website.')}
 });

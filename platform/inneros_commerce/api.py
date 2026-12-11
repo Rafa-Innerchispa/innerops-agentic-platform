@@ -349,3 +349,5 @@ def emergency_stop(request: Request, enabled: bool) -> dict[str, Any]:
 
 from inneros_commerce.catalog_admin import router as catalog_admin_router
 router.include_router(catalog_admin_router)
+from inneros_commerce.inquiries import router as inquiries_router
+router.include_router(inquiries_router)

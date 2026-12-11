@@ -28,7 +28,7 @@ for(const lang of ['','en/']){
   for(const width of [390,1440]){await discover.setViewportSize({width,height:1000});check(await discover.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),lang+id+'/'+width+' presentation fits viewport');}
  }
  await discover.goto(BASE+lang+'access-one.html');await discover.waitForSelector('.solution-hero');check(await discover.locator('.solution-hero .eyebrow').textContent().then(x=>x.includes('Access One')),lang+' existing Access One route explains product');
- await discover.goto(BASE+lang+'solution.html?family=brain');await discover.waitForSelector('.solution-hero');check((await discover.locator('.solution-hero a.button').getAttribute('href')).includes('/second-brain/'),lang+' Second Brain reuses published demonstration');
+ await discover.goto(BASE+lang+'solution.html?family=brain');await discover.waitForSelector('.solution-hero');check((await discover.locator('.solution-hero a[href*="/second-brain/"]').getAttribute('href')).includes('/second-brain/'),lang+' Second Brain reuses published demonstration');
 }
 await discover.close();
 fs.writeFileSync(OUT+'/qa-contract-fixtures.json',JSON.stringify({status:'PASS',checks:checks.length,results:checks},null,2));console.log(checks.length+' checks PASS; synthetic contract fixtures verified; no real orders created');

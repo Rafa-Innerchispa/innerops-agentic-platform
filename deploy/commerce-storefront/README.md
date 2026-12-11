@@ -35,7 +35,7 @@ existing order snapshots and subscriptions are not repriced.
 
 ## Publication and verification
 
-Run `python build.py --export <output>` for the public-only 29-file bundle.
+Run `python build.py --export <output>` for the public-only bundle (the manifest records its current file count).
 Content hashes on CSS/JS/config URLs prevent the hosting's year-long asset cache
 from retaining older versions. Tests, internal catalog JSON and local configs
 are excluded. The owner panel is published only with the API, outside this bundle.
@@ -49,3 +49,23 @@ synthetic contract fixtures and does not create real orders. Configure
 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` or `PLAYWRIGHT_MODULE` only for an existing
 local browser installation. Real cloud/browser and publication receipts are
 recorded separately from synthetic tests.
+
+## Product inquiries without prices or Stripe
+
+`assets/inquiry.js` mounts a short quote-request form on each product explanation
+and an orientation form in the catalog. Product type, definition and contextual
+examples come from `COMMERCE_PLAIN` in `assets/products.js`. Requests post to
+`/api/commerce/inquiries`, require explicit contact consent, validate the product
+and brand, and receive a public reference only after server storage succeeds.
+Retries with the same payload retain a UUID; the server returns the same receipt
+and rejects a different payload reusing that UUID. Customer input stays in the
+page on failure; it is not stored in browser storage. In contact-only mode, the
+form is replaced by a clearly labeled email link.
+
+Requests are independent of SKU quote/order permissions and never create orders,
+payments, entitlements or customer-tenant records. The additive
+`storefront_inquiries` table belongs to the dedicated Commerce database. The
+protected owner inbox includes these requests. There is no public read endpoint
+for personal details, and automatic email delivery is not claimed. Existing
+write guards, strict per-IP throttling and CORS apply; the endpoint additionally
+requires an allowed Origin. Keep Stripe disabled and Baires unchanged.

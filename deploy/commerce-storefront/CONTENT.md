@@ -17,8 +17,12 @@ The storefront now leads with eight product families and separates two complemen
 - Equipment/services: https://pcdoctor.ai/connected-security.html and catalog scope; site work depends on country and availability.
 - Hosting/domains/managed care: catalog DOMAIN-MANAGED, HOSTING-SHARED/DEDICATED and WEB-CARE scope; resources, renewals, migrations and support are agreed separately.
 
-The full internal catalog remains server-owned and is not bundled into the storefront. The public release reads the centrally managed catalog. Unconfigured offers remain closed; only the owner panel can publish approved prices and permissions. No real payment was attempted during delivery. General product inquiries open the buyer’s email app with a product-specific subject and explicitly say that the message is sent only after buyer confirmation. Existing lead forms remain owned by the original pages. No new backend is required for these editorial pages.
+The full internal catalog remains server-owned and is not bundled into the storefront. The public release reads the centrally managed catalog. Unconfigured offers remain closed; only the owner panel can publish approved prices and permissions. No real payment was attempted during delivery. Product pages now offer an in-page quote request: name, reply email and a short description, with optional company/location and explicit contact consent. The dedicated Commerce API persists the request and returns an ICQ reference, independent of SKU activation or pricing. The owner sees the product, brand origin and details in the protected requests inbox. Automatic email delivery is not claimed. Legacy contact-only mode retains a clearly labeled email fallback. Existing detailed product pages and their forms remain available through secondary links.
 
 ## Future content ownership
 
 Codex can draft and maintain headlines, benefit copy, examples and navigation from verified material. The product owner confirms business-specific scope, prices, terms, evidence and unsupported claims. The protected panel edits commercial titles and scope; presentation copy remains reviewable in Git. Commercial permissions and prices remain in Commerce, independently of these presentation summaries.
+
+## Quote journey revision — 11 December 2026
+
+`COMMERCE_PLAIN` adds a concrete product type, a one-line definition and a request example for each family. Cards and page headings pair the benefit promise with that definition. Every family uses the same short request flow. The catalog also accepts an orientation request when the buyer does not know which product fits. Brand context follows the existing three-site entry parameter/session. Offers, customer contracts, payment settings and Baires are unchanged.

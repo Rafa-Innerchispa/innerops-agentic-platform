@@ -6,3 +6,8 @@ deploy/commerce-storefront/assets/scene/** -text
 # Upstream bundled GLSL intentionally retains whitespace.
 deploy/innerchispa-site/scene/three-runtime.js -whitespace
 deploy/commerce-storefront/assets/scene/three-runtime.js -whitespace
+
+# Public runtime text must hash identically on Windows and Linux.
+deploy/commerce-storefront/assets/*.js text eol=lf
+deploy/commerce-storefront/assets/*.css text eol=lf
+deploy/commerce-storefront/config.js text eol=lf

@@ -31,6 +31,13 @@ class CommerceStore:
     def _init_schema(self) -> None:
         self._conn.executescript(
             """
+CREATE TABLE IF NOT EXISTS storefront_inquiries (
+            request_id TEXT PRIMARY KEY, reference TEXT NOT NULL UNIQUE,
+            payload_hash TEXT NOT NULL, product TEXT NOT NULL, channel TEXT NOT NULL,
+            language TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL,
+            company TEXT NOT NULL, location TEXT NOT NULL, needs TEXT NOT NULL,
+            consent_version TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'received',
+            created_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS commerce_settings (
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL

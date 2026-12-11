@@ -27,6 +27,7 @@ _STRICT_RATELIMIT_PATHS = (
     "/api/commerce/admin/session",
     "/api/commerce/orders",
     "/api/commerce/quotes",
+    "/api/commerce/inquiries",
     "/api/commerce/carts/checkout",
     "/api/commerce/stripe/checkout",
     "/api/commerce/stripe/payment-link",

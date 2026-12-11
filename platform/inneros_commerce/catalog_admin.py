@@ -252,6 +252,7 @@ def requests_inbox(request: Request):
     with store._lock:
         quotes = store._conn.execute("SELECT quote_id,reference_code,buyer_email,notes,status,created_at FROM commercial_quotes WHERE tenant_id='storefront' ORDER BY created_at DESC LIMIT 100").fetchall()
         orders = store._conn.execute("SELECT order_id,buyer_email,seller_entity,total,currency,status,created_at FROM commercial_orders WHERE tenant_id='storefront' ORDER BY created_at DESC LIMIT 100").fetchall()
-    return {"quotes":[dict(r) for r in quotes],"orders":[dict(r) for r in orders],
+    from inneros_commerce.inquiries import inbox
+    return {"inquiries":inbox(store),"quotes":[dict(r) for r in quotes],"orders":[dict(r) for r in orders],
             "owner_email":os.environ.get("INNEROS_COMMERCE_OWNER_EMAIL", ""),
             "email_delivery":"pending_or_unverified"}
