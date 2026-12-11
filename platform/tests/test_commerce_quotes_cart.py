@@ -34,6 +34,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         inventory=None,
         commercial_status=CommercialStatus.QUOTE_ONLY,
         price_tbd=True,
+        metadata={"publicar_web": True, "solo_cotizacion": True},
     )
     svc = CommerceService(
         store=CommerceStore(),

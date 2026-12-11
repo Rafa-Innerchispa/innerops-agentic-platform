@@ -16,8 +16,9 @@ LAB_DEMO_CATALOG: dict[str, CatalogItem] = {
         unit_price=Decimal("590.00"),
         currency="USD",
         inventory=None,
-        commercial_status=CommercialStatus.INTERNAL,
+        commercial_status=CommercialStatus.APPROVED,
         checkout_enabled=True,
+        metadata={"publicar_web": True, "checkout_test_enabled": True, "pedido_autorizado": True},
     ),
     "SKU-CONNECT-BIZ": CatalogItem(
         sku="SKU-CONNECT-BIZ",
@@ -27,8 +28,9 @@ LAB_DEMO_CATALOG: dict[str, CatalogItem] = {
         currency="USD",
         inventory=None,
         subscription_interval="month",
-        commercial_status=CommercialStatus.INTERNAL,
+        commercial_status=CommercialStatus.APPROVED,
         checkout_enabled=True,
+        metadata={"publicar_web": True, "checkout_test_enabled": True, "pedido_autorizado": True},
     ),
     "SKU-PCD-SUPPORT": CatalogItem(
         sku="SKU-PCD-SUPPORT",
@@ -37,8 +39,9 @@ LAB_DEMO_CATALOG: dict[str, CatalogItem] = {
         unit_price=Decimal("120.00"),
         currency="USD",
         inventory=100,
-        commercial_status=CommercialStatus.INTERNAL,
+        commercial_status=CommercialStatus.APPROVED,
         checkout_enabled=True,
+        metadata={"publicar_web": True, "checkout_test_enabled": True, "pedido_autorizado": True},
     ),
 }
 
