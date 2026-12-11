@@ -16,5 +16,7 @@ ENV INNEROS_COMMERCE_PUBLIC_BASE=https://commerce.innerchispa.us
 
 EXPOSE 8168
 VOLUME /data
+RUN mkdir -p /data && chown 10001:10001 /data
+USER 10001:10001
 
 CMD ["uvicorn", "inneros_commerce.production_app:app", "--host", "0.0.0.0", "--port", "8168"]
