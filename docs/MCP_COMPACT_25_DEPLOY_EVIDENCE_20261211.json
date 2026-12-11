@@ -1,0 +1,51 @@
+{
+  "deployed_at_utc": "2026-12-11T04:30:00Z",
+  "git_sha": "dcc650afc523a298e14cd4d094d94290c15c1250",
+  "pr": "https://github.com/Rafa-Innerchispa/innerops-agentic-platform/pull/369",
+  "profiles_version": "1.4.17",
+  "chatgpt_compact": {
+    "max_tools": 25,
+    "tool_count": 25,
+    "profile_pin_sample": "1.4.17:chatgpt_compact:4b4f361d10317c11"
+  },
+  "nodes": {
+    "intel_192.168.1.4": {
+      "runtime_path": "/home/rlopez/inneros/inneros_core/platform",
+      "services_restarted": [
+        "ralfia-mcp-profile@chatgpt_compact.service",
+        "inneros-mcp-router-gateway.service"
+      ],
+      "backend_port": 8112,
+      "router_port": 8250,
+      "public_entry": "https://mcp.pcdoctor.ai/router/mcp"
+    },
+    "amd_tailscale_100.72.153.124": {
+      "runtime_path": "/home/rlopez/inneros/inneros_core/platform",
+      "service_restarted": "ralfia-mcp-profile@chatgpt_compact.service",
+      "verified_tool_count": 25
+    }
+  },
+  "router_notes": {
+    "canonical_mcp_path": "/router/mcp",
+    "double_router_path": "/router/router/mcp",
+    "double_router_status": 404
+  },
+  "aws_capabilities": {
+    "count": 9,
+    "prefix": "aws_msp.lab_",
+    "access": "capability_search + capability_invoke on compact profile"
+  },
+  "global_catalog_preserved": true,
+  "backend_global_tool_count_expected": 738,
+  "chatgpt_recheck": [
+    "mcp_version",
+    "diagnose_mcp_session(profile=chatgpt_compact)"
+  ],
+  "acceptance_fields": {
+    "max_tools": "<= 25",
+    "catalog_tool_count": "<= 25",
+    "runtime_tool_count": "<= 25",
+    "projected_public_tool_count": "<= 25",
+    "profiles_version": "1.4.17"
+  }
+}
