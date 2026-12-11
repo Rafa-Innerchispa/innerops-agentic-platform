@@ -5,4 +5,5 @@ window.INNEROS_COMMERCE = Object.freeze({
   termsVersion: "gov03-v0.1",
   preview: false,
   allowStripeTest: false,
+  contactOnly: true,
 });

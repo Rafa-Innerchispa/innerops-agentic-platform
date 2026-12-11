@@ -93,6 +93,12 @@ demo catalog, its synthetic prices or private addresses to make the storefront
 look populated. Public sales readiness, email sender verification and catalog
 activation are separate from frontend QA.
 
+The public `contactOnly: true` configuration explicitly keeps all remote mutations
+and order forms closed, including a stale cart. The private preview supplies its
+own configuration with contact mode off. Remove that release gate only after
+the integrated public API, policies and approved catalog selection are verified;
+individual product activation then follows server permissions without HTML edits.
+
 ## Product and price administration: explicit outstanding dependency
 
 There is **no verified price editor in the supplied UI/API contract**. The

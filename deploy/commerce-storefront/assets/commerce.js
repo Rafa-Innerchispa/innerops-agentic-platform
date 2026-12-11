@@ -175,6 +175,11 @@
     }
   }
   async function api(path, options = {}) {
+    if (cfg.contactOnly && options.method && options.method !== 'GET') {
+      const error = Error(t('Contacta con nosotros para preparar tu propuesta.', 'Contact us to prepare your proposal.'));
+      error.status = 403;
+      throw error;
+    }
     const ctrl = new AbortController(),
       timer = setTimeout(() => ctrl.abort(), options.method ? 20000 : 10000);
     try {
@@ -207,6 +212,12 @@
     }
   }
   async function load() {
+    if (cfg.contactOnly) {
+      items = [];
+      available = true;
+      methods = {};
+      return;
+    }
     const results = await Promise.allSettled(
       Object.keys(sellers).map(async (seller) => {
         const d = await api(
@@ -410,6 +421,10 @@
       .join("");
   }
   function checkout() {
+    if (cfg.contactOnly) {
+      main.innerHTML = `<section class="wrap section"><h1 class="page-title">${t('Hagámoslo posible.', 'Let’s make it possible.')}</h1>${empty()}</section>`;
+      return;
+    }
     main.innerHTML = `<section class="wrap section"><p class="eyebrow">${t("DE LA SELECCIÓN A LA SOLUCIÓN", "FROM SELECTION TO SOLUTION")}</p><h1 class="page-title">${t("Tu próximo paso.<br><em>Lo damos contigo.</em>", "Your next step.<br><em>We take it with you.</em>")}</h1>${cart.length ? `<div class="checkout-layout"><div><ul class="cart-list">${cartRows()}</ul><a class="text-link" href="catalog.html">← ${t("Seguir explorando", "Keep exploring")}</a></div><aside class="checkout-panel"><h2>${t("Preparar solicitud", "Prepare your request")}</h2><p>${t("Cada vendedor genera su propia referencia. Los importes finales y los impuestos los confirma el servidor y la propuesta.", "Each seller creates its own reference. Final amounts and taxes are confirmed by the server and proposal.")}</p><div class="payment-options"><strong>${t("Pago coordinado", "Coordinated payment")}</strong><span>${t("Acordamos contigo los siguientes pasos.", "We coordinate the next steps with you.")}</span><small>Datafast · ${t("Próximamente", "Coming soon")}</small></div><form id="checkout-form"><label>${t("Correo de contacto", "Contact email")}<input type="email" name="email" autocomplete="email" maxlength="254" required></label><label class="consent"><input type="checkbox" name="terms" required><span>${t("He leído la", "I have read the")} <a href="https://innerchispa.us/privacy-notice.html" target="_blank" rel="noopener">${t("información de privacidad", "privacy information")}</a> ${t("y la", "and the")} <a href="https://innerchispa.us/legal-notice.html" target="_blank" rel="noopener">${t("información legal", "legal information")}</a>. ${t("Entiendo que esta solicitud no realiza un cobro ni activa servicios.", "I understand this request does not charge me or activate services.")}</span></label><button type="submit" class="button primary">${t("Enviar mi solicitud", "Submit my request")} ↗</button><p id="checkout-result" role="status" aria-live="polite"></p></form><p class="small muted">${t("Sin datos de tarjeta. Si el correo queda pendiente, conserva la referencia que aparecerá aquí.", "No card details. If email remains pending, keep the reference shown here.")}</p></aside></div>` : `<div class="empty"><h2>${t("Hay muchas posibilidades por descubrir.", "There are plenty of possibilities to discover.")}</h2><a class="button primary" href="catalog.html">${t("Explorar soluciones", "Explore solutions")} ↗</a></div>`}</section>`;
     if (cart.length) {
       $("#checkout-form").addEventListener("submit", submitCart);
