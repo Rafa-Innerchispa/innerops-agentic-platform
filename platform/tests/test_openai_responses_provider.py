@@ -177,3 +177,45 @@ def test_dev_swarm_selector_and_explicit_escalation(tmp_path: Path, monkeypatch:
     assert premium_route["runtime"] == "openai_responses_api"
     assert premium_route["decision"] == "execute_external"
     assert premium_route["local_model"] == "gpt-6-luna"
+
+
+def test_central_resource_overview_has_all_providers_and_no_secrets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sys
+    import types
+
+    monkeypatch.setenv("INNEROS_OPENAI_BUDGET_DB", str(tmp_path / "ov.db"))
+    # Stub raphiia_openai subimports if not installed in this isolated venv
+    for mod in (
+        "raphiia_openai",
+        "raphiia_openai.funding_registry",
+        "raphiia_openai.mongo_store",
+        "raphiia_openai.digitalocean_amd_provider",
+        "raphiia_openai.gemini_runtime",
+        "raphiia_openai.local_discord_plane",
+        "raphiia_openai.local_gitlab_plane",
+        "raphiia_openai.assemblyai_provider",
+        "raphiia_openai.boson_provider",
+        "raphiia_openai.meta_model_provider",
+        "raphiia_openai.provider_onboarding_plane",
+    ):
+        sys.modules.setdefault(mod, types.ModuleType(mod))
+
+    from inneros_core_runtime.resource_fabric import get_central_resource_overview
+
+    overview = get_central_resource_overview()
+    assert overview["ok"] is True
+    providers = [r["provider"] for r in overview["resources"]]
+    assert any("Qwen AMD" in p for p in providers)
+    assert "openai-responses-api" in providers
+    assert any("Gemini" in p for p in providers)
+    assert any("Vertex" in p for p in providers)
+    required_keys = {
+        "provider", "account_and_project", "available_models", "balance_or_quota",
+        "expiry", "cumulative_usage", "limits", "auth_status", "last_real_test",
+    }
+    for row in overview["resources"]:
+        assert required_keys.issubset(row.keys())
+        assert "sk-" not in str(row)
+        assert "AIza" not in str(row)
