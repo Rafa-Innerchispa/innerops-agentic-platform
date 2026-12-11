@@ -13,6 +13,9 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r deploy/commerce-api/requirements.txt pytest
+      - run: |
+          docker build -f deploy/commerce-api/Dockerfile -t commerce-smoke .
+          docker run --rm commerce-smoke python -c "from inneros_commerce.production_app import app; assert app"
       - run: python -m pytest -q platform/tests/test_commerce*.py
         env:
           PYTHONPATH: platform:platform/tests

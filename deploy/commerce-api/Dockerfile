@@ -5,6 +5,7 @@ COPY deploy/commerce-api/requirements.txt /app/commerce-requirements.txt
 RUN pip install --no-cache-dir -r /app/commerce-requirements.txt
 
 COPY platform/inneros_commerce /app/platform/inneros_commerce
+COPY platform/inneros_core_runtime/__init__.py platform/inneros_core_runtime/product_modules.py /app/platform/inneros_core_runtime/
 COPY deploy/commerce-storefront /app/deploy/commerce-storefront
 COPY deploy/commerce-admin /app/deploy/commerce-admin
 
