@@ -33,6 +33,8 @@ def _public_mcp_url(*, profile: str | None = None) -> str:
     if compact:
         if base.endswith("/router/mcp"):
             return base
+        if base.endswith("/router"):
+            return f"{base}/mcp"
         return f"{base}/router/mcp"
     return f"{base}/mcp"
 

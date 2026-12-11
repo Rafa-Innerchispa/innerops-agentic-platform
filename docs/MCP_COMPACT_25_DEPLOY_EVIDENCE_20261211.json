@@ -37,6 +37,16 @@
   },
   "global_catalog_preserved": true,
   "backend_global_tool_count_expected": 738,
+  "certification": {
+    "status": "PASS",
+    "verified_by": "ChatGPT connector (real session)",
+    "verified_at_utc": "2026-12-11T05:27:00Z",
+    "session_valid": true,
+    "aws_capabilities_localizable": "9/9"
+  },
+  "follow_up_non_blocking": {
+    "mcp_version_public_url": "normalize when MCP_PUBLIC_URL ends with /router — avoid /router/router/mcp in informational field"
+  },
   "chatgpt_recheck": [
     "mcp_version",
     "diagnose_mcp_session(profile=chatgpt_compact)"
