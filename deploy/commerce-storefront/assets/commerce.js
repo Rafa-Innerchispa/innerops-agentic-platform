@@ -27,7 +27,7 @@
   const families = [
     [
       "buildings",
-      "Access One / Buildings",
+      "Access One",
       t("Un edificio, mejor conectado.", "A better connected building."),
       "ecosystem.webp",
     ],
@@ -175,8 +175,13 @@
     }
   }
   async function api(path, options = {}) {
-    if (cfg.contactOnly && options.method && options.method !== 'GET') {
-      const error = Error(t('Contacta con nosotros para preparar tu propuesta.', 'Contact us to prepare your proposal.'));
+    if (cfg.contactOnly && options.method && options.method !== "GET") {
+      const error = Error(
+        t(
+          "Contacta con nosotros para preparar tu propuesta.",
+          "Contact us to prepare your proposal.",
+        ),
+      );
       error.status = 403;
       throw error;
     }
@@ -268,45 +273,119 @@
     }
     return result.slice(0, 6);
   }
+  const stories = window.COMMERCE_STORIES(t);
+  const icons = {
+    brain:
+      '<path d="M12 4c-5-4-10 3-6 6-4 3-1 9 4 7l2 3m0-16v16m0-16c5-4 10 3 6 6 4 3 1 9-4 7l-2 3M7 9l3 2m7-2-3 2"/>',
+    buildings:
+      '<path d="M5 21V3h14v18M9 7h2m2 0h2M9 11h2m2 0h2m-6 10v-6h6v6M3 21h18"/>',
+    connect: '<path d="M9 8H7a4 4 0 0 0 0 8h3m5-8h2a4 4 0 0 1 0 8h-3M8 12h8"/>',
+    cloud:
+      '<path d="M6 18a5 5 0 0 1-1-10 7 7 0 0 1 13-1 5 5 0 0 1 0 11H6Zm3-5h6m-3-3v6"/>',
+    creator: '<path d="m8 6-6 6 6 6m8-12 6 6-6 6M14 3l-4 18"/>',
+    web: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 9h20M6 6.5h1m2 0h1m-4 7h5m-5 3h9"/>',
+    localai:
+      '<rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 9h6v6H9zM9 1v4m6-4v4M9 19v4m6-4v4M1 9h4m-4 6h4m14-6h4m-4 6h4"/>',
+    academy: '<path d="m2 8 10-5 10 5-10 5L2 8Zm4 3v7c4 3 8 3 12 0v-7m4-3v9"/>',
+    equipment:
+      '<path d="m14 4 3 3-7 7-3-3 7-7Zm-7 7-4 4 6 6 4-4M17 7l4-4m-4 11 5 5-3 3-5-5"/>',
+    hosting:
+      '<rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6h1m-1 11h1m5-11h5m-5 11h5"/>',
+  };
+  function icon(id) {
+    return `<svg class="solution-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${icons[id]}</svg>`;
+  }
+  function storyUrl(id) {
+    return id === "buildings"
+      ? "access-one.html"
+      : "solution.html?family=" + id;
+  }
+  function discoveryCard(f, featured = false) {
+    const d = stories[f[0]];
+    return `<a class="discovery-card ${featured ? "discovery-star" : ""}" href="${storyUrl(f[0])}"><div class="discovery-art"><img src="${assets + f[3]}" width="800" height="450" loading="lazy" alt=""><span class="discovery-symbol">${icon(f[0])}</span></div><div class="discovery-copy"><p class="eyebrow">${esc(f[1])}</p><h3>${esc(d.headline)}</h3><p>${esc(d.audience)}</p><span class="text-link">${t("Conocer el producto", "Discover the product")} <span aria-hidden="true">↗</span></span></div></a>`;
+  }
   function home() {
-    main.innerHTML = `<section class="hero wrap"><div class="hero-copy"><p class="eyebrow"><span class="pulse"></span> INNERCHISPA COMMERCE</p><h1>${t("Tu próxima idea.<br><em>Empieza aquí.</em>", "Your next idea.<br><em>Starts here.</em>")}</h1><p class="hero-lead">${t("Software, inteligencia artificial e infraestructura. Descubre lo que necesitas y conecta las piezas de lo que viene.", "Software, artificial intelligence and infrastructure. Find what you need and connect the pieces of what comes next.")}</p><div class="hero-actions"><a class="button primary" href="catalog.html">${t("Explorar soluciones", "Explore solutions")} ↗</a><a class="text-link" href="#possibilities">${t("Encuentra tu camino", "Find your path")} ↓</a></div><div class="hero-brands"><span>PCDoctor.ai</span> · <span>CreatorCore</span> · <span>InnerChispa</span></div></div><div class="hero-scene"><div class="orbit o1"></div><div class="orbit o2"></div><img src="${assets}spark.webp" width="1672" height="941" fetchpriority="high" alt="${t("Chispa de cristal que conecta infraestructura, aplicaciones e ideas. Ilustración conceptual.", "Crystal spark connecting infrastructure, applications and ideas. Conceptual illustration.")}"><div class="scene-label l1"><span>01</span> ${t("Ideas que se conectan", "Ideas that connect")}</div><div class="scene-label l2"><i></i> ${t("Tecnología con propósito", "Technology with purpose")}</div><p class="art-note">${t("Ilustración conceptual del ecosistema", "Conceptual ecosystem illustration")}</p></div></section><div class="ribbon"><div class="wrap"><span>SOFTWARE</span><span>AI + MEMORY</span><span>CONNECTED BUILDINGS</span><span>INFRASTRUCTURE</span><span>HUMAN KNOW-HOW</span></div></div><section class="wrap section" id="possibilities"><div class="section-heading"><div><p class="eyebrow">${t("EMPIEZA POR LO QUE QUIERES HACER", "START WITH WHAT YOU WANT TO DO")}</p><h2>${t("Encuentra tu solución.<br>Conecta lo que viene.", "Find your solution.<br>Connect what comes next.")}</h2></div><p>${t("Una solución pequeña. Un proyecto completo. Explora a tu ritmo; te ayudamos a elegir lo que encaja contigo.", "One small solution. A complete project. Explore at your pace; we will help you find the right fit.")}</p></div><div class="family-grid">${families.slice(0, 6).map(tile).join("")}</div><div class="family-minis">${families
-      .slice(6)
-      .map(
-        (f) =>
-          `<a href="catalog.html?family=${f[0]}"><strong>${f[1]}</strong><small>${f[2]}</small><b>↗</b></a>`,
-      )
+    main.innerHTML = `<section class="hero wrap"><div class="hero-copy"><p class="eyebrow"><span class="pulse"></span> ${t("PRODUCTOS INNERCHISPA", "INNERCHISPA PRODUCTS")}</p><h1>${t("Trabaja mejor.<br><em>Llega más lejos.</em>", "Work better.<br><em>Go further.</em>")}</h1><p class="hero-lead">${t("Dale memoria a tu empresa, vida a tu próxima idea y un nuevo impulso a tu equipo. Descubre la tecnología que puede ayudarte a hacerlo.", "Give your business a memory, bring your next idea to life and help your team move forward. Discover the technology that can help you do it.")}</p><div class="hero-actions"><a class="button primary" href="#stars">${t("Descubre nuestros productos", "Discover our products")} ↓</a><a class="text-link" href="catalog.html">${t("Ver todos los productos", "View all products")} ↗</a></div><div class="hero-brands"><span>PCDoctor.ai</span> · <span>CreatorCore</span> · <span>InnerChispa</span></div></div><div class="hero-scene"><div class="orbit o1"></div><div class="orbit o2"></div><img src="${assets}spark.webp" width="1672" height="941" fetchpriority="high" alt="${t("Ilustración conceptual de ideas, aplicaciones e infraestructura conectadas.", "Conceptual illustration of connected ideas, applications and infrastructure.")}"><div class="scene-label l1"><span>01</span> ${t("Ideas que se conectan", "Ideas that connect")}</div><div class="scene-label l2"><i></i> ${t("Tecnología con propósito", "Technology with purpose")}</div></div></section><section class="wrap section" id="stars"><div class="section-heading"><div><p class="eyebrow">${t("CONOCE LO QUE PUEDES HACER", "DISCOVER WHAT YOU CAN DO")}</p><h2>${t("Grandes ideas.<br>Un buen lugar para empezar.", "Big ideas.<br>A good place to start.")}</h2></div><p>${t("Primero descubre el producto. Después elegimos contigo la mejor forma de llevarlo a tu realidad.", "First discover the product. Then we help you find the right way to make it work for you.")}</p></div><div class="star-grid">${["brain", "buildings"].map((id) => discoveryCard(family(id), true)).join("")}</div><div class="discovery-grid">${families
+      .slice(2, 8)
+      .map((f) => discoveryCard(f))
       .join(
         "",
-      )}</div></section><section class="section catalog-feature"><div class="wrap"><div class="section-heading"><div><p class="eyebrow">${t("ELIGE TU PUNTO DE PARTIDA", "CHOOSE YOUR STARTING POINT")}</p><h2>${t("Soluciones que se adaptan<br>a lo que necesitas.", "Solutions that fit<br>what you need.")}</h2></div><a class="text-link" href="catalog.html">${t("Ver toda la selección", "View all solutions")} ↗</a></div><div class="product-grid">${featured().map(card).join("") || empty()}</div></div></section><section class="wrap section"><div class="journey"><p class="eyebrow">${t("DE EXPLORAR A HACERLO POSIBLE", "FROM EXPLORATION TO POSSIBILITY")}</p><h2>${t("Tú eliges el destino.<br>Nosotros conectamos el camino.", "You choose the destination.<br>We connect the path.")}</h2><div class="three-steps">${[
-      [
-        t("Explora", "Explore"),
-        t(
-          "Encuentra una solución o configura tu necesidad.",
-          "Find a solution or configure your needs.",
-        ),
-      ],
-      [
-        t("Define", "Define"),
-        t(
-          "Solicita una propuesta o un pedido cuando esté disponible.",
-          "Request a proposal or place an order when available.",
-        ),
-      ],
-      [
-        t("Conecta", "Connect"),
-        t(
-          "Acordamos alcance, pago e implementación contigo.",
-          "Agree scope, payment and implementation with our team.",
-        ),
-      ],
-    ]
+      )}</div></section><section class="wrap section complementary"><p class="eyebrow">${t("LA BASE TAMBIÉN IMPORTA", "THE FOUNDATION MATTERS TOO")}</p><h2>${t("Servicios que completan tu proyecto.", "Services to complete your project.")}</h2><div class="family-minis">${families
+      .slice(8)
       .map(
-        (x, i) =>
-          `<div><span>0${i + 1}</span><h3>${x[0]}</h3><p>${x[1]}</p></div>`,
+        (f) =>
+          `<a href="${storyUrl(f[0])}">${icon(f[0])}<strong>${esc(f[1])}</strong><small>${esc(f[2])}</small><b>↗</b></a>`,
       )
-      .join("")}</div></div></section>`;
+      .join("")}</div></section>`;
+  }
+  function showcase() {
+    main.innerHTML = `<section class="wrap section showroom"><p class="eyebrow">${t("PRODUCTOS Y SOLUCIONES", "PRODUCTS AND SOLUTIONS")}</p><h1 class="page-title">${t("Encuentra eso que<br><em>te hace avanzar.</em>", "Find what helps<br><em>you move forward.</em>")}</h1><p class="showroom-lead">${t("No necesitas saber de tecnología para empezar. Elige lo que te interesa y descubre qué puede hacer por ti.", "You do not need to be a technology expert to start. Choose what interests you and discover what it can do for you.")}</p><label class="discovery-search">${t("¿Qué te gustaría mejorar?", "What would you like to improve?")}<input id="discovery-search" type="search" placeholder="${t("Buscar un producto o una idea…", "Search for a product or an idea…")}"></label><p id="discovery-count" class="small muted" role="status"></p><div id="discovery-results" class="discovery-grid"></div><div class="catalog-bottom">${!cfg.contactOnly ? `<a class="text-link" href="catalog.html?mode=offers">${t("Ver opciones de contratación disponibles", "View available offers")} ↗</a>` : `<a class="text-link" href="https://www.innerchispa.us/contact.html">${t("¿Te ayudamos a elegir?", "Can we help you choose?")} ↗</a>`}<p class="small muted">${t("Las propuestas a medida se revisan contigo. La compra en línea se mostrará en los productos que la tengan habilitada.", "Tailored proposals are reviewed with you. Online purchasing will appear on products where it is enabled.")}</p></div></section>`;
+    const draw = () => {
+      const normalize = (x) =>
+        x
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLowerCase();
+      const query = normalize($("#discovery-search").value);
+      const found = families.filter((f) =>
+        normalize(
+          [f[1], stories[f[0]].headline, stories[f[0]].intro].join(" "),
+        ).includes(query),
+      );
+      $("#discovery-results").innerHTML =
+        found.map((f) => discoveryCard(f)).join("") ||
+        `<div class="empty"><h2>${t("Busquemos juntos la solución.", "Let’s find the right solution together.")}</h2><a class="button secondary" href="https://www.innerchispa.us/contact.html">${t("Hablar con nosotros", "Talk to us")} ↗</a></div>`;
+      $("#discovery-count").textContent =
+        found.length +
+        " " +
+        t(
+          "productos y servicios para descubrir",
+          "products and services to discover",
+        );
+    };
+    $("#discovery-search").addEventListener("input", draw);
+    draw();
+  }
+  function solution() {
+    const id =
+      document.body.dataset.family ||
+      params.get("family") ||
+      (params.get("need") === "memory" ? "brain" : params.get("need"));
+    if (!stories[id]) return showcase();
+    const f = family(id),
+      d = stories[id],
+      offers = items.filter((i) => i.familyId === id);
+    document.title = f[1] + " · " + d.headline + " · InnerChispa";
+    $("meta[name=description]").content = d.intro;
+    const canonical = $("link[rel=canonical]");
+    if (canonical)
+      canonical.href =
+        "https://innerchispa.us/commerce/" + (en ? "en/" : "") + storyUrl(id);
+    const email =
+      "mailto:info@innerchispa.us?subject=" +
+      encodeURIComponent(
+        t("Quiero conocer ", "I would like to learn about ") + f[1],
+      );
+    main.innerHTML = `<section class="wrap solution-page"><a class="breadcrumb" href="catalog.html">← ${t("Todos los productos", "All products")}</a><div class="solution-hero"><div><p class="eyebrow">${icon(id)} ${esc(f[1])}</p><h1>${esc(d.headline)}</h1><p class="solution-intro">${esc(d.intro)}</p><div class="hero-actions"><a class="button primary" href="${d.source || "#benefits"}">${d.sourceLabel || t("Descubre cómo funciona", "Discover how it works")} ${d.source ? "↗" : "↓"}</a><a class="text-link" href="#next-step">${t("Me interesa", "I’m interested")} ↓</a></div></div><div class="solution-visual"><img src="${assets + f[3]}" width="900" height="650" fetchpriority="high" alt="${esc(t("Ilustración conceptual de ", "Conceptual illustration for ") + f[1])}"><span>${esc(d.audience)}<small class="concept-note">${t("Ilustración conceptual del producto.", "Conceptual product illustration.")}</small></span></div></div></section><section class="wrap section" id="benefits"><p class="eyebrow">${t("LO QUE PUEDE APORTARTE", "WHAT IT CAN DO FOR YOU")}</p><div class="benefit-grid">${d.benefits.map(([title, text], n) => `<article><span class="benefit-number">0${n + 1}</span><h2>${esc(title)}</h2><p>${esc(text)}</p></article>`).join("")}</div><div class="use-case"><p class="eyebrow">${t("IMAGINA ESTE MOMENTO", "IMAGINE THIS MOMENT")}</p><p>${esc(d.example)}</p><small>${t("Ejemplo ilustrativo de uso.", "Illustrative use case.")}</small></div></section><section class="wrap section solution-next" id="next-step"><div><p class="eyebrow">${t("EL SIGUIENTE PASO", "THE NEXT STEP")}</p><h2>${esc(d.next)}</h2><p>${esc(d.scope)}</p></div><div class="next-panel"><h3>${t("Una propuesta para tu caso", "A proposal for your needs")}</h3><p>${t("Cuéntanos qué quieres lograr. Revisamos el alcance y te presentamos las opciones antes de contratar.", "Tell us what you want to achieve. We review the scope and present the options before you commit.")}</p><a class="button primary" href="${d.request || email}">${d.request ? t("Solicitar demostración", "Request a demo") : t("Escribir sobre este producto", "Ask about this product")} ↗</a><p class="small muted">${d.request ? t("Continúas a la solicitud de Second Brain en InnerChispa.", "Continue to the Second Brain request page on InnerChispa.") : t("Abre tu aplicación de correo con el nombre del producto. El mensaje se envía cuando tú lo confirmas.", "Opens your email app with the product name. The message is sent only when you confirm it.")}</p><p class="small muted">${t("Precio y condiciones bajo propuesta. No se realiza ningún cobro en esta página.", "Price and terms by proposal. No payment is taken on this page.")}</p></div></section>${!cfg.contactOnly && offers.length ? `<section class="wrap section"><h2>${t("Opciones de este producto", "Options for this product")}</h2><div class="product-grid">${offers.map(card).join("")}</div>${offers.some((i) => perm(i, "can_request_quote")) ? `<button class="button secondary" data-config="${id}">${t("Personalizar mi propuesta", "Customize my proposal")} ↗</button>` : ""}</section>` : ""}<section class="wrap section related-products"><h2>${t("Sigue descubriendo.", "Keep discovering.")}</h2><div class="discovery-grid">${families
+      .filter((x) => x[0] !== id)
+      .slice(0, 3)
+      .map((x) => discoveryCard(x))
+      .join(
+        "",
+      )}</div><a class="text-link" href="catalog.html">${t("Ver todos los productos", "View all products")} ↗</a></section>`;
   }
   function catalog() {
+    if (params.get("mode") === "offers" && !cfg.contactOnly)
+      return offersCatalog();
+    if (
+      params.get("family") ||
+      params.get("need") ||
+      document.body.dataset.family
+    )
+      return solution();
+    return showcase();
+  }
+  function offersCatalog() {
     let selected =
       params.get("family") || document.body.dataset.family || "all";
     const need = params.get("need");
@@ -360,7 +439,7 @@
       $("#family-intro").innerHTML =
         selected === "all"
           ? ""
-          : `<div><h2>${esc(family(selected)[1])}</h2><p>${esc(family(selected)[2])}</p></div><button class="button secondary compact" data-config="${esc(selected)}">${t("Configura tu necesidad", "Configure your needs")} ↗</button>`;
+          : `<div><h2><a href="${storyUrl(selected)}">${esc(family(selected)[1])} ↗</a></h2><p>${esc(family(selected)[2])}</p></div><button class="button secondary compact" data-config="${esc(selected)}">${t("Personalizar mi propuesta", "Customize my proposal")} ↗</button>`;
     }
     $("#search").addEventListener("input", draw);
     ["seller-filter", "availability"].forEach((id) =>
@@ -398,7 +477,7 @@
         (a) =>
           (a.href = a.href.split("?")[0] + "?sku=" + encodeURIComponent(i.sku)),
       );
-    main.innerHTML = `<section class="wrap section"><a class="breadcrumb" href="catalog.html?family=${f[0]}">← ${esc(f[1])}</a><div class="product-detail"><div class="detail-art"><img src="${assets + f[3]}" width="900" height="600" alt="${esc(t("Ilustración conceptual de ", "Conceptual illustration for ") + f[1])}"><p class="art-note">${t("Ilustración conceptual", "Conceptual illustration")}</p></div><div><p class="eyebrow">${esc(f[1])}</p><h1 class="detail-title">${esc(name(i))}</h1><p class="seller">${t("Ofrecido por", "Offered by")} <strong>${esc(sellers[i.seller_entity])}</strong></p><p class="detail-price">${esc(price(i))}</p><p class="small muted">${perm(i, "can_place_order") ? t("Importe informado por el vendedor. Revisa impuestos, alcance y condiciones antes de contratar.", "Seller-provided amount. Review taxes, scope and terms before ordering.") : t("Revisamos tu contexto antes de confirmar el alcance y el precio.", "We review your context before confirming scope and price.")}</p><div class="detail-actions">${action(i)}<button class="plain text-link" data-config="${f[0]}" data-sku="${esc(i.sku)}">${t("Configurar mi necesidad", "Configure my needs")} ↗</button></div><div class="scope"><h2>${t("Qué contempla", "Scope")}</h2><ul>${(i["qué_incluye"] || [f[2]]).map((v) => `<li>${esc(v)}</li>`).join("")}</ul>${i["qué_NO_incluye"]?.length ? `<h2>${t("Acordamos por separado", "Agreed separately")}</h2><ul>${i["qué_NO_incluye"].map((v) => `<li>${esc(v)}</li>`).join("")}</ul>` : ""}</div><p class="small muted">${t("Una solicitud no activa servicios ni equipos. La implementación se acuerda tras validar alcance y pago.", "A request does not activate services or devices. Implementation follows scope and payment verification.")}</p></div></div></section>`;
+    main.innerHTML = `<section class="wrap section"><a class="breadcrumb" href="${storyUrl(f[0])}">← ${esc(f[1])}</a><div class="product-detail"><div class="detail-art"><img src="${assets + f[3]}" width="900" height="600" alt="${esc(t("Ilustración conceptual de ", "Conceptual illustration for ") + f[1])}"><p class="art-note">${t("Ilustración conceptual", "Conceptual illustration")}</p></div><div><p class="eyebrow">${esc(f[1])}</p><h1 class="detail-title">${esc(name(i))}</h1><p class="seller">${t("Ofrecido por", "Offered by")} <strong>${esc(sellers[i.seller_entity])}</strong></p><p class="detail-price">${esc(price(i))}</p><p class="small muted">${perm(i, "can_place_order") ? t("Importe informado por el vendedor. Revisa impuestos, alcance y condiciones antes de contratar.", "Seller-provided amount. Review taxes, scope and terms before ordering.") : t("Revisamos tu contexto antes de confirmar el alcance y el precio.", "We review your context before confirming scope and price.")}</p><div class="detail-actions">${action(i)}<button class="plain text-link" data-config="${f[0]}" data-sku="${esc(i.sku)}">${t("Configurar mi necesidad", "Configure my needs")} ↗</button></div><div class="scope"><h2>${t("Qué contempla", "Scope")}</h2><ul>${(i["qué_incluye"] || [f[2]]).map((v) => `<li>${esc(v)}</li>`).join("")}</ul>${i["qué_NO_incluye"]?.length ? `<h2>${t("Acordamos por separado", "Agreed separately")}</h2><ul>${i["qué_NO_incluye"].map((v) => `<li>${esc(v)}</li>`).join("")}</ul>` : ""}</div><p class="small muted">${t("Una solicitud no activa servicios ni equipos. La implementación se acuerda tras validar alcance y pago.", "A request does not activate services or devices. Implementation follows scope and payment verification.")}</p></div></div></section>`;
   }
   function comparison() {
     const list = compare.map(item).filter(Boolean);
@@ -422,7 +501,7 @@
   }
   function checkout() {
     if (cfg.contactOnly) {
-      main.innerHTML = `<section class="wrap section"><h1 class="page-title">${t('Hagámoslo posible.', 'Let’s make it possible.')}</h1>${empty()}</section>`;
+      main.innerHTML = `<section class="wrap section"><h1 class="page-title">${t("Hagámoslo posible.", "Let’s make it possible.")}</h1>${empty()}</section>`;
       return;
     }
     main.innerHTML = `<section class="wrap section"><p class="eyebrow">${t("DE LA SELECCIÓN A LA SOLUCIÓN", "FROM SELECTION TO SOLUTION")}</p><h1 class="page-title">${t("Tu próximo paso.<br><em>Lo damos contigo.</em>", "Your next step.<br><em>We take it with you.</em>")}</h1>${cart.length ? `<div class="checkout-layout"><div><ul class="cart-list">${cartRows()}</ul><a class="text-link" href="catalog.html">← ${t("Seguir explorando", "Keep exploring")}</a></div><aside class="checkout-panel"><h2>${t("Preparar solicitud", "Prepare your request")}</h2><p>${t("Cada vendedor genera su propia referencia. Los importes finales y los impuestos los confirma el servidor y la propuesta.", "Each seller creates its own reference. Final amounts and taxes are confirmed by the server and proposal.")}</p><div class="payment-options"><strong>${t("Pago coordinado", "Coordinated payment")}</strong><span>${t("Acordamos contigo los siguientes pasos.", "We coordinate the next steps with you.")}</span><small>Datafast · ${t("Próximamente", "Coming soon")}</small></div><form id="checkout-form"><label>${t("Correo de contacto", "Contact email")}<input type="email" name="email" autocomplete="email" maxlength="254" required></label><label class="consent"><input type="checkbox" name="terms" required><span>${t("He leído la", "I have read the")} <a href="https://innerchispa.us/privacy-notice.html" target="_blank" rel="noopener">${t("información de privacidad", "privacy information")}</a> ${t("y la", "and the")} <a href="https://innerchispa.us/legal-notice.html" target="_blank" rel="noopener">${t("información legal", "legal information")}</a>. ${t("Entiendo que esta solicitud no realiza un cobro ni activa servicios.", "I understand this request does not charge me or activate services.")}</span></label><button type="submit" class="button primary">${t("Enviar mi solicitud", "Submit my request")} ↗</button><p id="checkout-result" role="status" aria-live="polite"></p></form><p class="small muted">${t("Sin datos de tarjeta. Si el correo queda pendiente, conserva la referencia que aparecerá aquí.", "No card details. If email remains pending, keep the reference shown here.")}</p></aside></div>` : `<div class="empty"><h2>${t("Hay muchas posibilidades por descubrir.", "There are plenty of possibilities to discover.")}</h2><a class="button primary" href="catalog.html">${t("Explorar soluciones", "Explore solutions")} ↗</a></div>`}</section>`;
@@ -889,7 +968,7 @@
       )}</div><a class="button primary" href="catalog.html">${t("Explorar soluciones", "Explore solutions")} ↗</a></section>`;
   }
   $("#site-header").innerHTML =
-    `<div class="topline">${t("Un ecosistema. Infinitas posibilidades.", "One ecosystem. Endless possibilities.")}<a href="https://innerchispa.us/">${t("Conoce InnerChispa", "Discover InnerChispa")} ↗</a></div><div class="wrap nav"><a class="brand" href="index.html" aria-label="InnerChispa Commerce"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 5v54M5 32h54M13 13l38 38M51 13 13 51"/><path class="spark-fill" d="M32 14c2 12 6 16 18 18-12 2-16 6-18 18-2-12-6-16-18-18 12-2 16-6 18-18Z"/></svg><span>InnerChispa<span class="dot">.</span><small>COMMERCE</small></span></a><nav aria-label="${t("Principal", "Main")}"><a href="catalog.html">${t("Explorar productos", "Explore products")}</a><a href="catalog.html?need=memory">${t("Memoria e IA", "Memory & AI")}</a><a href="catalog.html?need=buildings">${t("Edificios conectados", "Connected buildings")}</a></nav><div class="nav-tools"><a class="icon-link" href="catalog.html" aria-label="${t("Buscar", "Search")}">⌕</a><a id="language-link" class="language" href="${en ? "../" : "en/"}${location.pathname.split("/").pop() || "index.html"}${esc(location.search)}">${en ? "ES" : "EN"}</a><a class="cart-link" href="checkout.html">${t("Mi selección", "My selection")} <span id="cart-count">0</span></a></div></div>`;
+    `<div class="topline">${t("Un ecosistema. Infinitas posibilidades.", "One ecosystem. Endless possibilities.")}<a href="https://innerchispa.us/">${t("Conoce InnerChispa", "Discover InnerChispa")} ↗</a></div><div class="wrap nav"><a class="brand" href="index.html" aria-label="InnerChispa Commerce"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 5v54M5 32h54M13 13l38 38M51 13 13 51"/><path class="spark-fill" d="M32 14c2 12 6 16 18 18-12 2-16 6-18 18-2-12-6-16-18-18 12-2 16-6 18-18Z"/></svg><span>InnerChispa<span class="dot">.</span><small>COMMERCE</small></span></a><nav aria-label="${t("Principal", "Main")}"><a href="catalog.html">${t("Productos", "Products")}</a><a href="${storyUrl("brain")}">${"Second Brain"}</a><a href="${storyUrl("buildings")}">${"Access One"}</a></nav><div class="nav-tools"><a class="icon-link" href="catalog.html" aria-label="${t("Buscar", "Search")}">⌕</a><a id="language-link" class="language" href="${en ? "../" : "en/"}${location.pathname.split("/").pop() || "index.html"}${esc(location.search)}">${en ? "ES" : "EN"}</a><a class="cart-link" ${cfg.contactOnly ? "hidden" : ""} href="checkout.html">${t("Mi selección", "My selection")} <span id="cart-count">0</span></a></div></div>`;
   $("#site-footer").innerHTML =
     `<div class="wrap footer-top"><div><a class="brand" href="index.html">InnerChispa<span class="dot">.</span></a><p>${t("La tecnología correcta.<br>Para lo que viene.", "The right technology.<br>For what comes next.")}</p></div><div><p class="eyebrow">${t("UN MISMO ECOSISTEMA", "ONE ECOSYSTEM")}</p><a href="https://pcdoctor.ai/">PCDoctor.ai ↗</a><a href="https://creatorcore.ai/">CreatorCore ↗</a><a href="https://innerchispa.us/">InnerChispa ↗</a></div><div><p class="eyebrow">${t("TE ACOMPAÑAMOS", "LET’S CONNECT")}</p><a href="https://innerchispa.us/contact.html">${t("Habla con nosotros", "Talk to us")} ↗</a><a href="catalog.html">${t("Todas las soluciones", "All solutions")}</a><button id="motion-toggle" class="plain" type="button" aria-pressed="false">${t("Pausar movimiento", "Pause motion")}</button></div></div><div class="wrap footer-bottom"><span>© 2026 InnerChispa</span><a href="https://innerchispa.us/privacy-notice.html">${t("Privacidad", "Privacy")}</a><a href="https://innerchispa.us/legal-notice.html">${t("Información legal", "Legal information")}</a><a href="https://innerchispa.us/cookie-policy.html">Cookies</a><a href="guide.html">${t("Cómo funciona", "How it works")}</a></div>`;
   document.addEventListener("click", (event) => {
@@ -977,6 +1056,7 @@
         ({
           index: home,
           catalog,
+          solution,
           product,
           checkout,
           compare: comparison,

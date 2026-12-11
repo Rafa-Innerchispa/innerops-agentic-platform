@@ -27,6 +27,14 @@ provider's test availability and the buyer's `order_access_token` header.
 
 ## Features
 
+- Product discovery precedes configuration: eight visual product presentations,
+  two complementary service categories, localized benefits and illustrative use
+  cases. Legacy family links also open the explanation. `CONTENT.md` records
+  verified sources, copy limits and ownership.
+- Second Brain links to its existing published demonstration and request form;
+  InnerOS, Academy and Local AI link to the existing explanatory pages. The
+  existing Commerce Access One route now presents the product instead of
+  immediately opening a configurator.
 - Ten required portfolio families; category and need-based navigation.
 - Search, seller/availability filters, progressive 24-card rendering, product
   scope, seller identification and up-to-four-product comparison.

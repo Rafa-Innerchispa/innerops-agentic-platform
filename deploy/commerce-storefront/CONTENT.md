@@ -1,0 +1,24 @@
+# Product discovery and editorial sources
+
+The owner requested benefit-led presentations for the entire portfolio, with star products visible before any configurator. These editorial summaries contain no price list, customer claims, promised savings or unverified purchase availability. ES/EN copy lives in `assets/products.js`.
+
+The storefront now leads with eight product families and separates two complementary service categories. Home highlights Second Brain and Access One, then presents the other six products as full visual cards. The complete discovery catalog shows all ten; each card opens an explanation before a proposal or any permitted SKU actions. Existing `catalog.html?family=…` links also open the explanation, including Mini Cloud. Raw authorized SKU filters remain available privately, or once the contact-only gate is lifted.
+
+## Sources reviewed on 10 December 2026 (Ecuador)
+
+- Second Brain: https://www.innerchispa.us/second-brain/ and its English equivalent. Reuse the published demonstration, deployment descriptions and request form, linked prominently from the presentation. Do not reproduce its unconfirmed connector capabilities as ready-to-use features. The product request CTA points to the existing `#request` section.
+- Access One: `platform/inneros_commerce/data/catalog_approved.json`, SKU-BUILDINGS-ACCESS-ONE, plus the existing Commerce `access-one.html` route, now an explanation instead of a catalog alias. Scope: residents, reception/visitors and credentials; installation/devices/integrations require review. No Baires-specific terms or data are published. The presumed standalone `/access-one/` and `/access-one.html` pages on InnerChispa and PCDoctor returned 404; Antigravity was asked for the canonical existing source. No claim is made that an unavailable standalone page was found or imported.
+- InnerOS Connect: https://www.innerchispa.us/inneros/ and catalog scope. Present connected work and authorized tools; licenses and productive integrations require agreement.
+- Mini Cloud: catalog SKU-MINI-CLOUD-SHARED-SETUP/MONTHLY and DED-SETUP/MONTHLY. Managed memory/connections, shared or dedicated environment; do not imply universal file storage, an included physical server, unlimited capacity or isolation without validation.
+- CreatorCore: existing brand assets and catalog SKU-APP-DEV scope (definition, implementation, tests, handover). Copy expresses the application development service; no schedule, guaranteed result or subscription price is invented.
+- Web Factory: catalog WEB-LAUNCH/BUSINESS/INTELLIGENT/COMMERCE scope. Pages, capture and commerce functions are agreed per project; no conversion or search-ranking guarantees.
+- Local AI: https://pcdoctor.ai/ and https://pcdoctor.ai/private-ai.html plus catalog scope. Link to existing server material, keep hardware/model/license/capacity validation explicit.
+- AI Business Academy: https://www.innerchispa.us/capacitaciones-ia/ and https://www.innerchispa.us/en/ai-training/. Reuse the existing program page. Training is distinct from a productive integration.
+- Equipment/services: https://pcdoctor.ai/connected-security.html and catalog scope; site work depends on country and availability.
+- Hosting/domains/managed care: catalog DOMAIN-MANAGED, HOSTING-SHARED/DEDICATED and WEB-CARE scope; resources, renewals, migrations and support are agreed separately.
+
+The full internal catalog remains server-owned and is not bundled into the storefront. The public release remains `contactOnly: true`: no prices, no API submission, no payment. General product inquiries open the buyer’s email app with a product-specific subject and explicitly say that the message is sent only after buyer confirmation. Existing lead forms remain owned by the original pages. No new backend is required for these editorial pages.
+
+## Future content ownership
+
+Codex can draft and maintain headlines, benefit copy, examples and navigation from verified material. The product owner confirms business-specific scope, prices, terms, evidence and unsupported claims. A CMS/editorial panel is not implemented here; copy changes remain reviewable in Git. Commercial permissions and prices remain in Commerce, independently of these presentation summaries.
