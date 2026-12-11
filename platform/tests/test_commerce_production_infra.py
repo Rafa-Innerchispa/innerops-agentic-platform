@@ -40,12 +40,19 @@ def test_admin_and_ops_endpoints_fail_closed_and_enforce_cursor_auth(
     monkeypatch.setenv("INNEROS_COMMERCE_PLANE", "cloud")
 
     client = TestClient(create_app())
-    # Fail closed when INNEROS_COMMERCE_ADMIN_TOKEN is not set
-    assert client.get("/api/commerce/admin/payment-deliveries/pending").status_code == 401
-    assert client.post("/api/commerce/admin/emergency-stop?enabled=true").status_code == 503
+    r1 = client.get("/api/commerce/admin/payment-deliveries/pending")
+    assert r1.status_code == 401
+    assert r1.json()["detail"] == "ops_auth_required"
+
+    r2 = client.post("/api/commerce/admin/emergency-stop?enabled=true")
+    assert r2.status_code == 503
+    assert r2.json()["detail"] == "admin_token_not_configured"
 
     monkeypatch.setenv("INNEROS_COMMERCE_ADMIN_TOKEN", "admin-secret-xyz")
     monkeypatch.setenv("INNEROS_COMMERCE_OPS_TOKEN", "ops-secret-abc")
+    client = TestClient(create_app())
+    assert client.get("/api/commerce/admin/payment-deliveries/pending").status_code == 401
+    assert client.post("/api/commerce/admin/emergency-stop?enabled=false").status_code == 401
 
     # Wrong tokens rejected
     assert (
@@ -134,6 +141,7 @@ def test_security_headers_cors_and_untrusted_xff_cannot_bypass_ratelimit(
     monkeypatch.setenv("INNEROS_COMMERCE_PLANE", "cloud")
     monkeypatch.setenv("INNEROS_COMMERCE_STRICT_RATE_LIMIT_RPM", "2")
     monkeypatch.setenv("INNEROS_COMMERCE_LAB_DEMO", "true")
+    monkeypatch.setenv("INNEROS_COMMERCE_PUBLIC_TENANTS", "storefront,innerchispa")
     # Default trusted proxies is 127.0.0.1/32,::1/128; TestClient peer "testclient" is NOT trusted.
 
     client = TestClient(create_app())
@@ -184,7 +192,7 @@ def test_sqlite_persistence_across_app_restart(
     monkeypatch.setenv("INNEROS_COMMERCE_ROLE", "staging")
     monkeypatch.setenv("INNEROS_COMMERCE_ADMIN_TOKEN", "admin-secret-xyz")
     monkeypatch.setenv("INNEROS_COMMERCE_LAB_DEMO", "true")
-    monkeypatch.setenv("INNEROS_COMMERCE_PUBLIC_TENANTS", "persist-tenant,innerchispa")
+    monkeypatch.setenv("INNEROS_COMMERCE_PUBLIC_TENANTS", "storefront,persist-tenant,innerchispa")
     monkeypatch.setenv("INNEROS_COMMERCE_ADMIN_TOKEN", "persist-admin")
     monkeypatch.setenv("INNEROS_COMMERCE_ORDER_SECRET", "persist-order-secret")
 

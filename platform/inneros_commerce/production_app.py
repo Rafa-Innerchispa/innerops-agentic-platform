@@ -24,9 +24,9 @@ _STOREFRONT_DIR = _REPO_ROOT / "deploy" / "commerce-storefront"
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _READONLY_EXEMPT_POST_PATHS = frozenset({"/api/commerce/finance/quote"})
 _STRICT_RATELIMIT_PATHS = (
+    "/api/commerce/orders",
     "/api/commerce/quotes",
     "/api/commerce/carts/checkout",
-    "/api/commerce/orders",
     "/api/commerce/stripe/checkout",
     "/api/commerce/stripe/payment-link",
 )
