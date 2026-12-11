@@ -7,7 +7,7 @@
 | Cursor | `.cursor/rules/inneros-context-bootstrap.mdc` | `agent_id=cursor` |
 | Codex | `AGENTS.md` + [docs/CODEX_INNEROS_BOOTSTRAP.md](../../docs/CODEX_INNEROS_BOOTSTRAP.md) | `agent_id=codex` |
 | Meta | [docs/META_INNEROS_BOOTSTRAP.md](../../docs/META_INNEROS_BOOTSTRAP.md) | `agent_id=meta` |
-| ChatGPT móvil | Perfil `chatgpt_compact` | `bootstrap_context` + resume |
+| ChatGPT móvil | Perfil `chatgpt_compact` (25 tools) | `bootstrap_context` + `capability_invoke` (`agent.context.bootstrap.v1`, `inneros.resume_ops_task.v1`, `project.handoff.get.v1`, …) |
 | Qwen AMD | Inyección InnerOS | Dev Swarm / payload |
 
 Capacidades núcleo: `agent.context.bootstrap.v1`, `inneros.resume_ops_task.v1`.
