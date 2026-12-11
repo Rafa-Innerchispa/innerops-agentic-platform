@@ -376,13 +376,19 @@
       encodeURIComponent(
         t("Quiero conocer ", "I would like to learn about ") + f[1],
       );
-    main.innerHTML = `<section class="wrap solution-page"><a class="breadcrumb" href="catalog.html">← ${t("Todos los productos", "All products")}</a><div class="solution-hero"><div><p class="eyebrow">${icon(id)} ${esc(f[1])}</p><h1>${esc(d.headline)}</h1><p class="solution-intro">${esc(d.intro)}</p><div class="hero-actions"><a class="button primary" href="${d.source || "#benefits"}">${d.sourceLabel || t("Descubre cómo funciona", "Discover how it works")} ${d.source ? "↗" : "↓"}</a><a class="text-link" href="#next-step">${t("Me interesa", "I’m interested")} ↓</a></div></div><div class="solution-visual"><img src="${assets + f[3]}" width="900" height="650" fetchpriority="high" alt="${esc(t("Ilustración conceptual de ", "Conceptual illustration for ") + f[1])}"><span>${esc(d.audience)}<small class="concept-note">${t("Ilustración conceptual del producto.", "Conceptual product illustration.")}</small></span></div></div></section><section class="wrap section" id="benefits"><p class="eyebrow">${t("LO QUE PUEDE APORTARTE", "WHAT IT CAN DO FOR YOU")}</p><div class="benefit-grid">${d.benefits.map(([title, text], n) => `<article><span class="benefit-number">0${n + 1}</span><h2>${esc(title)}</h2><p>${esc(text)}</p></article>`).join("")}</div><div class="use-case"><p class="eyebrow">${t("IMAGINA ESTE MOMENTO", "IMAGINE THIS MOMENT")}</p><p>${esc(d.example)}</p><small>${t("Ejemplo ilustrativo de uso.", "Illustrative use case.")}</small></div></section><section class="wrap section solution-next" id="next-step"><div><p class="eyebrow">${t("EL SIGUIENTE PASO", "THE NEXT STEP")}</p><h2>${esc(d.next)}</h2><p>${esc(d.scope)}</p></div><div class="next-panel"><h3>${t("Una propuesta para tu caso", "A proposal for your needs")}</h3><p>${t("Cuéntanos qué quieres lograr. Revisamos el alcance y te presentamos las opciones antes de contratar.", "Tell us what you want to achieve. We review the scope and present the options before you commit.")}</p><a class="button primary" href="${d.request || email}">${d.request ? t("Solicitar demostración", "Request a demo") : t("Escribir sobre este producto", "Ask about this product")} ↗</a><p class="small muted">${d.request ? t("Continúas a la solicitud de Second Brain en InnerChispa.", "Continue to the Second Brain request page on InnerChispa.") : t("Abre tu aplicación de correo con el nombre del producto. El mensaje se envía cuando tú lo confirmas.", "Opens your email app with the product name. The message is sent only when you confirm it.")}</p><p class="small muted">${t("Precio y condiciones bajo propuesta. No se realiza ningún cobro en esta página.", "Price and terms by proposal. No payment is taken on this page.")}</p></div></section>${!cfg.contactOnly && offers.length ? `<section class="wrap section"><h2>${t("Opciones de este producto", "Options for this product")}</h2><div class="product-grid">${offers.map(card).join("")}</div>${offers.some((i) => perm(i, "can_request_quote")) ? `<button class="button secondary" data-config="${id}">${t("Personalizar mi propuesta", "Customize my proposal")} ↗</button>` : ""}</section>` : ""}<section class="wrap section related-products"><h2>${t("Sigue descubriendo.", "Keep discovering.")}</h2><div class="discovery-grid">${families
+    main.innerHTML = `<section class="wrap solution-page"><a class="breadcrumb" href="catalog.html">← ${t("Todos los productos", "All products")}</a><div class="solution-hero"><div><p class="eyebrow">${icon(id)} ${esc(f[1])}</p><h1>${esc(d.headline)}</h1><p class="solution-intro">${esc(d.intro)}</p><div class="hero-actions"><a class="button primary" href="${d.source || "#benefits"}">${d.sourceLabel || t("Descubre cómo funciona", "Discover how it works")} ${d.source ? "↗" : "↓"}</a><a class="text-link" href="#next-step">${t("Me interesa", "I’m interested")} ↓</a></div></div><div class="solution-visual"><img src="${assets + f[3]}" width="900" height="650" fetchpriority="high" alt="${esc(t("Ilustración conceptual de ", "Conceptual illustration for ") + f[1])}"><span>${esc(d.audience)}<small class="concept-note">${t("Ilustración conceptual del producto.", "Conceptual product illustration.")}</small></span></div></div></section><section class="wrap section" id="benefits"><p class="eyebrow">${t("LO QUE PUEDE APORTARTE", "WHAT IT CAN DO FOR YOU")}</p><div class="benefit-grid">${d.benefits.map(([title, text], n) => `<article><span class="benefit-number">0${n + 1}</span><h2>${esc(title)}</h2><p>${esc(text)}</p></article>`).join("")}</div><div class="use-case"><p class="eyebrow">${t("IMAGINA ESTE MOMENTO", "IMAGINE THIS MOMENT")}</p><p>${esc(d.example)}</p><small>${t("Ejemplo ilustrativo de uso.", "Illustrative use case.")}</small></div></section><section class="wrap section solution-next" id="next-step"><div><p class="eyebrow">${t("EL SIGUIENTE PASO", "THE NEXT STEP")}</p><h2>${esc(d.next)}</h2><p>${esc(d.scope)}</p></div><div class="next-panel"><h3>${t("Una propuesta para tu caso", "A proposal for your needs")}</h3><p>${t("Cuéntanos qué quieres lograr. Revisamos el alcance y te presentamos las opciones antes de contratar.", "Tell us what you want to achieve. We review the scope and present the options before you commit.")}</p><a class="button primary" href="${d.request || email}">${d.request ? t("Solicitar demostración", "Request a demo") : t("Escribir sobre este producto", "Ask about this product")} ↗</a><p class="small muted">${d.request ? t("Continúas a la solicitud de Second Brain en InnerChispa.", "Continue to the Second Brain request page on InnerChispa.") : t("Abre tu aplicación de correo con el nombre del producto. El mensaje se envía cuando tú lo confirmas.", "Opens your email app with the product name. The message is sent only when you confirm it.")}</p><p class="small muted">${t("Precio y condiciones bajo propuesta. No se realiza ningún cobro en esta página.", "Price and terms by proposal. No payment is taken on this page.")}</p></div></section><div id="offer-options" data-offer-family="${esc(id)}">${productOptions(id)}</div><section class="wrap section related-products"><h2>${t("Sigue descubriendo.", "Keep discovering.")}</h2><div class="discovery-grid">${families
       .filter((x) => x[0] !== id)
       .slice(0, 3)
       .map((x) => discoveryCard(x))
       .join(
         "",
       )}</div><a class="text-link" href="catalog.html">${t("Ver todos los productos", "View all products")} ↗</a></section>`;
+  }
+  function productOptions(id) {
+    const offers = items.filter((i) => i.familyId === id);
+    return !cfg.contactOnly && offers.length
+      ? `<section class="wrap section"><h2>${t("Opciones de este producto", "Options for this product")}</h2><div class="product-grid">${offers.map(card).join("")}</div>${offers.some((i) => perm(i, "can_request_quote")) ? `<button class="button secondary" data-config="${id}">${t("Personalizar mi propuesta", "Customize my proposal")} ↗</button>` : ""}</section>`
+      : "";
   }
   function catalog() {
     if (params.get("mode") === "offers" && !cfg.contactOnly)
@@ -1073,20 +1079,25 @@
       "Private preview · test requests · no real payments",
     );
   }
-  if (view === "index") home();
   if (view === "guide") guide();
-  else
+  else if (
+    view === "index" ||
+    view === "solution" ||
+    (view === "catalog" && params.get("mode") !== "offers")
+  ) {
+    ({ index: home, solution, catalog })[view]();
+    // Product explanations must never wait for the commercial API.
+    load().finally(() => {
+      const options = $("#offer-options");
+      if (options)
+        options.innerHTML = productOptions(options.dataset.offerFamily);
+    });
+  } else
     load().finally(() =>
       (
-        ({
-          index: home,
-          catalog,
-          solution,
-          product,
-          checkout,
-          compare: comparison,
-          confirmation,
-        })[view] || home
+        ({ catalog, product, checkout, compare: comparison, confirmation })[
+          view
+        ] || home
       )(),
     );
 })();

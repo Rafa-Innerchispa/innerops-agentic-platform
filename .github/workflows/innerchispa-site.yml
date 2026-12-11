@@ -1,0 +1,24 @@
+name: InnerChispa site preservation
+on:
+  pull_request:
+    paths:
+      - 'deploy/innerchispa-site/**'
+      - 'deploy/commerce-storefront/**'
+      - '.github/workflows/innerchispa-site.yml'
+permissions:
+  contents: read
+jobs:
+  preserve-content:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m py_compile deploy/innerchispa-site/shell.py
+          python deploy/commerce-storefront/build.py
+          python deploy/innerchispa-site/build.py --output "$RUNNER_TEMP/innerchispa-site"
+          python deploy/innerchispa-site/verify_content.py "$RUNNER_TEMP/innerchispa-site"

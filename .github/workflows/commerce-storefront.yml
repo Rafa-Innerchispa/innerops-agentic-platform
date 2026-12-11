@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'deploy/commerce-storefront/**'
+      - 'deploy/innerchispa-site/**'
       - '.github/workflows/commerce-storefront.yml'
   push:
     branches: [codex/commerce-premium-storefront]
