@@ -26,6 +26,9 @@ if shell_path.exists():
   partner=('../' if en else 'en/')+target.name
   source=target.read_bytes().decode('utf-8')
   target.write_bytes(shell.patch_page(source,en=en,language_url=partner,logo=logo,versions=versions,commerce=True,asset_base='/commerce/assets/site-shell').encode('utf-8'))
+  if target.name=='index.html':
+   target.write_bytes(shell.install_home_scene(target.read_bytes().decode('utf-8')).encode('utf-8'))
+ shutil.copytree(ROOT.parent/'innerchispa-site/scene',ROOT/'assets/scene',dirs_exist_ok=True)
 print('18 ES/EN entry points generated with shared InnerChispa navigation')
 
 parser=argparse.ArgumentParser(description=__doc__)
