@@ -7,7 +7,7 @@ from typing import Any
 from inneros_core_runtime.capability_registry import catalog_fingerprint, log_routing_trace
 from inneros_core_runtime.mcp_catalog import tool_catalog
 
-PROFILES_VERSION = "1.4.16"
+PROFILES_VERSION = "1.4.17"
 
 # Toolsets pequeños — no reemplazan tools/list global
 PROFILES: dict[str, dict[str, Any]] = {
@@ -15,7 +15,7 @@ PROFILES: dict[str, dict[str, Any]] = {
     "chatgpt_compact": {
         "label": "ChatGPT bootstrap compacto — descubrir, coordinar y enrutar",
         "model_minimum": "small",
-        "max_tools": 32,
+        "max_tools": 25,
         "tools": [
             "mcp_version",
             "diagnose_mcp_session",
@@ -30,13 +30,6 @@ PROFILES: dict[str, dict[str, Any]] = {
             "poll_agent_inbox",
             "list_ops_tasks",
             "create_ops_task",
-            "get_project_handoff",
-            "upsert_project_dossier",
-            "get_coordination_topology",
-            "agent_context_bootstrap",
-            "agent_context_checkpoint",
-            "inneros_resume_ops_task",
-            "register_ide_work_session",
             "create_agent_message",
             "a2a_status",
             "a2a_agent_cards",
@@ -1562,6 +1555,16 @@ def validate_profiles() -> dict[str, Any]:
             errors.append({"profile": profile_name, "code": "duplicate_tools", "tools": duplicates})
         if unknown:
             errors.append({"profile": profile_name, "code": "unknown_tools", "tools": unknown})
+        if profile_name == "chatgpt_compact" and (max_tools > 25 or len(tools) > 25):
+            errors.append(
+                {
+                    "profile": profile_name,
+                    "code": "chatgpt_compact_public_budget_exceeded",
+                    "tool_count": len(tools),
+                    "max_tools": max_tools,
+                    "contract_max": 25,
+                }
+            )
 
     return {
         "ok": not errors,
@@ -1611,7 +1614,10 @@ def list_profiles(*, for_model: str | None = None) -> dict[str, Any]:
                 "extended_read_only": (
                     "capability_invoke coordination.messaging.list.v1 | "
                     "capability_invoke coordination.ops.create_task.v1 (idempotency_key, execution_node) | "
-                    "route_mcp_tools(requested_profile='coordination')"
+                    "capability_invoke project.handoff.get.v1 | "
+                    "capability_invoke agent.context.bootstrap.v1 | "
+                    "capability_invoke inneros.resume_ops_task.v1 | "
+                    "route_mcp_tools(requested_profile='coordination'|'ide_ops')"
                 ),
                 "orchestrator_observability": "get_coordination_live + list_ops_tasks (ralfia:read)",
             }

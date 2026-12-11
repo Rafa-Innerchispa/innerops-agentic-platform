@@ -667,6 +667,10 @@ from inneros_core_runtime.capability_gateway_coordination_ops import register_co
 
 register_coordination_ops_capabilities()
 
+from inneros_core_runtime.capability_gateway_context_engine import register_context_engine_capabilities
+
+register_context_engine_capabilities()
+
 from inneros_core_runtime.capability_gateway_github import register_github_capabilities
 
 register_github_capabilities(register_capability)

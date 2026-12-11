@@ -118,7 +118,7 @@
       total_tools: 729,
       router_gateway_ok: true,
       profiles: [
-        { id: 'chatgpt_compact', label: 'Compact External Client Profile', tool_count: 31 },
+        { id: 'chatgpt_compact', label: 'Compact External Client Profile', tool_count: 25 },
         { id: 'audiovisual_studio', label: 'Audiovisual Studio (XTTS/Piper/Wav2Lip)', tool_count: 8 },
         { id: 'ide_ops', label: 'IDE Operations Profile', tool_count: 24 }
       ]
