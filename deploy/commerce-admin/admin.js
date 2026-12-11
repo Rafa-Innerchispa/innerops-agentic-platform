@@ -226,6 +226,7 @@
         "<h2>Solicitudes de la tienda</h2><p>Las necesidades se guardan al enviar la solicitud. Avisos por correo: " +
         esc(data.owner_email || "sin configurar") +
         ". El envío no se da por confirmado.</p>" +
+        (data.inquiries || []).map(r => '<article class="summary"><strong>' + esc(r.reference) + ' · ' + esc(r.product_name) + '</strong><p>' + esc(r.name) + ' · ' + esc(r.email) + '</p><p>' + esc(r.company) + ' · ' + esc(r.location) + '</p><p>Desde ' + esc(r.channel) + ' · ' + esc(r.created_at) + '</p><pre style="white-space:pre-wrap">' + esc(r.needs) + '</pre><a href="mailto:' + encodeURIComponent(r.email) + '?subject=' + encodeURIComponent('Tu solicitud ' + r.reference + ' · ' + r.product_name) + '">Responder por correo ↗</a></article>').join('') +
         data.quotes
           .map(
             (r) =>
@@ -256,7 +257,7 @@
               "</p></article>",
           )
           .join("") +
-        (data.quotes.length || data.orders.length
+        ((data.inquiries || []).length || data.quotes.length || data.orders.length
           ? ""
           : "<p>Todavía no hay solicitudes de la tienda.</p>");
     } catch (e) {
