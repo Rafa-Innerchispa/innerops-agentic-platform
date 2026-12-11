@@ -195,8 +195,10 @@ def create_app() -> FastAPI:
         allow_headers=[
             "Content-Type",
             "Authorization",
+            "X-Commerce-Admin-Token",
             "X-InnerOS-Commerce-Admin",
             "X-InnerOS-Commerce-Ops",
+            "X-Commerce-Ops-Token",
             "X-Commerce-Order-Token",
             "Stripe-Signature",
         ],

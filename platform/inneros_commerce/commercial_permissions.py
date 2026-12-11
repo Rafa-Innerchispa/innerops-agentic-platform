@@ -2,65 +2,61 @@
 
 from __future__ import annotations
 
-import os
 from typing import Any
 
 from inneros_commerce.models import CatalogItem, CommercialStatus
-
-
-def storefront_launch_mode() -> bool:
-    return os.environ.get("INNEROS_COMMERCE_STOREFRONT_MODE", "launch").lower() in (
-        "launch",
-        "preview",
-        "1",
-        "true",
-    )
 
 
 def _meta_bool(item: CatalogItem, key: str) -> bool:
     return bool(item.metadata.get(key))
 
 
+def _is_no_publicar(item: CatalogItem) -> bool:
+    if item.metadata.get("no_publicar"):
+        return True
+    estado = str(item.metadata.get("estado") or "").lower().replace(" ", "_")
+    return estado == "no_publicar"
+
+
 def permissions_for_item(item: CatalogItem) -> dict[str, bool]:
-    """Publication / quote / order / checkout flags for API consumers (Codex reads only)."""
-    if item.metadata.get("publicar_web") is True:
-        public_web = True
-    elif storefront_launch_mode():
-        public_web = item.commercial_status is not CommercialStatus.INTERNAL
-    else:
-        public_web = item.metadata.get("publicar_web") is not False
+    """Visibility, quote, order, and checkout are independently authorized."""
     status = item.commercial_status
     internal = status is CommercialStatus.INTERNAL
-    quote_only = status is CommercialStatus.QUOTE_ONLY
+    quote_only = status is CommercialStatus.QUOTE_ONLY or _meta_bool(item, "solo_cotizacion")
     has_price = not item.price_tbd and item.unit_price > 0
+    blocked = internal or _is_no_publicar(item) or item.metadata.get("requiere_aprobacion_owner")
 
-    checkout_test = _meta_bool(item, "checkout_test_enabled") or (
-        item.checkout_enabled and not _meta_bool(item, "checkout_live_only")
+    can_publish = not blocked and item.metadata.get("publicar_web") is True
+
+    can_request_quote = can_publish and (
+        quote_only or status in (CommercialStatus.PROPOSAL, CommercialStatus.PILOT, CommercialStatus.APPROVED)
     )
-    checkout_live = _meta_bool(item, "checkout_live_enabled") and item.checkout_enabled
 
-    if quote_only or item.metadata.get("solo_cotizacion"):
+    order_authorized = status is CommercialStatus.APPROVED and (
+        _meta_bool(item, "pedido_autorizado")
+        or _meta_bool(item, "checkout_test_enabled")
+        or _meta_bool(item, "checkout_live_enabled")
+        or (item.checkout_enabled and not item.metadata.get("requiere_aprobacion_owner"))
+    )
+    can_place_order = can_publish and has_price and order_authorized and not quote_only
+
+    checkout_test = (
+        can_place_order
+        and _meta_bool(item, "checkout_test_enabled")
+        and not _meta_bool(item, "checkout_live_only")
+    )
+    checkout_live = can_place_order and _meta_bool(item, "checkout_live_enabled")
+
+    if item.metadata.get("stripe_ok") is False:
         checkout_test = False
         checkout_live = False
 
-    if internal and not item.checkout_enabled:
-        public_web = False
-
-    can_quote = public_web and not internal and (
-        quote_only
-        or status in (CommercialStatus.PROPOSAL, CommercialStatus.PILOT, CommercialStatus.APPROVED)
-    )
-    can_order = public_web and has_price and not quote_only and status in (
-        CommercialStatus.APPROVED,
-        CommercialStatus.PILOT,
-        CommercialStatus.PROPOSAL,
-    )
     return {
-        "can_publish": public_web,
-        "can_request_quote": can_quote,
-        "can_place_order": can_order,
-        "can_checkout_test": can_order and checkout_test and has_price,
-        "can_checkout_live": can_order and checkout_live and has_price,
+        "can_publish": can_publish,
+        "can_request_quote": can_request_quote,
+        "can_place_order": can_place_order,
+        "can_checkout_test": checkout_test,
+        "can_checkout_live": checkout_live,
     }
 
 
@@ -89,9 +85,7 @@ def buyer_catalog_payload(item: CatalogItem) -> dict[str, Any]:
 
 
 def storefront_visible(item: CatalogItem) -> bool:
-    if item.commercial_status is CommercialStatus.INTERNAL:
-        return False
-    if item.metadata.get("no_publicar"):
+    if _is_no_publicar(item) or item.commercial_status is CommercialStatus.INTERNAL:
         return False
     perms = permissions_for_item(item)
     return perms["can_publish"] and (
@@ -109,3 +103,13 @@ def assert_checkout_environment(item: CatalogItem, environment: str) -> None:
             raise PermissionError("checkout_test_not_enabled")
     else:
         raise ValueError("invalid_environment")
+
+
+def assert_order_allowed(item: CatalogItem) -> None:
+    if not permissions_for_item(item)["can_place_order"]:
+        raise PermissionError("order_not_authorized")
+
+
+def assert_quote_allowed(item: CatalogItem) -> None:
+    if not permissions_for_item(item)["can_request_quote"]:
+        raise PermissionError("quote_not_allowed")

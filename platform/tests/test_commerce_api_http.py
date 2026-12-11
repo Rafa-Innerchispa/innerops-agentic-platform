@@ -85,6 +85,7 @@ def _stripe_e2e(client: TestClient) -> dict[str, Any]:
             "success_url": "https://example.com/success",
             "cancel_url": "https://example.com/cancel",
         },
+        headers={"X-Commerce-Order-Token": order_token},
     )
     assert checkout.status_code == 200, checkout.text
     body = checkout.json()

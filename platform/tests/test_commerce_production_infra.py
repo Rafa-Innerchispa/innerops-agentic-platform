@@ -42,7 +42,7 @@ def test_admin_and_ops_endpoints_fail_closed_and_enforce_cursor_auth(
     client = TestClient(create_app())
     # Fail closed when INNEROS_COMMERCE_ADMIN_TOKEN is not set
     assert client.get("/api/commerce/admin/payment-deliveries/pending").status_code == 401
-    assert client.post("/api/commerce/admin/emergency-stop?enabled=true").status_code == 401
+    assert client.post("/api/commerce/admin/emergency-stop?enabled=true").status_code == 503
 
     monkeypatch.setenv("INNEROS_COMMERCE_ADMIN_TOKEN", "admin-secret-xyz")
     monkeypatch.setenv("INNEROS_COMMERCE_OPS_TOKEN", "ops-secret-abc")
@@ -184,12 +184,15 @@ def test_sqlite_persistence_across_app_restart(
     monkeypatch.setenv("INNEROS_COMMERCE_ROLE", "staging")
     monkeypatch.setenv("INNEROS_COMMERCE_ADMIN_TOKEN", "admin-secret-xyz")
     monkeypatch.setenv("INNEROS_COMMERCE_LAB_DEMO", "true")
+    monkeypatch.setenv("INNEROS_COMMERCE_PUBLIC_TENANTS", "persist-tenant,innerchispa")
+    monkeypatch.setenv("INNEROS_COMMERCE_ADMIN_TOKEN", "persist-admin")
+    monkeypatch.setenv("INNEROS_COMMERCE_ORDER_SECRET", "persist-order-secret")
 
     app1 = create_app()
     c1 = TestClient(app1)
     cat = c1.get(
         "/api/commerce/catalog/ent_innerchispa?public_only=false",
-        headers={"X-InnerOS-Commerce-Admin": "admin-secret-xyz"},
+        headers={"X-InnerOS-Commerce-Admin": "persist-admin"},
     ).json()
     assert cat["items"], "expected at least one SKU in catalog"
     sku = cat["items"][0]["sku"]
@@ -198,21 +201,34 @@ def test_sqlite_persistence_across_app_restart(
         "/api/commerce/orders",
         json={
             "seller_entity": "ent_innerchispa",
-            "tenant_id": "storefront",
+            "tenant_id": "persist-tenant",
             "lines": [{"sku": sku, "quantity": 1}],
             "buyer_email": "persist@example.com",
             "terms_version": "gov03-v0.1",
         },
     )
     assert order_resp.status_code == 200, order_resp.text
-    order_id = order_resp.json()["order"]["order_id"]
+    order_body = order_resp.json()
+    order_id = order_body["order"]["order_id"]
+    order_token = order_body["order_access_token"]
 
     # Simulate process restart with a brand new app instance reading same SQLite DB
     app2 = create_app()
     c2 = TestClient(app2)
     reconcile = c2.get(
-        f"/api/commerce/orders/{order_id}?tenant_id=storefront",
-        headers={"X-InnerOS-Commerce-Admin": "admin-secret-xyz"},
+        f"/api/commerce/orders/{order_id}?tenant_id=persist-tenant",
+        headers={"X-Commerce-Order-Token": order_token},
     )
     assert reconcile.status_code == 200, reconcile.text
     assert reconcile.json()["order_id"] == order_id
+
+
+def test_smtp2go_per_entity_senders(monkeypatch: pytest.MonkeyPatch) -> None:
+    from inneros_commerce.smtp2go_client import sender_for_entity
+
+    assert sender_for_entity("ent_innerchispa") == "commerce@innerchispa.us"
+    assert sender_for_entity("ent_pcdoctor") == "commerce@pcdoctor.com.ec"
+    assert sender_for_entity("pcdoctor_ai") == "commerce@pcdoctor.ai"
+    assert sender_for_entity("creatorcore") == "commerce@creatorcore.ai"
+    monkeypatch.setenv("SMTP2GO_SENDER_INNERCHISPA", "ventas@innerchispa.us")
+    assert sender_for_entity("ent_innerchispa") == "ventas@innerchispa.us"

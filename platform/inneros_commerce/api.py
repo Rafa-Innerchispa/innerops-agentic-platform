@@ -8,11 +8,10 @@ from pydantic import BaseModel, Field
 
 from inneros_commerce.commerce_auth import (
     assert_public_tenant,
+    buyer_may_access_order,
     is_admin_request,
-    is_ops_request,
     require_admin,
     require_ops,
-    verify_order_access_token,
 )
 from inneros_commerce.models import SellerEntity
 from inneros_commerce.service import CommerceService
@@ -81,18 +80,11 @@ class StripePaymentLinkBody(BaseModel):
     queue_notification: bool = True
 
 
-def _buyer_may_read_order(request: Request, order: dict[str, Any], tenant_id: str) -> bool:
-    if is_admin_request(request):
-        return True
-    if order["tenant_id"] != tenant_id:
-        return False
-    token = request.headers.get("X-Commerce-Order-Token", "")
-    return verify_order_access_token(
-        order_id=order["order_id"],
-        tenant_id=tenant_id,
-        buyer_email=str(order.get("buyer_email") or ""),
-        token=token,
-    )
+def _require_order_access(request: Request, order_id: str, tenant_id: str) -> dict[str, Any]:
+    order = get_service().store.get_order(order_id)
+    if not order or not buyer_may_access_order(request, order, tenant_id):
+        raise HTTPException(status_code=403, detail="order_auth_required")
+    return order
 
 
 @router.get("/health")
@@ -129,7 +121,7 @@ def catalog(
 ) -> dict[str, Any]:
     admin = is_admin_request(request)
     if not public_only and not admin:
-        raise HTTPException(403, "catalog_full_requires_admin")
+        raise HTTPException(status_code=403, detail="catalog_full_requires_admin")
     effective_public = True if storefront else public_only
     svc = get_service()
     if storefront:
@@ -155,7 +147,7 @@ def create_quote(request: Request, body: QuoteBody) -> dict[str, Any]:
         notes=body.notes,
     )
     if not result.get("ok"):
-        raise HTTPException(403, result)
+        raise HTTPException(status_code=403, detail=result)
     return result
 
 
@@ -173,7 +165,7 @@ def mixed_cart_checkout(request: Request, body: MixedCartBody) -> dict[str, Any]
         order_intent=body.order_intent,
     )
     if not result.get("ok"):
-        raise HTTPException(403, result)
+        raise HTTPException(status_code=403, detail=result)
     return result
 
 
@@ -194,14 +186,15 @@ def create_order(request: Request, body: CreateOrderBody) -> dict[str, Any]:
         order_intent=body.order_intent,
     )
     if not result.get("ok"):
-        raise HTTPException(403, result)
+        raise HTTPException(status_code=403, detail=result)
     return result
 
 
 @router.post("/stripe/checkout")
 def stripe_checkout(body: StripeCheckoutBody, request: Request) -> dict[str, Any]:
     if body.environment not in ("test", "live"):
-        raise HTTPException(400, "invalid_environment")
+        raise HTTPException(status_code=400, detail="invalid_environment")
+    _require_order_access(request, body.order_id, body.tenant_id)
     result = get_service().start_stripe_checkout(
         order_id=body.order_id,
         tenant_id=body.tenant_id,
@@ -212,14 +205,15 @@ def stripe_checkout(body: StripeCheckoutBody, request: Request) -> dict[str, Any
         client_ip=request.client.host if request.client else "unknown",
     )
     if not result.get("ok"):
-        raise HTTPException(400, result)
+        raise HTTPException(status_code=400, detail=result)
     return result
 
 
 @router.post("/stripe/payment-link")
 def stripe_payment_link(body: StripePaymentLinkBody, request: Request) -> dict[str, Any]:
     if body.environment not in ("test", "live"):
-        raise HTTPException(400, "invalid_environment")
+        raise HTTPException(status_code=400, detail="invalid_environment")
+    _require_order_access(request, body.order_id, body.tenant_id)
     result = get_service().start_stripe_payment_link(
         order_id=body.order_id,
         tenant_id=body.tenant_id,
@@ -229,7 +223,7 @@ def stripe_payment_link(body: StripePaymentLinkBody, request: Request) -> dict[s
         queue_notification=body.queue_notification,
     )
     if not result.get("ok"):
-        raise HTTPException(400, result)
+        raise HTTPException(status_code=400, detail=result)
     return result
 
 
@@ -250,7 +244,7 @@ def admin_confirm_payment(request: Request, order_id: str) -> dict[str, Any]:
     require_admin(request)
     result = get_service().operator_confirm_payment(order_id)
     if not result.get("ok"):
-        raise HTTPException(400, result)
+        raise HTTPException(status_code=400, detail=result)
     return result
 
 
@@ -259,7 +253,7 @@ def admin_activate_order(request: Request, order_id: str) -> dict[str, Any]:
     require_admin(request)
     result = get_service().operator_activate_order(order_id)
     if not result.get("ok"):
-        raise HTTPException(400, result)
+        raise HTTPException(status_code=400, detail=result)
     return result
 
 
@@ -270,17 +264,17 @@ async def stripe_webhook(
 ) -> dict[str, Any]:
     stripe_signature = request.headers.get("Stripe-Signature")
     if environment not in ("test", "live"):
-        raise HTTPException(400, "invalid_environment")
+        raise HTTPException(status_code=400, detail="invalid_environment")
     payload = await request.body()
     if not stripe_signature:
-        raise HTTPException(400, "missing_signature")
+        raise HTTPException(status_code=400, detail="missing_signature")
     result = get_service().handle_stripe_webhook(
         environment=environment,
         payload=payload,
         signature_header=stripe_signature,
     )
     if not result.get("ok"):
-        raise HTTPException(400, result)
+        raise HTTPException(status_code=400, detail=result)
     return result
 
 
@@ -293,8 +287,6 @@ class FinanceQuoteBody(BaseModel):
 @router.post("/finance/quote")
 def finance_quote(request: Request, body: FinanceQuoteBody) -> dict[str, Any]:
     require_admin(request)
-    from decimal import Decimal
-
     direct = Decimal(body.direct_cost) if body.direct_cost else None
     return get_service().finance_quote(
         amount=Decimal(body.amount),
@@ -305,16 +297,15 @@ def finance_quote(request: Request, body: FinanceQuoteBody) -> dict[str, Any]:
 
 @router.get("/entitlements")
 def entitlements(request: Request, tenant_id: str) -> dict[str, Any]:
-    if not is_admin_request(request):
-        raise HTTPException(401, "admin_auth_required")
+    require_admin(request)
     return {"items": get_service().list_tenant_entitlements(tenant_id)}
 
 
 @router.get("/orders/{order_id}")
 def get_order(request: Request, order_id: str, tenant_id: str) -> dict[str, Any]:
     order = get_service().store.get_order(order_id)
-    if not order or not _buyer_may_read_order(request, order, tenant_id):
-        raise HTTPException(404, "not_found")
+    if not order or not buyer_may_access_order(request, order, tenant_id):
+        raise HTTPException(status_code=404, detail="not_found")
     return get_service().reconcile_order(order_id, tenant_id) or {}
 
 
@@ -322,9 +313,9 @@ def get_order(request: Request, order_id: str, tenant_id: str) -> dict[str, Any]
 def get_quote(request: Request, quote_id: str, tenant_id: str) -> dict[str, Any]:
     quote = get_service().store.get_quote(quote_id)
     if not quote:
-        raise HTTPException(404, "not_found")
+        raise HTTPException(status_code=404, detail="not_found")
     if quote["tenant_id"] != tenant_id and not is_admin_request(request):
-        raise HTTPException(404, "not_found")
+        raise HTTPException(status_code=404, detail="not_found")
     return quote
 
 
