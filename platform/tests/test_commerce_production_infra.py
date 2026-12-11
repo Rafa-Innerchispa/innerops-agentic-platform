@@ -200,7 +200,7 @@ def test_sqlite_persistence_across_app_restart(
     c1 = TestClient(app1)
     cat = c1.get(
         "/api/commerce/catalog/ent_innerchispa?public_only=false",
-        headers={"X-Commerce-Admin-Token": "persist-admin"},
+        headers={"X-InnerOS-Commerce-Admin": "persist-admin"},
     ).json()
     assert cat["items"], "expected at least one SKU in catalog"
     sku = cat["items"][0]["sku"]
@@ -209,7 +209,7 @@ def test_sqlite_persistence_across_app_restart(
         "/api/commerce/orders",
         json={
             "seller_entity": "ent_innerchispa",
-            "tenant_id": "storefront",
+            "tenant_id": "persist-tenant",
             "lines": [{"sku": sku, "quantity": 1}],
             "buyer_email": "persist@example.com",
             "terms_version": "gov03-v0.1",
@@ -224,8 +224,19 @@ def test_sqlite_persistence_across_app_restart(
     app2 = create_app()
     c2 = TestClient(app2)
     reconcile = c2.get(
-        f"/api/commerce/orders/{order_id}?tenant_id=storefront",
+        f"/api/commerce/orders/{order_id}?tenant_id=persist-tenant",
         headers={"X-Commerce-Order-Token": order_token},
     )
     assert reconcile.status_code == 200, reconcile.text
     assert reconcile.json()["order_id"] == order_id
+
+
+def test_smtp2go_per_entity_senders(monkeypatch: pytest.MonkeyPatch) -> None:
+    from inneros_commerce.smtp2go_client import sender_for_entity
+
+    assert sender_for_entity("ent_innerchispa") == "commerce@innerchispa.us"
+    assert sender_for_entity("ent_pcdoctor") == "commerce@pcdoctor.com.ec"
+    assert sender_for_entity("pcdoctor_ai") == "commerce@pcdoctor.ai"
+    assert sender_for_entity("creatorcore") == "commerce@creatorcore.ai"
+    monkeypatch.setenv("SMTP2GO_SENDER_INNERCHISPA", "ventas@innerchispa.us")
+    assert sender_for_entity("ent_innerchispa") == "ventas@innerchispa.us"

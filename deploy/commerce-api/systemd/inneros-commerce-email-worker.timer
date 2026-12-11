@@ -1,0 +1,10 @@
+[Unit]
+Description=Run InnerOS Commerce SMTP2GO Email Outbox Worker every minute
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=60s
+Unit=inneros-commerce-email-worker.service
+
+[Install]
+WantedBy=timers.target
