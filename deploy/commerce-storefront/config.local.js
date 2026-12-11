@@ -1,8 +1,2 @@
-// Desarrollo local — en hosting reemplazar con cloud + failover Tailscale.
-(function () {
-  const base = window.INNEROS_COMMERCE || {};
-  window.INNEROS_COMMERCE = {
-    ...base,
-    apiBases: ["http://127.0.0.1:8168", ...(base.apiBases || [])],
-  };
-})();
+// Compatibility placeholder. Private preview routing belongs to the local server.
+// The storefront uses public config.js only; never add credentials or private hosts.

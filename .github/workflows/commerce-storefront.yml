@@ -1,0 +1,40 @@
+name: Commerce storefront browser QA
+on:
+  pull_request:
+    paths:
+      - 'deploy/commerce-storefront/**'
+      - '.github/workflows/commerce-storefront.yml'
+  push:
+    branches: [codex/commerce-premium-storefront]
+permissions:
+  contents: read
+jobs:
+  storefront:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: deploy/commerce-storefront
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Export public-only static bundle
+        run: |
+          python build.py --export "$RUNNER_TEMP/commerce-frontend"
+          if grep -R -E '\.ts\.net|192\.168\.|X-InnerOS-Commerce-Admin|sk_live_|rk_live_' "$RUNNER_TEMP/commerce-frontend" --include='*.js' --include='*.html'; then
+            echo 'Private or administrative configuration found in public bundle'
+            exit 1
+          fi
+      - name: Browser contract tests with synthetic data
+        run: npm test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: commerce-storefront-browser-qa
+          path: deploy/commerce-storefront/test-results

@@ -1,11 +1,8 @@
-/** Copy to config.local.js on hosting and set your API bases (cloud first, local fallback). */
-window.INNEROS_COMMERCE = {
-  seller: "ent_innerchispa",
-  apiBases: [
-    "https://commerce.innerchispa.us",
-    "https://YOUR-TAILSCALE-HOSTNAME.ts.net",
-  ],
-  stripeEnvironment: "test",
+/* Public configuration. Never put private hosts or administrative tokens here. */
+window.INNEROS_COMMERCE = Object.freeze({
+  apiBase: "https://accessone.innerchispa.us",
+  publicTenant: "storefront",
   termsVersion: "gov03-v0.1",
-  defaultTenant: "web-storefront",
-};
+  preview: false,
+  allowStripeTest: false,
+});
