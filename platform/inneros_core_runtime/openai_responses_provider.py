@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -24,13 +25,37 @@ HARD_MAX_OUTPUT_TOKENS = 2048
 DEFAULT_MAX_USD = 5.0
 DEFAULT_MAX_CALLS_PER_DAY = 25
 
-# USD per 1M tokens (input, output)
+# Centralized USD per 1M tokens (input, output). Mini/nano tiers are strictly cheaper than full tiers.
 _MODEL_PRICING_PER_1M: dict[str, tuple[float, float]] = {
-    "gpt-4.1-mini": (0.40, 1.60),
-    "gpt-4.1": (2.00, 8.00),
     "gpt-4o-mini": (0.15, 0.60),
     "gpt-4o": (2.50, 10.00),
+    "gpt-4.1-mini": (0.40, 1.60),
+    "gpt-4.1": (2.00, 8.00),
+    "gpt-5.4-nano": (0.20, 0.80),
+    "gpt-5.4-mini": (0.75, 3.00),
+    "gpt-5.4": (2.50, 10.00),
+    "gpt-5.5": (3.00, 12.00),
+    "gpt-6-luna": (2.00, 8.00),
+    "gpt-6.1-terra": (2.50, 10.00),
+    "gpt-6.2-sol": (3.00, 12.00),
+    "gpt-6-astra": (3.50, 14.00),
+    "gpt-6.2-astra": (3.50, 14.00),
+    "gpt-6.3-astra": (4.00, 16.00),
 }
+
+AUTHORIZED_MODELS_CATALOG: list[dict[str, Any]] = [
+    {"id": DEFAULT_QWEN_MODEL, "provider": "qwen_amd_local", "tier": "local_first", "default": True},
+    {"id": "gpt-4.1-mini", "provider": "openai_responses_api", "tier": "fast_code", "default": False},
+    {"id": "gpt-4.1", "provider": "openai_responses_api", "tier": "standard_code", "default": False},
+    {"id": "gpt-5.4-mini", "provider": "openai_responses_api", "tier": "modern_fast", "default": False},
+    {"id": "gpt-6-luna", "provider": "openai_responses_api", "tier": "modern_design", "default": False},
+    {"id": "gpt-6.1-terra", "provider": "openai_responses_api", "tier": "modern_architecture", "default": False},
+    {"id": "gpt-6.2-sol", "provider": "openai_responses_api", "tier": "modern_reasoning", "default": False},
+    {"id": "gpt-6-astra", "provider": "openai_responses_api", "tier": "modern_flagship", "default": False},
+    {"id": "gpt-6.3-astra", "provider": "openai_responses_api", "tier": "modern_flagship", "default": False},
+]
+
+_DB_LOCK = threading.Lock()
 
 
 class MissingOpenAIKeyError(RuntimeError):
@@ -41,10 +66,27 @@ class BudgetExceededError(RuntimeError):
     """Raised when cumulative USD budget or daily call limit is reached."""
 
 
+def _normalize_model_for_pricing(model: str) -> str:
+    clean = (model or "").strip().lower()
+    if clean in _MODEL_PRICING_PER_1M:
+        return clean
+    # Longest prefix match ensures "gpt-4.1-mini-2025-04-14" matches "gpt-4.1-mini" instead of "gpt-4.1".
+    for candidate in sorted(_MODEL_PRICING_PER_1M.keys(), key=len, reverse=True):
+        if clean.startswith(candidate):
+            return candidate
+    return clean
+
+
 def estimate_cost_usd(model: str, input_tokens: int, output_tokens: int) -> float:
-    in_rate, out_rate = _MODEL_PRICING_PER_1M.get(model, (2.00, 8.00))
+    norm = _normalize_model_for_pricing(model)
+    in_rate, out_rate = _MODEL_PRICING_PER_1M.get(norm, (2.00, 8.00))
     cost = (max(0, input_tokens) * in_rate + max(0, output_tokens) * out_rate) / 1_000_000.0
     return round(cost, 8)
+
+
+def list_authorized_models() -> list[dict[str, Any]]:
+    """Return Qwen-first local + authorized OpenAI Responses models (never Codex)."""
+    return [dict(item) for item in AUTHORIZED_MODELS_CATALOG if "codex" not in item["id"].lower()]
 
 
 def _budget_db_path(db_path: Path | None = None) -> Path:
@@ -71,11 +113,14 @@ def _init_budget_db(conn: sqlite3.Connection) -> None:
             output_tokens INTEGER NOT NULL,
             total_tokens INTEGER NOT NULL,
             estimated_cost_usd REAL NOT NULL,
-            latency_ms REAL NOT NULL
+            latency_ms REAL NOT NULL,
+            status TEXT NOT NULL DEFAULT 'committed'
         )
         """
     )
-    conn.commit()
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(openai_usage_ledger)").fetchall()}
+    if "status" not in cols:
+        conn.execute("ALTER TABLE openai_usage_ledger ADD COLUMN status TEXT NOT NULL DEFAULT 'committed'")
 
 
 def get_budget_status(db_path: Path | None = None) -> dict[str, Any]:
@@ -84,22 +129,26 @@ def get_budget_status(db_path: Path | None = None) -> dict[str, Any]:
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     path = _budget_db_path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path), timeout=15)
-    try:
-        _init_budget_db(conn)
-        cum_usd = float(
-            conn.execute(
-                "SELECT COALESCE(SUM(estimated_cost_usd), 0.0) FROM openai_usage_ledger WHERE provider = 'openai_responses_api'"
-            ).fetchone()[0]
-        )
-        calls_today = int(
-            conn.execute(
-                "SELECT COUNT(*) FROM openai_usage_ledger WHERE provider = 'openai_responses_api' AND day_utc = ?",
-                (today,),
-            ).fetchone()[0]
-        )
-    finally:
-        conn.close()
+    with _DB_LOCK:
+        conn = sqlite3.connect(str(path), timeout=15)
+        try:
+            _init_budget_db(conn)
+            conn.commit()
+            cum_usd = float(
+                conn.execute(
+                    "SELECT COALESCE(SUM(estimated_cost_usd), 0.0) FROM openai_usage_ledger "
+                    "WHERE provider = 'openai_responses_api' AND status IN ('reserved', 'committed')"
+                ).fetchone()[0]
+            )
+            calls_today = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM openai_usage_ledger "
+                    "WHERE provider = 'openai_responses_api' AND day_utc = ? AND status IN ('reserved', 'committed')",
+                    (today,),
+                ).fetchone()[0]
+            )
+        finally:
+            conn.close()
     return {
         "cumulative_usd": round(cum_usd, 8),
         "max_usd": max_usd,
@@ -110,17 +159,104 @@ def get_budget_status(db_path: Path | None = None) -> dict[str, Any]:
     }
 
 
-def _assert_budget_available(db_path: Path | None = None) -> dict[str, Any]:
-    status = get_budget_status(db_path)
-    if status["cumulative_usd"] >= status["max_usd"]:
-        raise BudgetExceededError(
-            f"OpenAI cumulative budget exhausted ({status['cumulative_usd']:.6f} >= {status['max_usd']:.2f} USD)"
-        )
-    if status["calls_today"] >= status["max_calls_per_day"]:
-        raise BudgetExceededError(
-            f"OpenAI daily call limit reached ({status['calls_today']} >= {status['max_calls_per_day']})"
-        )
-    return status
+def _reserve_budget_slot(project: str, model: str, db_path: Path | None = None) -> int:
+    max_usd = float(os.environ.get("INNEROS_OPENAI_MAX_USD", str(DEFAULT_MAX_USD)))
+    max_calls = int(os.environ.get("INNEROS_OPENAI_MAX_CALLS_PER_DAY", str(DEFAULT_MAX_CALLS_PER_DAY)))
+    now = datetime.now(timezone.utc)
+    today = now.strftime("%Y-%m-%d")
+    path = _budget_db_path(db_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with _DB_LOCK:
+        conn = sqlite3.connect(str(path), timeout=15, isolation_level=None)
+        try:
+            _init_budget_db(conn)
+            conn.execute("BEGIN IMMEDIATE")
+            cum_usd = float(
+                conn.execute(
+                    "SELECT COALESCE(SUM(estimated_cost_usd), 0.0) FROM openai_usage_ledger "
+                    "WHERE provider = 'openai_responses_api' AND status IN ('reserved', 'committed')"
+                ).fetchone()[0]
+            )
+            calls_today = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM openai_usage_ledger "
+                    "WHERE provider = 'openai_responses_api' AND day_utc = ? AND status IN ('reserved', 'committed')",
+                    (today,),
+                ).fetchone()[0]
+            )
+            if cum_usd >= max_usd:
+                conn.execute("ROLLBACK")
+                raise BudgetExceededError(
+                    f"OpenAI cumulative budget exhausted ({cum_usd:.6f} >= {max_usd:.2f} USD)"
+                )
+            if calls_today >= max_calls:
+                conn.execute("ROLLBACK")
+                raise BudgetExceededError(
+                    f"OpenAI daily call limit reached ({calls_today} >= {max_calls})"
+                )
+            cur = conn.execute(
+                """
+                INSERT INTO openai_usage_ledger (
+                    ts_utc, day_utc, project, provider, model, response_id,
+                    input_tokens, output_tokens, total_tokens, estimated_cost_usd, latency_ms, status
+                ) VALUES (?, ?, ?, 'openai_responses_api', ?, NULL, 0, 0, 0, 0.0, 0.0, 'reserved')
+                """,
+                (now.isoformat(), today, project, model),
+            )
+            row_id = int(cur.lastrowid)
+            conn.execute("COMMIT")
+            return row_id
+        except Exception:
+            try:
+                conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise
+        finally:
+            conn.close()
+
+
+def _commit_budget_slot(row_id: int, record: dict[str, Any], db_path: Path | None = None) -> None:
+    path = _budget_db_path(db_path)
+    usage = record.get("usage") or {}
+    with _DB_LOCK:
+        conn = sqlite3.connect(str(path), timeout=15)
+        try:
+            conn.execute(
+                """
+                UPDATE openai_usage_ledger
+                SET ts_utc = ?, project = ?, model = ?, response_id = ?,
+                    input_tokens = ?, output_tokens = ?, total_tokens = ?,
+                    estimated_cost_usd = ?, latency_ms = ?, status = 'committed'
+                WHERE id = ?
+                """,
+                (
+                    record["ts_utc"],
+                    record.get("project", "living-lab"),
+                    record["model"],
+                    record.get("response_id"),
+                    int(usage.get("input_tokens", 0)),
+                    int(usage.get("output_tokens", 0)),
+                    int(usage.get("total_tokens", 0)),
+                    float(record.get("estimated_cost_usd", 0.0)),
+                    float(record.get("latency_ms", 0.0)),
+                    row_id,
+                ),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def _release_budget_slot(row_id: int, db_path: Path | None = None) -> None:
+    path = _budget_db_path(db_path)
+    with _DB_LOCK:
+        conn = sqlite3.connect(str(path), timeout=15)
+        try:
+            conn.execute("DELETE FROM openai_usage_ledger WHERE id = ? AND status = 'reserved'", (row_id,))
+            conn.commit()
+        finally:
+            conn.close()
 
 
 def resolve_openai_api_key() -> str:
@@ -146,41 +282,44 @@ def _log_usage(
     *,
     log_path: Path | None = None,
     budget_db_path: Path | None = None,
+    skip_sqlite: bool = False,
 ) -> None:
     # 1. SQLite budget ledger
-    db_file = _budget_db_path(budget_db_path)
-    try:
-        db_file.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(str(db_file), timeout=15)
+    if not skip_sqlite:
+        db_file = _budget_db_path(budget_db_path)
+    if not skip_sqlite:
         try:
-            _init_budget_db(conn)
-            usage = record.get("usage") or {}
-            conn.execute(
-                """
-                INSERT INTO openai_usage_ledger (
-                    ts_utc, day_utc, project, provider, model, response_id,
-                    input_tokens, output_tokens, total_tokens, estimated_cost_usd, latency_ms
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    record["ts_utc"],
-                    record["ts_utc"][:10],
-                    record.get("project", "living-lab"),
-                    record["provider"],
-                    record["model"],
-                    record.get("response_id"),
-                    int(usage.get("input_tokens", 0)),
-                    int(usage.get("output_tokens", 0)),
-                    int(usage.get("total_tokens", 0)),
-                    float(record.get("estimated_cost_usd", 0.0)),
-                    float(record.get("latency_ms", 0.0)),
-                ),
-            )
-            conn.commit()
-        finally:
-            conn.close()
-    except OSError:
-        pass
+            db_file.parent.mkdir(parents=True, exist_ok=True)
+            conn = sqlite3.connect(str(db_file), timeout=15)
+            try:
+                _init_budget_db(conn)
+                usage = record.get("usage") or {}
+                conn.execute(
+                    """
+                    INSERT INTO openai_usage_ledger (
+                        ts_utc, day_utc, project, provider, model, response_id,
+                        input_tokens, output_tokens, total_tokens, estimated_cost_usd, latency_ms
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        record["ts_utc"],
+                        record["ts_utc"][:10],
+                        record.get("project", "living-lab"),
+                        record["provider"],
+                        record["model"],
+                        record.get("response_id"),
+                        int(usage.get("input_tokens", 0)),
+                        int(usage.get("output_tokens", 0)),
+                        int(usage.get("total_tokens", 0)),
+                        float(record.get("estimated_cost_usd", 0.0)),
+                        float(record.get("latency_ms", 0.0)),
+                    ),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+        except OSError:
+            pass
 
     # 2. Local JSONL audit log
     target = log_path or Path(
@@ -275,15 +414,18 @@ def call_openai_responses(
     api_key: str | None = None,
     transport: Callable[[urllib.request.Request, int], dict[str, Any]] | None = None,
     budget_db_path: Path | None = None,
+    project: str = "living-lab",
     timeout: int = 30,
 ) -> dict[str, Any]:
-    _assert_budget_available(budget_db_path)
+    model_id = (model or os.environ.get("INNEROS_OPENAI_MODEL", DEFAULT_OPENAI_MODEL)).strip()
+    if "codex" in model_id.lower():
+        raise ValueError("Codex models are disabled by organization policy.")
     key = (api_key or resolve_openai_api_key()).strip()
     if not key:
         raise MissingOpenAIKeyError(
             "OpenAI API key not found in Owner Vault (category='openai', key='api_key') or OPENAI_API_KEY env."
         )
-    model_id = (model or os.environ.get("INNEROS_OPENAI_MODEL", DEFAULT_OPENAI_MODEL)).strip()
+    slot_id = _reserve_budget_slot(project, model_id, budget_db_path)
     capped = max(16, min(int(max_output_tokens), HARD_MAX_OUTPUT_TOKENS))
     payload = {
         "model": model_id,
@@ -302,11 +444,15 @@ def call_openai_responses(
         method="POST",
     )
     t0 = time.monotonic()
-    if transport is not None:
-        data = transport(req, timeout)
-    else:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+    try:
+        if transport is not None:
+            data = transport(req, timeout)
+        else:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        _release_budget_slot(slot_id, budget_db_path)
+        raise
     latency_ms = round((time.monotonic() - t0) * 1000.0, 2)
     usage = data.get("usage") or {}
     in_tok = int(usage.get("input_tokens", 0))
@@ -314,7 +460,7 @@ def call_openai_responses(
     tot_tok = int(usage.get("total_tokens", in_tok + out_tok))
     used_model = str(data.get("model") or model_id)
     cost_usd = estimate_cost_usd(used_model, in_tok, out_tok)
-    return {
+    res = {
         "ok": True,
         "provider": "openai_responses_api",
         "response_id": data.get("id"),
@@ -327,7 +473,23 @@ def call_openai_responses(
         },
         "latency_ms": latency_ms,
         "estimated_cost_usd": cost_usd,
+        "_reserved_slot_id": slot_id,
     }
+    _commit_budget_slot(
+        slot_id,
+        {
+            "ts_utc": datetime.now(timezone.utc).isoformat(),
+            "project": project,
+            "provider": res["provider"],
+            "response_id": res.get("response_id"),
+            "model": res["model"],
+            "usage": res["usage"],
+            "estimated_cost_usd": cost_usd,
+            "latency_ms": latency_ms,
+        },
+        budget_db_path,
+    )
+    return res
 
 
 def assist_dev(
@@ -371,7 +533,10 @@ def assist_dev(
         model=openai_model,
         transport=transport,
         budget_db_path=budget_db_path,
+        project=project,
     )
+    res.pop("_reserved_slot_id", None)
+    # Audit log to JSONL + Mongo (SQLite budget row already committed atomically).
     _log_usage(
         {
             "ts_utc": datetime.now(timezone.utc).isoformat(),
@@ -385,6 +550,6 @@ def assist_dev(
             "escalated": True,
         },
         log_path=usage_log_path,
-        budget_db_path=budget_db_path,
+        skip_sqlite=True,
     )
     return res

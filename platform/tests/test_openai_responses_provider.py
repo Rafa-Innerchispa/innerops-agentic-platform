@@ -11,13 +11,16 @@ PLATFORM_ROOT = Path(__file__).resolve().parents[1]
 if str(PLATFORM_ROOT) not in sys.path:
     sys.path.insert(0, str(PLATFORM_ROOT))
 
+from concurrent.futures import ThreadPoolExecutor
 from inneros_core_runtime.openai_responses_provider import (
     HARD_MAX_OUTPUT_TOKENS,
     BudgetExceededError,
     MissingOpenAIKeyError,
     assist_dev,
     call_openai_responses,
+    estimate_cost_usd,
     get_budget_status,
+    list_authorized_models,
 )
 
 
@@ -96,3 +99,62 @@ def test_qwen_first_skips_openai_when_escalate_false(
     res = assist_dev("ping", project="living-lab", escalate=False, usage_log_path=log_file, budget_db_path=tmp_path / "b.db")
     assert res["provider"] == "qwen_amd_local"
     assert res["estimated_cost_usd"] == 0.0
+
+
+def test_pricing_mini_cheaper_than_full_even_with_date_suffix() -> None:
+    mini_cost = estimate_cost_usd("gpt-4.1-mini-2025-04-14", 1000, 1000)
+    full_cost = estimate_cost_usd("gpt-4.1-2025-04-14", 1000, 1000)
+    assert mini_cost < full_cost
+    assert mini_cost == pytest.approx((0.40 + 1.60) / 1000.0)
+    assert full_cost == pytest.approx((2.00 + 8.00) / 1000.0)
+
+
+def test_authorized_models_qwen_first_and_no_codex() -> None:
+    models = list_authorized_models()
+    assert models[0]["provider"] == "qwen_amd_local"
+    assert models[0]["default"] is True
+    assert all("codex" not in m["id"].lower() for m in models)
+    with pytest.raises(ValueError):
+        call_openai_responses("test", model="gpt-5.3-codex", api_key="sk-test")
+
+
+def test_concurrent_calls_enforce_daily_limit_atomically(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-redacted-only")
+    monkeypatch.setenv("INNEROS_OPENAI_MAX_USD", "5.00")
+    monkeypatch.setenv("INNEROS_OPENAI_MAX_CALLS_PER_DAY", "3")
+    db_file = tmp_path / "concurrent_budget.db"
+    log_file = tmp_path / "concurrent_usage.jsonl"
+
+    def slow_fake_transport(req, timeout: int) -> dict:
+        import time
+        time.sleep(0.05)
+        return {
+            "id": "resp_concurrent",
+            "model": "gpt-4.1-mini-2025-04-14",
+            "output_text": "ok",
+            "usage": {"input_tokens": 20, "output_tokens": 10, "total_tokens": 30},
+        }
+
+    def worker(i: int) -> str:
+        try:
+            assist_dev(
+                f"prompt {i}",
+                escalate=True,
+                transport=slow_fake_transport,
+                usage_log_path=log_file,
+                budget_db_path=db_file,
+            )
+            return "ok"
+        except BudgetExceededError:
+            return "blocked"
+
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        outcomes = list(pool.map(worker, range(10)))
+
+    assert outcomes.count("ok") == 3
+    assert outcomes.count("blocked") == 7
+    status = get_budget_status(db_file)
+    assert status["calls_today"] == 3
+    assert status["remaining_calls_today"] == 0
