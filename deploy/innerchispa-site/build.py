@@ -55,5 +55,8 @@ shutil.copyfile(commerce/'config.js',output/'commerce/config.js')
 for file in (commerce/'assets/site-shell').glob('*'):
     dest=output/'commerce/assets/site-shell'/file.name;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(file,dest)
     entries.append({'path':dest.relative_to(output).as_posix(),'before_sha256':None,'after_sha256':hashlib.sha256(dest.read_bytes()).hexdigest(),'existed':False})
+for file in (commerce/'assets/scene').glob('*'):
+    dest=output/'commerce/assets/scene'/file.name
+    entries.append({'path':dest.relative_to(output).as_posix(),'before_sha256':None,'after_sha256':hashlib.sha256(dest.read_bytes()).hexdigest(),'existed':False})
 (output/'release-manifest.json').write_text(json.dumps({'source':'live_sftp_baseline','scope':'InnerChispa HTML and shared brand assets only','files':entries},indent=2),encoding='utf-8')
 print(f'{sum(x["path"].endswith(".html") for x in entries)} HTML pages share one navigation; {len(entries)} scoped publication files')

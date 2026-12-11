@@ -1,0 +1,11 @@
+.ic-live-frame{position:relative;width:100%;aspect-ratio:1672/941;overflow:hidden;border-radius:20px;background:radial-gradient(ellipse at 50% 46%,#33204350,transparent 70%)}
+.ic-live-frame>img{width:100%;height:100%;object-fit:contain;display:block}
+.ic-live-frame>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.ic-live-frame>canvas[hidden]{display:none}
+body[data-ic-shell] .hero-art .ic-live-frame>img{animation:none;filter:none}
+.ic-live-frame.ic-live-ready>img{opacity:0}
+.ic-scene-legend{display:flex;justify-content:space-around;gap:12px;position:relative;margin:4px 0 18px;color:#c7b7dd;font-size:11px;line-height:1.5;text-align:center;letter-spacing:.04em}
+.hero-scene:has(.ic-live-frame)>.scene-label{display:none}
+.hero-scene:has(.ic-live-frame){overflow:visible;background:none;box-shadow:none}
+.hero-scene:has(.ic-live-frame):before,.hero-scene:has(.ic-live-frame):after{display:none}
+@media(max-width:600px){.ic-live-frame{border-radius:12px}.ic-scene-legend{font-size:9px;gap:6px}}

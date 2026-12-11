@@ -90,6 +90,13 @@ def default_logo():
     return re.search(r'<svg\b.*?</svg>',home,re.S).group()
 
 
+def install_home_scene(source):
+    """Load 3D only on the two brand homes and the two Commerce homes."""
+    version=hashlib.sha256(b''.join((ROOT/'scene'/name).read_bytes() for name in ('scene.js','scene.css','three-runtime.js'))).hexdigest()[:12]
+    tags=f'<link rel="stylesheet" href="/commerce/assets/scene/scene.css?v={version}"><script type="module" src="/commerce/assets/scene/scene.js?v={version}"></script>'
+    return source.replace('</head>',tags+'</head>',1)
+
+
 def patch_page(source, *, en, language_url, logo, versions, home=False, commerce=False, asset_base='/assets/innerchispa-shell'):
     if 'data-ic-shell=' in source:
         raise ValueError('Already patched; use the captured live baseline')
@@ -109,6 +116,7 @@ def patch_page(source, *, en, language_url, logo, versions, home=False, commerce
     source=source.replace('</body>',utility(en)+'</body>',1)
     if home:
         source=simplify_home(source,en)
+        source=install_home_scene(source)
     if re.search(r'<h1>Lo que construimos|<h1>What we build',source):
         title='Projects and research.' if en else 'Proyectos e investigación.'
         source=re.sub(r'<h1>.*?</h1>',f'<h1>{title}</h1>',source,count=1,flags=re.S)

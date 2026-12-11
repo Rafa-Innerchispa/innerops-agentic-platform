@@ -1,0 +1,8 @@
+
+# Preserve deterministic scene asset hashes on Windows and Linux.
+deploy/innerchispa-site/scene/** -text
+deploy/commerce-storefront/assets/scene/** -text
+
+# Upstream bundled GLSL intentionally retains whitespace.
+deploy/innerchispa-site/scene/three-runtime.js -whitespace
+deploy/commerce-storefront/assets/scene/three-runtime.js -whitespace
