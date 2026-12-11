@@ -158,3 +158,22 @@ def test_concurrent_calls_enforce_daily_limit_atomically(
     status = get_budget_status(db_file)
     assert status["calls_today"] == 3
     assert status["remaining_calls_today"] == 0
+
+
+def test_dev_swarm_selector_and_explicit_escalation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from inneros_core_runtime.local_model_router import get_dev_model_selector, route_ai_task
+
+    monkeypatch.setenv("INNEROS_OPENAI_BUDGET_DB", str(tmp_path / "sel.db"))
+    sel = get_dev_model_selector()
+    assert sel["ok"] is True
+    assert sel["default_provider"] == "qwen_amd_local"
+    assert sel["models"][0]["provider"] == "qwen_amd_local"
+    assert any(m["id"] == "gpt-6-luna" for m in sel["models"])
+
+    local_route = route_ai_task("Simple helper", "Implement add(a, b)", task_type="coding")
+    assert local_route["decision"] == "execute_local"
+
+    premium_route = route_ai_task("Hero layout", "Polish visual design", task_type="design_premium")
+    assert premium_route["runtime"] == "openai_responses_api"
+    assert premium_route["decision"] == "execute_external"
+    assert premium_route["local_model"] == "gpt-6-luna"
