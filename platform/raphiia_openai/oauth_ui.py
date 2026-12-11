@@ -10,6 +10,14 @@ LEGAL_HELP_URL = "https://pcdoctor.ai/help"
 LEGAL_PRIVACY_URL = "https://pcdoctor.ai/privacy"
 LEGAL_TERMS_URL = "https://pcdoctor.ai/terms"
 
+# Marcas cubiertas por la misma identidad InnerAuth (MCP / OAuth).
+ECOSYSTEM_BRANDS: tuple[tuple[str, str, str], ...] = (
+    ("Inner Spark", "Producto digital e innovación", "brand-spark"),
+    ("Inner Chispa", "Agentes IA y operaciones", "brand-chispa"),
+    ("PC Doctor", "Servicio técnico y negocio", "brand-pcdoctor"),
+    ("Creator Core", "Estudio y creación de contenido", "brand-creator"),
+)
+
 # Ruta en disco (montada por auth_server / portal en /static).
 STATIC_ROOT = Path(__file__).resolve().parent / "static"
 
@@ -25,9 +33,9 @@ def mount_oauth_static(app) -> None:
 
 _SOBER_CSS = """
     :root {
-      --page-bg: #131314;
-      --card-bg: #1e1f20;
-      --card-border: #3c4043;
+      --page-bg: #0a0b0d;
+      --card-bg: #16181c;
+      --card-border: #2d3238;
       --text-primary: #e8eaed;
       --text-secondary: #9aa0a6;
       --link: #8ab4f8;
@@ -46,7 +54,11 @@ _SOBER_CSS = """
       margin: 0;
       min-height: 100vh;
       font-family: "Google Sans", Roboto, Arial, sans-serif;
-      background: var(--page-bg);
+      background:
+        radial-gradient(ellipse 80% 50% at 15% -10%, rgba(26, 115, 232, 0.18), transparent 55%),
+        radial-gradient(ellipse 70% 45% at 85% 0%, rgba(229, 57, 53, 0.14), transparent 50%),
+        radial-gradient(ellipse 60% 40% at 50% 100%, rgba(124, 77, 255, 0.12), transparent 55%),
+        var(--page-bg);
       color: var(--text-primary);
       display: flex;
       flex-direction: column;
@@ -58,16 +70,23 @@ _SOBER_CSS = """
     .card {
       background: var(--card-bg);
       border: 1px solid var(--card-border);
-      border-radius: 8px;
+      border-radius: 16px;
       overflow: hidden;
       position: relative;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
     }
     .card::before {
       content: "";
       display: block;
-      height: 3px;
-      background: var(--link);
-      opacity: 0.85;
+      height: 4px;
+      background: linear-gradient(
+        90deg,
+        #f9a825 0%,
+        #e53935 28%,
+        #1a73e8 62%,
+        #7c4dff 100%
+      );
+      opacity: 0.95;
     }
     .card-header {
       display: flex;
@@ -171,6 +190,57 @@ _SOBER_CSS = """
       font-size: 0.875rem;
     }
     .col-left .app-link:hover { text-decoration: underline; }
+    .auth-lead {
+      margin: 12px 0 0;
+      font-size: 0.9375rem;
+      line-height: 1.55;
+      color: var(--text-secondary);
+      max-width: 22rem;
+    }
+    .ecosystem {
+      margin-top: 28px;
+      padding-top: 4px;
+    }
+    .ecosystem-title {
+      margin: 0 0 12px;
+      font-size: 0.6875rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+    }
+    .ecosystem-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    @media (max-width: 420px) {
+      .ecosystem-grid { grid-template-columns: 1fr; }
+    }
+    .brand-chip {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--card-border);
+      background: rgba(255, 255, 255, 0.03);
+      border-left-width: 3px;
+    }
+    .brand-chip strong {
+      font-size: 0.8125rem;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .brand-chip span {
+      font-size: 0.6875rem;
+      line-height: 1.4;
+      color: var(--text-secondary);
+    }
+    .brand-spark { border-left-color: #f9a825; }
+    .brand-chispa { border-left-color: #e53935; }
+    .brand-pcdoctor { border-left-color: #1a73e8; }
+    .brand-creator { border-left-color: #7c4dff; }
     .client-line {
       margin: 20px 0 0;
       font-size: 0.8125rem;
@@ -305,6 +375,24 @@ def _initial(username: str) -> str:
     return html.escape((username or "?")[:1])
 
 
+def _ecosystem_panel() -> str:
+    chips = []
+    for name, tagline, css_class in ECOSYSTEM_BRANDS:
+        chips.append(
+            f'<div class="brand-chip {css_class}">'
+            f"<strong>{html.escape(name)}</strong>"
+            f"<span>{html.escape(tagline)}</span>"
+            "</div>"
+        )
+    grid = "\n".join(chips)
+    return (
+        '<div class="ecosystem" aria-label="Servicios autorizados">'
+        '<p class="ecosystem-title">Ecosistema autorizado</p>'
+        f'<div class="ecosystem-grid">{grid}</div>'
+        "</div>"
+    )
+
+
 def _page_footer() -> str:
     return (
         '<footer class="page-footer">'
@@ -332,8 +420,8 @@ def authorize_form_html(
         for k, v in params.items()
     )
     error_html = f'<p class="error" role="alert">{html.escape(error)}</p>' if error else ""
-    client = html.escape(params.get("client_id", ""))
     redirect = html.escape(params.get("redirect_uri", "") or "")
+    ecosystem = _ecosystem_panel()
     issuer_esc = html.escape(issuer)
     brand_header = _brand_logo()
     brand_hero = _brand_logo(hero=True)
@@ -341,6 +429,11 @@ def authorize_form_html(
 
     has_session = bool(active_user)
     heading = "Elige una cuenta" if has_session else "Inicia sesión"
+    lead = (
+        "Una sola identidad segura para MCP, asistentes y aplicaciones del ecosistema."
+        if has_session
+        else "Accede con tu cuenta InnerAuth. Autoriza el acceso a herramientas y datos de las marcas del grupo."
+    )
     display = html.escape(active_display_name or active_user or "")
     email = html.escape(active_email or f"{active_user}@pcdoctor.ai" if active_user else "")
 
@@ -386,8 +479,9 @@ def authorize_form_html(
         <div class="col-left">
           {brand_hero}
           <h1>{heading}</h1>
+          <p class="auth-lead">{html.escape(lead)}</p>
           <a class="app-link" href="{redirect or issuer_esc}">Volver a la aplicación</a>
-          <p class="client-line">Cliente OAuth: <strong>{client}</strong></p>
+          {ecosystem}
         </div>
         <div class="col-right">
           {error_html}
@@ -407,8 +501,9 @@ def authorize_form_html(
             <button type="submit" class="btn-primary btn-block">Continuar</button>
           </form>
           <p class="fine-print">
-            InnerAuth y RalfiIA usan la misma identidad. Consulta la
-            <a href="{LEGAL_PRIVACY_URL}" rel="noopener">Política de privacidad</a>
+            InnerAuth protege el acceso a Inner Spark, Inner Chispa, PC Doctor y Creator Core.
+            Al continuar confirmas que eres tú quien autoriza esta sesión.
+            Consulta la <a href="{LEGAL_PRIVACY_URL}" rel="noopener">Política de privacidad</a>
             y las <a href="{LEGAL_TERMS_URL}" rel="noopener">Condiciones del servicio</a>.
           </p>
         </div>
