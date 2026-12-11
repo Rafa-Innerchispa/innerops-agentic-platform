@@ -7,7 +7,7 @@ from typing import Any
 from inneros_core_runtime.capability_registry import catalog_fingerprint, log_routing_trace
 from inneros_core_runtime.mcp_catalog import tool_catalog
 
-PROFILES_VERSION = "1.4.16"
+PROFILES_VERSION = "1.4.17"
 
 # Toolsets pequeños — no reemplazan tools/list global
 PROFILES: dict[str, dict[str, Any]] = {
@@ -1555,6 +1555,16 @@ def validate_profiles() -> dict[str, Any]:
             errors.append({"profile": profile_name, "code": "duplicate_tools", "tools": duplicates})
         if unknown:
             errors.append({"profile": profile_name, "code": "unknown_tools", "tools": unknown})
+        if profile_name == "chatgpt_compact" and (max_tools > 25 or len(tools) > 25):
+            errors.append(
+                {
+                    "profile": profile_name,
+                    "code": "chatgpt_compact_public_budget_exceeded",
+                    "tool_count": len(tools),
+                    "max_tools": max_tools,
+                    "contract_max": 25,
+                }
+            )
 
     return {
         "ok": not errors,
