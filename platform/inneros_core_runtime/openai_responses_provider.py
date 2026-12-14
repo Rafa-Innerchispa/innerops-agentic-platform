@@ -121,6 +121,97 @@ def _init_budget_db(conn: sqlite3.Connection) -> None:
     cols = {row[1] for row in conn.execute("PRAGMA table_info(openai_usage_ledger)").fetchall()}
     if "status" not in cols:
         conn.execute("ALTER TABLE openai_usage_ledger ADD COLUMN status TEXT NOT NULL DEFAULT 'committed'")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS pending_mongo_reconcile (
+            slot_id TEXT PRIMARY KEY,
+            reserved_usd REAL NOT NULL,
+            record_json TEXT NOT NULL,
+            reconciled INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+
+
+def _queue_pending_reconcile(slot_id: Any, reserved_usd: float, record: dict[str, Any], db_path: Path | None = None) -> None:
+    path = _budget_db_path(db_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with _DB_LOCK:
+        conn = sqlite3.connect(str(path), timeout=15)
+        try:
+            _init_budget_db(conn)
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO pending_mongo_reconcile (slot_id, reserved_usd, record_json, reconciled, created_at)
+                VALUES (?, ?, ?, 0, ?)
+                """,
+                (str(slot_id), float(reserved_usd), json.dumps(record, ensure_ascii=False), datetime.now(timezone.utc).isoformat()),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def reconcile_pending_mongo_slots(db_path: Path | None = None) -> dict[str, Any]:
+    """Idempotently reconcile any Mongo budget commits that failed mid-inference."""
+    state_col, ledger_col = _mongo_budget_handles()
+    if state_col is None or ledger_col is None:
+        return {"ok": False, "reconciled": 0, "reason": "mongo_unreachable"}
+    path = _budget_db_path(db_path)
+    if not path.is_file():
+        return {"ok": True, "reconciled": 0}
+    reconciled_count = 0
+    with _DB_LOCK:
+        conn = sqlite3.connect(str(path), timeout=15)
+        try:
+            _init_budget_db(conn)
+            rows = conn.execute(
+                "SELECT slot_id, reserved_usd, record_json FROM pending_mongo_reconcile WHERE reconciled = 0"
+            ).fetchall()
+        finally:
+            conn.close()
+
+    for slot_id_str, reserved_usd, record_json in rows:
+        try:
+            from bson import ObjectId
+            oid: Any = ObjectId(slot_id_str) if len(slot_id_str) == 24 else slot_id_str
+        except Exception:
+            oid = slot_id_str
+        record = json.loads(record_json)
+        usage = record.get("usage") or {}
+        actual_usd = float(record.get("estimated_cost_usd", 0.0))
+        prev = ledger_col.find_one_and_update(
+            {"_id": oid, "status": {"$ne": "committed"}},
+            {
+                "$set": {
+                    "ts_utc": record["ts_utc"],
+                    "project": record.get("project", "living-lab"),
+                    "model": record["model"],
+                    "response_id": record.get("response_id"),
+                    "input_tokens": int(usage.get("input_tokens", 0)),
+                    "output_tokens": int(usage.get("output_tokens", 0)),
+                    "total_tokens": int(usage.get("total_tokens", 0)),
+                    "estimated_cost_usd": actual_usd,
+                    "latency_ms": float(record.get("latency_ms", 0.0)),
+                    "status": "committed",
+                    "reconciled": True,
+                }
+            },
+        )
+        if prev is not None:
+            delta = round(actual_usd - float(reserved_usd), 8)
+            if delta != 0.0:
+                state_col.update_one({"_id": "global_budget"}, {"$inc": {"reserved_plus_committed_usd": delta}})
+            reconciled_count += 1
+        with _DB_LOCK:
+            conn = sqlite3.connect(str(path), timeout=15)
+            try:
+                conn.execute("UPDATE pending_mongo_reconcile SET reconciled = 1 WHERE slot_id = ?", (slot_id_str,))
+                conn.commit()
+            finally:
+                conn.close()
+    return {"ok": True, "reconciled": reconciled_count}
 
 
 def _estimate_max_reservation_usd(
@@ -150,6 +241,7 @@ def get_budget_status(db_path: Path | None = None) -> dict[str, Any]:
     max_calls = int(os.environ.get("INNEROS_OPENAI_MAX_CALLS_PER_DAY", str(DEFAULT_MAX_CALLS_PER_DAY)))
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     if db_path is None:
+        reconcile_pending_mongo_slots()
         state_col, _ = _mongo_budget_handles()
         if state_col is not None:
             try:
@@ -167,6 +259,9 @@ def get_budget_status(db_path: Path | None = None) -> dict[str, Any]:
                 }
             except Exception:
                 pass
+        # Shared budget unreachable: never expose full global $5/25 budget on offline SQLite!
+        max_usd = float(os.environ.get("INNEROS_OPENAI_OFFLINE_SLICE_USD", "0.0"))
+        max_calls = int(os.environ.get("INNEROS_OPENAI_OFFLINE_SLICE_CALLS", "0"))
     path = _budget_db_path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with _DB_LOCK:
@@ -213,6 +308,7 @@ def _reserve_budget_slot(
     reserve_usd = round(max(0.0, float(max_reserved_usd)), 8)
 
     if db_path is None:
+        reconcile_pending_mongo_slots()
         state_col, ledger_col = _mongo_budget_handles()
         if state_col is not None and ledger_col is not None:
             try:
@@ -263,6 +359,13 @@ def _reserve_budget_slot(
                 raise
             except Exception:
                 pass
+        # Shared Mongo budget unreachable: enforce pre-allocated offline slice only (default 0 -> fail closed to local Qwen).
+        max_usd = float(os.environ.get("INNEROS_OPENAI_OFFLINE_SLICE_USD", "0.0"))
+        max_calls = int(os.environ.get("INNEROS_OPENAI_OFFLINE_SLICE_CALLS", "0"))
+        if max_usd <= 0.0 or max_calls <= 0:
+            raise BudgetExceededError(
+                "Shared Mongo budget unreachable and no offline slice allocated; continue with local Qwen AMD."
+            )
 
     path = _budget_db_path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -327,27 +430,33 @@ def _commit_budget_slot(
     if backend == "mongo":
         state_col, ledger_col = _mongo_budget_handles()
         if state_col is not None and ledger_col is not None:
-            delta = round(actual_usd - reserved_usd, 8)
-            if delta != 0.0:
-                state_col.update_one({"_id": "global_budget"}, {"$inc": {"reserved_plus_committed_usd": delta}})
-            ledger_col.update_one(
-                {"_id": row_id},
-                {
-                    "$set": {
-                        "ts_utc": record["ts_utc"],
-                        "project": record.get("project", "living-lab"),
-                        "model": record["model"],
-                        "response_id": record.get("response_id"),
-                        "input_tokens": int(usage.get("input_tokens", 0)),
-                        "output_tokens": int(usage.get("output_tokens", 0)),
-                        "total_tokens": int(usage.get("total_tokens", 0)),
-                        "estimated_cost_usd": actual_usd,
-                        "latency_ms": float(record.get("latency_ms", 0.0)),
-                        "status": "committed",
-                    }
-                },
-            )
-            return
+            try:
+                prev = ledger_col.find_one_and_update(
+                    {"_id": row_id, "status": {"$ne": "committed"}},
+                    {
+                        "$set": {
+                            "ts_utc": record["ts_utc"],
+                            "project": record.get("project", "living-lab"),
+                            "model": record["model"],
+                            "response_id": record.get("response_id"),
+                            "input_tokens": int(usage.get("input_tokens", 0)),
+                            "output_tokens": int(usage.get("output_tokens", 0)),
+                            "total_tokens": int(usage.get("total_tokens", 0)),
+                            "estimated_cost_usd": actual_usd,
+                            "latency_ms": float(record.get("latency_ms", 0.0)),
+                            "status": "committed",
+                        }
+                    },
+                )
+                if prev is not None:
+                    delta = round(actual_usd - reserved_usd, 8)
+                    if delta != 0.0:
+                        state_col.update_one({"_id": "global_budget"}, {"$inc": {"reserved_plus_committed_usd": delta}})
+                return
+            except Exception:
+                pass
+        _queue_pending_reconcile(row_id, reserved_usd, record, db_path)
+        return
 
     path = _budget_db_path(db_path)
     with _DB_LOCK:

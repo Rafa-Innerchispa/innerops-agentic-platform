@@ -275,7 +275,81 @@ def test_reversible_mongo_failover_to_sqlite_and_configurable_20_usd(
     monkeypatch.setenv("INNEROS_OPENAI_MAX_CALLS_PER_DAY", "100")
     monkeypatch.setenv("INNEROS_OPENAI_BUDGET_DB", str(tmp_path / "fallback.db"))
     monkeypatch.setattr("inneros_core_runtime.openai_responses_provider._mongo_budget_handles", lambda: (None, None))
+    # Fail-closed when shared Mongo budget is unreachable and no offline slice is allocated
     status = get_budget_status()
     assert status["backend"] == "sqlite_local"
-    assert status["max_usd"] == 20.0
-    assert status["max_calls_per_day"] == 100
+    assert status["max_usd"] == 0.0
+    assert status["max_calls_per_day"] == 0
+    with pytest.raises(BudgetExceededError):
+        call_openai_responses("test", api_key="sk-test", budget_db_path=None)
+
+    # Pre-allocated offline slice only (never full $5/$20 global budget per node)
+    monkeypatch.setenv("INNEROS_OPENAI_OFFLINE_SLICE_USD", "0.25")
+    monkeypatch.setenv("INNEROS_OPENAI_OFFLINE_SLICE_CALLS", "2")
+    slice_status = get_budget_status()
+    assert slice_status["max_usd"] == 0.25
+    assert slice_status["max_calls_per_day"] == 2
+
+
+def test_mongo_drop_mid_inference_and_idempotent_recovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from inneros_core_runtime.openai_responses_provider import (
+        _commit_budget_slot,
+        reconcile_pending_mongo_slots,
+    )
+
+    monkeypatch.setenv("INNEROS_OPENAI_BUDGET_DB", str(tmp_path / "reconcile.db"))
+
+    class FakeStateCol:
+        def __init__(self) -> None:
+            self.doc = {"_id": "global_budget", "reserved_plus_committed_usd": 0.01, "calls_today": 1}
+
+        def update_one(self, filt, upd, upsert=False):
+            if "$inc" in upd:
+                for k, v in upd["$inc"].items():
+                    self.doc[k] = round(self.doc.get(k, 0.0) + v, 8)
+
+    class FakeLedgerCol:
+        def __init__(self, fail_commit: bool = True) -> None:
+            self.fail_commit = fail_commit
+            self.docs = {"slot_1": {"_id": "slot_1", "status": "reserved", "estimated_cost_usd": 0.01}}
+
+        def find_one_and_update(self, filt, upd):
+            if self.fail_commit:
+                raise ConnectionError("Mongo dropped mid-inference")
+            doc = self.docs.get(filt["_id"])
+            if not doc or doc.get("status") == "committed":
+                return None
+            prev = dict(doc)
+            doc.update(upd["$set"])
+            return prev
+
+    state = FakeStateCol()
+    ledger = FakeLedgerCol(fail_commit=True)
+    monkeypatch.setattr("inneros_core_runtime.openai_responses_provider._mongo_budget_handles", lambda: (state, ledger))
+
+    # 1. Commit fails because Mongo dropped -> queued locally
+    _commit_budget_slot(
+        ("mongo", "slot_1", 0.01),
+        {
+            "ts_utc": "2026-12-14T18:55:00Z",
+            "project": "living-lab",
+            "model": "gpt-4.1-mini",
+            "response_id": "resp_rec_1",
+            "usage": {"input_tokens": 50, "output_tokens": 20, "total_tokens": 70},
+            "estimated_cost_usd": 0.0005,
+            "latency_ms": 120.0,
+        },
+    )
+    assert state.doc["reserved_plus_committed_usd"] == 0.01
+
+    # 2. Mongo recovers -> idempotent reconciliation adjusts reserved 0.01 -> actual 0.0005
+    ledger.fail_commit = False
+    r1 = reconcile_pending_mongo_slots()
+    assert r1 == {"ok": True, "reconciled": 1}
+    assert state.doc["reserved_plus_committed_usd"] == pytest.approx(0.0005)
+    # 3. Running reconciliation again is idempotent (no double-count)
+    r2 = reconcile_pending_mongo_slots()
+    assert r2 == {"ok": True, "reconciled": 0}
+    assert state.doc["reserved_plus_committed_usd"] == pytest.approx(0.0005)
