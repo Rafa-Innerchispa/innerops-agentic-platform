@@ -425,3 +425,51 @@ def test_google_services_oauth_vault_and_auto_refresh(monkeypatch: pytest.Monkey
 
     refreshed = gso.get_valid_access_token("pcdoctorgye@gmail.com", http_post=fake_post)
     assert refreshed == "tok_refreshed"
+
+
+def test_canonical_profile_card_and_openai_agents_adapter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from inneros_core_runtime.agents.canonical_profiles import (
+        audit_all_agents,
+        build_canonical_a2a_card,
+        build_canonical_profile,
+        build_executor_instructions,
+    )
+    from inneros_core_runtime import openai_agents_adapter as oaa
+
+    prof = build_canonical_profile("AG-45")
+    assert prof["schema"] == "inneros.agent_profile.v1"
+    assert prof["identity"]["agent_id"] == "AG-45"
+    assert prof["execution_policy"]["local_first"] is True
+
+    instr = build_executor_instructions("AG-45")
+    assert "AG-45" in instr
+    assert "local_first=True" in instr
+
+    card = build_canonical_a2a_card("AG-45")
+    assert card["url"] == "inneros://a2a/ag-45"
+    assert card["metadata"]["canonical_schema"] == "inneros.agent_profile.v1"
+
+    rows = audit_all_agents()
+    assert len(rows) >= 60
+
+    monkeypatch.setattr(oaa, "_agents_collection", lambda: None)
+    reg = oaa.register_or_update_agent_definition("AG-45", sync_external_conversation=False)
+    assert reg["ok"] is True
+    assert reg["definition"]["inneros_agent_id"] == "AG-45"
+    assert reg["definition"]["execution_mode"] == "self_hosted"
+
+    monkeypatch.setattr(
+        oaa,
+        "assist_dev",
+        lambda prompt, **kw: {
+            "ok": True,
+            "provider": "qwen_amd_local",
+            "model": "QuantTrio/Qwen3-Coder-30B-A3B-Instruct-AWQ",
+            "text": "canary_ok",
+            "estimated_cost_usd": 0.0,
+        },
+    )
+    sess = oaa.run_agent_session("AG-45", "inspect repo", escalate=False, budget_db_path=tmp_path / "b.db")
+    assert sess["ok"] is True
+    assert sess["inneros_agent_id"] == "AG-45"
+    assert sess["estimated_cost_usd"] == 0.0
