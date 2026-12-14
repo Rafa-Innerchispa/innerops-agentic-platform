@@ -182,7 +182,7 @@ def reconcile_pending_mongo_slots(db_path: Path | None = None) -> dict[str, Any]
         usage = record.get("usage") or {}
         actual_usd = float(record.get("estimated_cost_usd", 0.0))
         prev = ledger_col.find_one_and_update(
-            {"_id": oid, "status": {"$ne": "committed"}},
+            {"_id": oid, "balance_applied": {"$ne": True}},
             {
                 "$set": {
                     "ts_utc": record["ts_utc"],
@@ -202,7 +202,14 @@ def reconcile_pending_mongo_slots(db_path: Path | None = None) -> dict[str, Any]
         if prev is not None:
             delta = round(actual_usd - float(reserved_usd), 8)
             if delta != 0.0:
-                state_col.update_one({"_id": "global_budget"}, {"$inc": {"reserved_plus_committed_usd": delta}})
+                state_col.update_one(
+                    {"_id": "global_budget", "applied_commit_ids": {"$ne": str(oid)}},
+                    {
+                        "$inc": {"reserved_plus_committed_usd": delta},
+                        "$addToSet": {"applied_commit_ids": str(oid)},
+                    },
+                )
+            ledger_col.update_one({"_id": oid}, {"$set": {"balance_applied": True}})
             reconciled_count += 1
         with _DB_LOCK:
             conn = sqlite3.connect(str(path), timeout=15)
@@ -432,7 +439,7 @@ def _commit_budget_slot(
         if state_col is not None and ledger_col is not None:
             try:
                 prev = ledger_col.find_one_and_update(
-                    {"_id": row_id, "status": {"$ne": "committed"}},
+                    {"_id": row_id, "balance_applied": {"$ne": True}},
                     {
                         "$set": {
                             "ts_utc": record["ts_utc"],
@@ -451,7 +458,14 @@ def _commit_budget_slot(
                 if prev is not None:
                     delta = round(actual_usd - reserved_usd, 8)
                     if delta != 0.0:
-                        state_col.update_one({"_id": "global_budget"}, {"$inc": {"reserved_plus_committed_usd": delta}})
+                        state_col.update_one(
+                            {"_id": "global_budget", "applied_commit_ids": {"$ne": str(row_id)}},
+                            {
+                                "$inc": {"reserved_plus_committed_usd": delta},
+                                "$addToSet": {"applied_commit_ids": str(row_id)},
+                            },
+                        )
+                    ledger_col.update_one({"_id": row_id}, {"$set": {"balance_applied": True}})
                 return
             except Exception:
                 pass

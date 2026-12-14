@@ -34,10 +34,26 @@ _MAX_BLOCK_CHARS = 1800
 _MAX_CONTENT_CHARS = max(1000, NOTION_MAX_DOC_CHARS)
 
 
-def _headers() -> dict[str, str]:
+def _resolve_notion_token() -> str:
     token = (NOTION_API_TOKEN or "").strip()
+    if token:
+        return token
+    try:
+        from inneros_core_runtime import owner_vault
+
+        cred = owner_vault.get_owner_credential("api_token", category="notion", reveal=True)
+        val = (cred.get("value") or cred.get("secret") or "").strip()
+        if val:
+            return val
+    except Exception:
+        pass
+    return ""
+
+
+def _headers() -> dict[str, str]:
+    token = _resolve_notion_token()
     if not token:
-        raise ValueError("NOTION_API_TOKEN no configurado en .env")
+        raise ValueError("NOTION_API_TOKEN no configurado en .env ni en Owner Vault (category='notion', key='api_token')")
     return {
         "Authorization": f"Bearer {token}",
         "Notion-Version": NOTION_VERSION,

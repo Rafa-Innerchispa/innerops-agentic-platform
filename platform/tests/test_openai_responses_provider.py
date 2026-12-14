@@ -303,27 +303,37 @@ def test_mongo_drop_mid_inference_and_idempotent_recovery(
 
     class FakeStateCol:
         def __init__(self) -> None:
-            self.doc = {"_id": "global_budget", "reserved_plus_committed_usd": 0.01, "calls_today": 1}
+            self.doc = {"_id": "global_budget", "reserved_plus_committed_usd": 0.01, "calls_today": 1, "applied_commit_ids": []}
 
         def update_one(self, filt, upd, upsert=False):
+            if "applied_commit_ids" in filt and filt["applied_commit_ids"].get("$ne") in self.doc["applied_commit_ids"]:
+                return
             if "$inc" in upd:
                 for k, v in upd["$inc"].items():
                     self.doc[k] = round(self.doc.get(k, 0.0) + v, 8)
+            if "$addToSet" in upd:
+                for k, v in upd["$addToSet"].items():
+                    self.doc.setdefault(k, []).append(v)
 
     class FakeLedgerCol:
         def __init__(self, fail_commit: bool = True) -> None:
             self.fail_commit = fail_commit
-            self.docs = {"slot_1": {"_id": "slot_1", "status": "reserved", "estimated_cost_usd": 0.01}}
+            self.docs = {"slot_1": {"_id": "slot_1", "status": "reserved", "estimated_cost_usd": 0.01, "balance_applied": False}}
 
         def find_one_and_update(self, filt, upd):
             if self.fail_commit:
                 raise ConnectionError("Mongo dropped mid-inference")
             doc = self.docs.get(filt["_id"])
-            if not doc or doc.get("status") == "committed":
+            if not doc or doc.get("balance_applied") is True:
                 return None
             prev = dict(doc)
             doc.update(upd["$set"])
             return prev
+
+        def update_one(self, filt, upd):
+            doc = self.docs.get(filt["_id"])
+            if doc and "$set" in upd:
+                doc.update(upd["$set"])
 
     state = FakeStateCol()
     ledger = FakeLedgerCol(fail_commit=True)
@@ -353,3 +363,65 @@ def test_mongo_drop_mid_inference_and_idempotent_recovery(
     r2 = reconcile_pending_mongo_slots()
     assert r2 == {"ok": True, "reconciled": 0}
     assert state.doc["reserved_plus_committed_usd"] == pytest.approx(0.0005)
+
+
+def test_google_services_oauth_vault_and_auto_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+    import types
+
+    vault_store: dict[tuple[str, str], str] = {}
+
+    fake_ov = types.ModuleType("inneros_core_runtime.owner_vault")
+    fake_ov.save_owner_credential = lambda *, key, secret, category="general", label="", actor="RAFAEL": (
+        vault_store.__setitem__((category, key), secret) or {"ok": True, "vault_id": f"cred_{category}_{key}"}
+    )
+    fake_ov.get_owner_credential = lambda key, category="general", reveal=False: {
+        "value": vault_store.get((category, key), "")
+    }
+    import inneros_core_runtime
+    monkeypatch.setitem(sys.modules, "inneros_core_runtime.owner_vault", fake_ov)
+    monkeypatch.setattr(inneros_core_runtime, "owner_vault", fake_ov, raising=False)
+
+    fake_va = types.ModuleType("inneros_core_runtime.voice_auth")
+    fake_va._oauth_client_id = lambda: "client-123.apps.googleusercontent.com"
+    fake_va._oauth_client_secret = lambda: "secret-xyz"
+    fake_va._oauth_redirect_uri = lambda: "https://voz.pcdoctor.ai/api/voice/auth/google/callback"
+    fake_va._sign = lambda p: f"{p}.sig"
+    fake_va._unsign = lambda s: json.loads(s.rsplit(".", 1)[0]) if "." in s else None
+    monkeypatch.setitem(sys.modules, "inneros_core_runtime.voice_auth", fake_va)
+    monkeypatch.setattr(inneros_core_runtime, "voice_auth", fake_va, raising=False)
+
+    from inneros_core_runtime import google_services_oauth as gso
+
+    url = gso.build_google_services_consent_url("pcdoctorgye@gmail.com")
+    assert "access_type=offline" in url
+    assert "prompt=consent" in url
+    assert "login_hint=pcdoctorgye%40gmail.com" in url
+
+    class FakeResp:
+        def __init__(self, status_code: int, payload: dict):
+            self.status_code = status_code
+            self._payload = payload
+
+        def json(self) -> dict:
+            return self._payload
+
+    def fake_post(u, data=None, timeout=30.0):
+        if data.get("grant_type") == "authorization_code":
+            return FakeResp(200, {"access_token": "tok_1", "refresh_token": "ref_1", "expires_in": 10})
+        return FakeResp(200, {"access_token": "tok_refreshed", "expires_in": 3600})
+
+    def fake_get(u, headers=None, timeout=15.0):
+        return FakeResp(200, {"email": "pcdoctorgye@gmail.com"})
+
+    stored = gso.exchange_and_store_services_tokens("code_abc", http_post=fake_post, http_get=fake_get)
+    assert stored["ok"] is True
+    assert stored["has_refresh_token"] is True
+
+    # Force expiry in Vault and verify auto-refresh uses refresh_token
+    saved_bundle = json.loads(vault_store[("google_oauth_services", "pcdoctorgye@gmail.com_tokens")])
+    saved_bundle["expires_at"] = 1
+    vault_store[("google_oauth_services", "pcdoctorgye@gmail.com_tokens")] = json.dumps(saved_bundle)
+
+    refreshed = gso.get_valid_access_token("pcdoctorgye@gmail.com", http_post=fake_post)
+    assert refreshed == "tok_refreshed"

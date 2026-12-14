@@ -3391,6 +3391,23 @@ def voice_google_callback(
 
     if error:
         return RedirectResponse(f"/?auth=error&msg={quote(error)}", status_code=302)
+    try:
+        from inneros_core_runtime import google_services_oauth
+
+        svc_state = google_services_oauth.verify_services_oauth_state(state)
+    except Exception:
+        svc_state = None
+    if svc_state is not None and code:
+        from fastapi.responses import HTMLResponse
+
+        stored = google_services_oauth.exchange_and_store_services_tokens(
+            code,
+            account_hint=str(svc_state.get("account_hint") or "pcdoctorgye@gmail.com"),
+        )
+        return HTMLResponse(
+            f"<h2>Google Services OAuth autorizado</h2>"
+            f"<p>Cuenta: {stored['email']} · refresh_token en Owner Vault: {stored['has_refresh_token']}</p>"
+        )
     cookie_state = request.cookies.get("ralfia_oauth_state") or ""
     if not code or not state or not voice_auth.verify_oauth_state(state) or state != cookie_state:
         return RedirectResponse("/?auth=error&msg=invalid_oauth_state", status_code=302)
