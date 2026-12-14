@@ -123,10 +123,50 @@ def _init_budget_db(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE openai_usage_ledger ADD COLUMN status TEXT NOT NULL DEFAULT 'committed'")
 
 
+def _estimate_max_reservation_usd(
+    model_id: str,
+    prompt: str,
+    instructions: str,
+    max_output_tokens: int,
+) -> float:
+    est_input_tokens = max(256, (len(prompt or "") + len(instructions or "")) // 2 + 128)
+    capped_out = max(16, min(int(max_output_tokens), HARD_MAX_OUTPUT_TOKENS))
+    return estimate_cost_usd(model_id, est_input_tokens, capped_out)
+
+
+def _mongo_budget_handles():
+    if os.environ.get("INNEROS_OPENAI_BUDGET_BACKEND", "").strip().lower() == "sqlite":
+        return None, None
+    try:
+        from raphiia_openai import mongo_store
+        db = mongo_store.get_db()
+        return db["openai_responses_budget_state"], db["openai_responses_budget_ledger"]
+    except Exception:
+        return None, None
+
+
 def get_budget_status(db_path: Path | None = None) -> dict[str, Any]:
     max_usd = float(os.environ.get("INNEROS_OPENAI_MAX_USD", str(DEFAULT_MAX_USD)))
     max_calls = int(os.environ.get("INNEROS_OPENAI_MAX_CALLS_PER_DAY", str(DEFAULT_MAX_CALLS_PER_DAY)))
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    if db_path is None:
+        state_col, _ = _mongo_budget_handles()
+        if state_col is not None:
+            try:
+                doc = state_col.find_one({"_id": "global_budget"}) or {}
+                cum_usd = round(float(doc.get("reserved_plus_committed_usd", 0.0)), 8)
+                calls_today = int(doc.get("calls_today", 0)) if doc.get("day_utc") == today else 0
+                return {
+                    "backend": "mongo_shared",
+                    "cumulative_usd": cum_usd,
+                    "max_usd": max_usd,
+                    "remaining_usd": round(max(0.0, max_usd - cum_usd), 8),
+                    "calls_today": calls_today,
+                    "max_calls_per_day": max_calls,
+                    "remaining_calls_today": max(0, max_calls - calls_today),
+                }
+            except Exception:
+                pass
     path = _budget_db_path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with _DB_LOCK:
@@ -150,6 +190,7 @@ def get_budget_status(db_path: Path | None = None) -> dict[str, Any]:
         finally:
             conn.close()
     return {
+        "backend": "sqlite_local",
         "cumulative_usd": round(cum_usd, 8),
         "max_usd": max_usd,
         "remaining_usd": round(max(0.0, max_usd - cum_usd), 8),
@@ -159,11 +200,70 @@ def get_budget_status(db_path: Path | None = None) -> dict[str, Any]:
     }
 
 
-def _reserve_budget_slot(project: str, model: str, db_path: Path | None = None) -> int:
+def _reserve_budget_slot(
+    project: str,
+    model: str,
+    max_reserved_usd: float,
+    db_path: Path | None = None,
+) -> tuple[str, Any, float]:
     max_usd = float(os.environ.get("INNEROS_OPENAI_MAX_USD", str(DEFAULT_MAX_USD)))
     max_calls = int(os.environ.get("INNEROS_OPENAI_MAX_CALLS_PER_DAY", str(DEFAULT_MAX_CALLS_PER_DAY)))
     now = datetime.now(timezone.utc)
     today = now.strftime("%Y-%m-%d")
+    reserve_usd = round(max(0.0, float(max_reserved_usd)), 8)
+
+    if db_path is None:
+        state_col, ledger_col = _mongo_budget_handles()
+        if state_col is not None and ledger_col is not None:
+            try:
+                from pymongo import ReturnDocument
+
+                state_col.update_one(
+                    {"_id": "global_budget"},
+                    {"$setOnInsert": {"reserved_plus_committed_usd": 0.0, "day_utc": today, "calls_today": 0}},
+                    upsert=True,
+                )
+                state_col.update_one(
+                    {"_id": "global_budget", "day_utc": {"$ne": today}},
+                    {"$set": {"day_utc": today, "calls_today": 0}},
+                )
+                max_allowed_before = round(max_usd - reserve_usd, 8)
+                updated = state_col.find_one_and_update(
+                    {
+                        "_id": "global_budget",
+                        "day_utc": today,
+                        "calls_today": {"$lt": max_calls},
+                        "reserved_plus_committed_usd": {"$lte": max_allowed_before},
+                    },
+                    {"$inc": {"calls_today": 1, "reserved_plus_committed_usd": reserve_usd}},
+                    return_document=ReturnDocument.AFTER,
+                )
+                if updated is None:
+                    cur_state = state_col.find_one({"_id": "global_budget"}) or {}
+                    cur_usd = float(cur_state.get("reserved_plus_committed_usd", 0.0))
+                    cur_calls = int(cur_state.get("calls_today", 0))
+                    if cur_calls >= max_calls:
+                        raise BudgetExceededError(f"OpenAI shared daily call limit reached ({cur_calls} >= {max_calls})")
+                    raise BudgetExceededError(
+                        f"OpenAI shared cumulative budget exhausted ({cur_usd:.6f} + {reserve_usd:.6f} > {max_usd:.2f} USD)"
+                    )
+                ins = ledger_col.insert_one(
+                    {
+                        "ts_utc": now.isoformat(),
+                        "day_utc": today,
+                        "project": project,
+                        "provider": "openai_responses_api",
+                        "model": model,
+                        "estimated_cost_usd": reserve_usd,
+                        "status": "reserved",
+                    }
+                )
+                return "mongo", ins.inserted_id, reserve_usd
+            except BudgetExceededError:
+                raise
+            except Exception:
+                pass
+
     path = _budget_db_path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with _DB_LOCK:
@@ -184,10 +284,10 @@ def _reserve_budget_slot(project: str, model: str, db_path: Path | None = None) 
                     (today,),
                 ).fetchone()[0]
             )
-            if cum_usd >= max_usd:
+            if cum_usd + reserve_usd > max_usd:
                 conn.execute("ROLLBACK")
                 raise BudgetExceededError(
-                    f"OpenAI cumulative budget exhausted ({cum_usd:.6f} >= {max_usd:.2f} USD)"
+                    f"OpenAI cumulative budget exhausted ({cum_usd:.6f} + {reserve_usd:.6f} > {max_usd:.2f} USD)"
                 )
             if calls_today >= max_calls:
                 conn.execute("ROLLBACK")
@@ -199,13 +299,13 @@ def _reserve_budget_slot(project: str, model: str, db_path: Path | None = None) 
                 INSERT INTO openai_usage_ledger (
                     ts_utc, day_utc, project, provider, model, response_id,
                     input_tokens, output_tokens, total_tokens, estimated_cost_usd, latency_ms, status
-                ) VALUES (?, ?, ?, 'openai_responses_api', ?, NULL, 0, 0, 0, 0.0, 0.0, 'reserved')
+                ) VALUES (?, ?, ?, 'openai_responses_api', ?, NULL, 0, 0, 0, ?, 0.0, 'reserved')
                 """,
-                (now.isoformat(), today, project, model),
+                (now.isoformat(), today, project, model, reserve_usd),
             )
             row_id = int(cur.lastrowid)
             conn.execute("COMMIT")
-            return row_id
+            return "sqlite", row_id, reserve_usd
         except Exception:
             try:
                 conn.execute("ROLLBACK")
@@ -216,9 +316,40 @@ def _reserve_budget_slot(project: str, model: str, db_path: Path | None = None) 
             conn.close()
 
 
-def _commit_budget_slot(row_id: int, record: dict[str, Any], db_path: Path | None = None) -> None:
-    path = _budget_db_path(db_path)
+def _commit_budget_slot(
+    slot_ref: tuple[str, Any, float],
+    record: dict[str, Any],
+    db_path: Path | None = None,
+) -> None:
+    backend, row_id, reserved_usd = slot_ref
     usage = record.get("usage") or {}
+    actual_usd = float(record.get("estimated_cost_usd", 0.0))
+    if backend == "mongo":
+        state_col, ledger_col = _mongo_budget_handles()
+        if state_col is not None and ledger_col is not None:
+            delta = round(actual_usd - reserved_usd, 8)
+            if delta != 0.0:
+                state_col.update_one({"_id": "global_budget"}, {"$inc": {"reserved_plus_committed_usd": delta}})
+            ledger_col.update_one(
+                {"_id": row_id},
+                {
+                    "$set": {
+                        "ts_utc": record["ts_utc"],
+                        "project": record.get("project", "living-lab"),
+                        "model": record["model"],
+                        "response_id": record.get("response_id"),
+                        "input_tokens": int(usage.get("input_tokens", 0)),
+                        "output_tokens": int(usage.get("output_tokens", 0)),
+                        "total_tokens": int(usage.get("total_tokens", 0)),
+                        "estimated_cost_usd": actual_usd,
+                        "latency_ms": float(record.get("latency_ms", 0.0)),
+                        "status": "committed",
+                    }
+                },
+            )
+            return
+
+    path = _budget_db_path(db_path)
     with _DB_LOCK:
         conn = sqlite3.connect(str(path), timeout=15)
         try:
@@ -238,7 +369,7 @@ def _commit_budget_slot(row_id: int, record: dict[str, Any], db_path: Path | Non
                     int(usage.get("input_tokens", 0)),
                     int(usage.get("output_tokens", 0)),
                     int(usage.get("total_tokens", 0)),
-                    float(record.get("estimated_cost_usd", 0.0)),
+                    actual_usd,
                     float(record.get("latency_ms", 0.0)),
                     row_id,
                 ),
@@ -248,7 +379,18 @@ def _commit_budget_slot(row_id: int, record: dict[str, Any], db_path: Path | Non
             conn.close()
 
 
-def _release_budget_slot(row_id: int, db_path: Path | None = None) -> None:
+def _release_budget_slot(slot_ref: tuple[str, Any, float], db_path: Path | None = None) -> None:
+    backend, row_id, reserved_usd = slot_ref
+    if backend == "mongo":
+        state_col, ledger_col = _mongo_budget_handles()
+        if state_col is not None and ledger_col is not None:
+            state_col.update_one(
+                {"_id": "global_budget"},
+                {"$inc": {"calls_today": -1, "reserved_plus_committed_usd": -reserved_usd}},
+            )
+            ledger_col.delete_one({"_id": row_id, "status": "reserved"})
+            return
+
     path = _budget_db_path(db_path)
     with _DB_LOCK:
         conn = sqlite3.connect(str(path), timeout=15)
@@ -355,7 +497,15 @@ def call_qwen_local(
     model: str | None = None,
     timeout: int = 30,
 ) -> dict[str, Any]:
-    url = (qwen_url or os.environ.get("INNEROS_QWEN_URL", DEFAULT_QWEN_URL)).strip()
+    urls = (
+        [qwen_url.strip()]
+        if qwen_url
+        else (
+            [os.environ["INNEROS_QWEN_URL"].strip()]
+            if os.environ.get("INNEROS_QWEN_URL")
+            else [DEFAULT_QWEN_URL, "http://127.0.0.1:8000/v1/chat/completions"]
+        )
+    )
     model_id = (model or os.environ.get("INNEROS_QWEN_MODEL", DEFAULT_QWEN_MODEL)).strip()
     capped = max(16, min(int(max_tokens), HARD_MAX_OUTPUT_TOKENS))
     payload = {
@@ -368,14 +518,23 @@ def call_qwen_local(
         "max_tokens": capped,
     }
     t0 = time.monotonic()
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
+    last_exc: Exception | None = None
+    data = None
+    for url in urls:
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            break
+        except Exception as exc:
+            last_exc = exc
+    if data is None:
+        raise last_exc or RuntimeError("Qwen local unavailable")
     latency_ms = round((time.monotonic() - t0) * 1000.0, 2)
     text = data["choices"][0]["message"]["content"]
     usage = data.get("usage") or {}
@@ -425,7 +584,8 @@ def call_openai_responses(
         raise MissingOpenAIKeyError(
             "OpenAI API key not found in Owner Vault (category='openai', key='api_key') or OPENAI_API_KEY env."
         )
-    slot_id = _reserve_budget_slot(project, model_id, budget_db_path)
+    max_reserved_usd = _estimate_max_reservation_usd(model_id, prompt, instructions, max_output_tokens)
+    slot_ref = _reserve_budget_slot(project, model_id, max_reserved_usd, budget_db_path)
     capped = max(16, min(int(max_output_tokens), HARD_MAX_OUTPUT_TOKENS))
     payload = {
         "model": model_id,
@@ -451,7 +611,7 @@ def call_openai_responses(
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
     except Exception:
-        _release_budget_slot(slot_id, budget_db_path)
+        _release_budget_slot(slot_ref, budget_db_path)
         raise
     latency_ms = round((time.monotonic() - t0) * 1000.0, 2)
     usage = data.get("usage") or {}
@@ -473,10 +633,10 @@ def call_openai_responses(
         },
         "latency_ms": latency_ms,
         "estimated_cost_usd": cost_usd,
-        "_reserved_slot_id": slot_id,
+        "reserved_max_usd": max_reserved_usd,
     }
     _commit_budget_slot(
-        slot_id,
+        slot_ref,
         {
             "ts_utc": datetime.now(timezone.utc).isoformat(),
             "project": project,

@@ -219,3 +219,63 @@ def test_central_resource_overview_has_all_providers_and_no_secrets(
         assert required_keys.issubset(row.keys())
         assert "sk-" not in str(row)
         assert "AIza" not in str(row)
+
+
+def test_max_cost_prereservation_and_reconciliation_under_concurrency(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-redacted-only")
+    # Tight USD cap: max reservation for gpt-4.1 (~$0.002+ per call with max_output_tokens=256) allows at most 1 call.
+    monkeypatch.setenv("INNEROS_OPENAI_MAX_USD", "0.004")
+    monkeypatch.setenv("INNEROS_OPENAI_MAX_CALLS_PER_DAY", "100")
+    db_file = tmp_path / "usd_cap.db"
+    log_file = tmp_path / "usd_cap.jsonl"
+
+    def slow_fake_transport(req, timeout: int) -> dict:
+        import time
+        time.sleep(0.05)
+        return {
+            "id": "resp_usd_cap",
+            "model": "gpt-4.1",
+            "output_text": "ok",
+            "usage": {"input_tokens": 50, "output_tokens": 10, "total_tokens": 60},
+        }
+
+    def worker(i: int) -> str:
+        try:
+            assist_dev(
+                f"prompt {i}",
+                escalate=True,
+                openai_model="gpt-4.1",
+                max_output_tokens=256,
+                transport=slow_fake_transport,
+                usage_log_path=log_file,
+                budget_db_path=db_file,
+            )
+            return "ok"
+        except BudgetExceededError:
+            return "blocked"
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        outcomes = list(pool.map(worker, range(6)))
+
+    assert outcomes.count("ok") == 1
+    assert outcomes.count("blocked") == 5
+    # Reconciled actual cost is much smaller than reserved max
+    status = get_budget_status(db_file)
+    assert status["cumulative_usd"] < 0.001
+    assert status["max_usd"] == 0.004
+    assert status["max_calls_per_day"] == 100
+
+
+def test_reversible_mongo_failover_to_sqlite_and_configurable_20_usd(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("INNEROS_OPENAI_MAX_USD", "20")
+    monkeypatch.setenv("INNEROS_OPENAI_MAX_CALLS_PER_DAY", "100")
+    monkeypatch.setenv("INNEROS_OPENAI_BUDGET_DB", str(tmp_path / "fallback.db"))
+    monkeypatch.setattr("inneros_core_runtime.openai_responses_provider._mongo_budget_handles", lambda: (None, None))
+    status = get_budget_status()
+    assert status["backend"] == "sqlite_local"
+    assert status["max_usd"] == 20.0
+    assert status["max_calls_per_day"] == 100
