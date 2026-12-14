@@ -1159,18 +1159,31 @@ def execute_dev_assist_with_selector(
     escalate: bool = False,
     max_output_tokens: int = 256,
     project: str = "dev-swarm",
+    agent_id: str | None = None,
 ) -> dict[str, Any]:
     """Execute Dev Swarm assistance: Qwen AMD first, explicit OpenAI escalation for premium/complex tasks."""
     from inneros_core_runtime.openai_responses_provider import assist_dev
 
+    full_prompt = prompt
+    canonical_digest = None
+    if agent_id:
+        from inneros_core_runtime.agents.canonical_profiles import build_executor_instructions, instructions_digest
+
+        full_prompt = f"{build_executor_instructions(agent_id)}\n\n{prompt}"
+        canonical_digest = instructions_digest(agent_id)
+
     explicit_escalation = escalate or task_type in {"design_premium", "visual_review", "complex_programming"}
-    return assist_dev(
-        prompt,
+    res = assist_dev(
+        full_prompt,
         project=project,
         escalate=explicit_escalation,
         openai_model=preferred_model,
         max_output_tokens=max_output_tokens,
     )
+    if canonical_digest is not None:
+        res["canonical_agent_id"] = agent_id
+        res["instructions_sha256"] = canonical_digest
+    return res
 
 
 @guard_local_inference

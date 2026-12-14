@@ -1,11 +1,12 @@
 """Canonical agent profile, instruction, and A2A Agent Card generator for InnerOS.
 
-Derives runtime instructions and A2A Agent Cards from a single canonical source
-(AGENT_CATALOG + POOL_RUNNERS + metadata), keeping personality, permissions,
-memory, and execution policy cleanly separated without exposing secrets.
+Recovers real specialized personalities, tasks, tools, and procedures from
+agents_pool/* (YAML + README) and merges them with AGENT_CATALOG + POOL_RUNNERS
+into one canonical, versioned profile per agent without exposing secrets.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 from typing import Any
@@ -24,11 +25,69 @@ _STATIC_A2A_AGENTS: dict[str, dict[str, str]] = {
 _SENSITIVE_MARKERS = ("sk-", "aiza", "ntn_", "secret", "password", "token")
 
 
-def _pool_dir_map() -> dict[str, str]:
+def _pool_dir_map() -> dict[str, Path]:
     root = Path(os.getenv("INNEROS_AGENTS_POOL", str(Path(__file__).resolve().parents[3] / "agents_pool")))
     if not root.is_dir():
         return {}
-    return {p.name.split("_")[0].upper(): p.name for p in root.iterdir() if p.is_dir()}
+    return {p.name.split("_")[0].upper(): p for p in root.iterdir() if p.is_dir()}
+
+
+def _load_pool_specialty(pool_dir: Path | None) -> dict[str, Any]:
+    """Recover specialized personality, mcp_tools, tasks, and README procedures from agents_pool."""
+    if pool_dir is None or not pool_dir.is_dir():
+        return {"mcp_tools": [], "tasks": [], "readme_summary": "", "entrypoint": ""}
+    try:
+        import yaml  # type: ignore
+    except Exception:
+        yaml = None
+
+    mcp_tools: list[str] = []
+    entrypoint = ""
+    tasks: list[dict[str, str]] = []
+
+    agent_yaml = pool_dir / "config" / "agent.yaml"
+    if agent_yaml.is_file() and yaml is not None:
+        try:
+            data = yaml.safe_load(agent_yaml.read_text(encoding="utf-8", errors="replace")) or {}
+            if isinstance(data, dict):
+                for _k, body in data.items():
+                    if isinstance(body, dict):
+                        entrypoint = str(body.get("entrypoint") or entrypoint)
+                        tools = body.get("mcp_tools") or []
+                        if isinstance(tools, list):
+                            mcp_tools.extend(str(t) for t in tools if str(t).strip())
+        except Exception:
+            pass
+
+    tasks_yaml = pool_dir / "config" / "tasks.yaml"
+    if tasks_yaml.is_file() and yaml is not None:
+        try:
+            tdata = yaml.safe_load(tasks_yaml.read_text(encoding="utf-8", errors="replace")) or {}
+            if isinstance(tdata, dict):
+                for tname, tbody in tdata.items():
+                    if isinstance(tbody, dict):
+                        tasks.append(
+                            {
+                                "name": str(tname),
+                                "description": " ".join(str(tbody.get("description") or "").split())[:240],
+                                "expected_output": " ".join(str(tbody.get("expected_output") or "").split())[:160],
+                            }
+                        )
+        except Exception:
+            pass
+
+    readme = pool_dir / "README.md"
+    readme_summary = ""
+    if readme.is_file():
+        lines = [ln.strip() for ln in readme.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()]
+        readme_summary = " | ".join(lines[:6])[:320]
+
+    return {
+        "mcp_tools": sorted(set(mcp_tools)),
+        "tasks": tasks,
+        "readme_summary": readme_summary,
+        "entrypoint": entrypoint,
+    }
 
 
 def _runner_keys() -> set[str]:
@@ -51,8 +110,10 @@ def build_canonical_profile(agent_id: str) -> dict[str, Any]:
     meta = cat or static_meta or {}
     runners = _runner_keys()
     pools = _pool_dir_map()
+    pool_dir = pools.get(norm)
+    specialty = _load_pool_specialty(pool_dir)
     has_runner = norm in runners
-    has_pool = norm in pools
+    has_pool = pool_dir is not None
 
     if norm == "AG-25":
         executor_type = "orchestrator_ralfia_dispatch"
@@ -67,6 +128,16 @@ def build_canonical_profile(agent_id: str) -> dict[str, Any]:
     role = str(meta.get("role") or "InnerOS agent")
     domain = str(meta.get("domain") or "platform")
 
+    task_lines = "; ".join(f"{t['name']}: {t['description']}" for t in specialty["tasks"][:3])
+    specialized_parts = [f"You are {display_name} ({norm}), specialized in: {role} (domain: {domain})."]
+    if specialty["readme_summary"]:
+        specialized_parts.append(f"Procedures: {specialty['readme_summary']}.")
+    if task_lines:
+        specialized_parts.append(f"Tasks: {task_lines}.")
+    specialized_parts.append(
+        "Keep deterministic runners deterministic; invoke Qwen AMD reasoning only when diagnosis/synthesis is required. Never expose secrets."
+    )
+
     return {
         "schema": "inneros.agent_profile.v1",
         "agent_id": norm,
@@ -76,20 +147,19 @@ def build_canonical_profile(agent_id: str) -> dict[str, Any]:
             "role": role,
             "domain": domain,
             "is_root_orchestrator": norm == "AG-25",
-            "pool_dir": pools.get(norm),
+            "pool_dir": pool_dir.name if pool_dir else None,
+            "entrypoint": specialty["entrypoint"],
         },
         "personality": {
-            "tone": "concise, evidence-based, deterministic",
-            "instructions": (
-                f"You are {display_name} ({norm}), responsible for: {role} (domain: {domain}). "
-                "Operate local-first on Qwen AMD, verify real outputs before claiming PASS, "
-                "and never expose secrets, tokens, or private user data."
-            ),
-            "historical_yaml_only": has_pool,
+            "tone": "specialized, evidence-based, deterministic-first",
+            "instructions": " ".join(specialized_parts),
+            "recovered_from_agents_pool": has_pool,
+            "tasks": specialty["tasks"],
         },
         "permissions": {
             "entry_tool": meta.get("entry_tool") or "invoke_agent",
             "mcp_profile": meta.get("mcp_profile") or "chatgpt_compact",
+            "mcp_tools": specialty["mcp_tools"],
             "task_kind": meta.get("task_kind"),
             "allow_external_escalation": False,
             "allow_prod_mutation": False,
@@ -116,11 +186,16 @@ def build_executor_instructions(agent_id: str) -> str:
     pers = prof["personality"]
     perm = prof["permissions"]
     exe = prof["execution_policy"]
+    tools = ",".join(perm["mcp_tools"][:8]) or perm["entry_tool"]
     return (
         f"[{ident['agent_id']} · {ident['display_name']}] {pers['instructions']} "
-        f"Entry={perm['entry_tool']} | Profile={perm['mcp_profile']} | "
+        f"Tools=[{tools}] | Profile={perm['mcp_profile']} | "
         f"Executor={exe['executor_type']} | Model={exe['default_model']} (local_first={exe['local_first']})."
     )
+
+
+def instructions_digest(agent_id: str) -> str:
+    return hashlib.sha256(build_executor_instructions(agent_id).encode("utf-8")).hexdigest()[:16]
 
 
 def build_canonical_a2a_card(agent_id: str, protocol_version: str = "1.0", bridge_version: str = "1.2.0") -> dict[str, Any]:
@@ -146,6 +221,7 @@ def build_canonical_a2a_card(agent_id: str, protocol_version: str = "1.0", bridg
             "local_first": True,
             "root_orchestrator": ident["is_root_orchestrator"],
             "canonical_schema": prof["schema"],
+            "recovered_from_agents_pool": prof["personality"]["recovered_from_agents_pool"],
         },
     }
     serialized = str(card).lower()
@@ -169,7 +245,7 @@ def audit_all_agents(a2a_ids: list[str] | None = None) -> list[dict[str, Any]]:
                 "domain": prof["identity"]["domain"],
                 "executor_type": prof["execution_policy"]["executor_type"],
                 "has_pool_runner": prof["execution_policy"]["has_pool_runner"],
-                "historical_yaml_only": prof["personality"]["historical_yaml_only"],
+                "recovered_from_agents_pool": prof["personality"]["recovered_from_agents_pool"],
                 "default_model": prof["execution_policy"]["default_model"],
                 "mcp_profile": prof["permissions"]["mcp_profile"],
             }

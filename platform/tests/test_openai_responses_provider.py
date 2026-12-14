@@ -453,10 +453,30 @@ def test_canonical_profile_card_and_openai_agents_adapter(tmp_path: Path, monkey
     assert len(rows) >= 60
 
     monkeypatch.setattr(oaa, "_agents_collection", lambda: None)
-    reg = oaa.register_or_update_agent_definition("AG-45", sync_external_conversation=False)
+    reg = oaa.register_or_update_agent_definition("AG-45", sync_external=False)
     assert reg["ok"] is True
     assert reg["definition"]["inneros_agent_id"] == "AG-45"
     assert reg["definition"]["execution_mode"] == "self_hosted"
+
+    # Only AG-45 is allowlisted for external Agents API
+    with pytest.raises(PermissionError):
+        oaa.register_or_update_agent_definition("AG-01", sync_external=False)
+
+    # Self-hosted session spec enforces isolated workspace and requires owner_authorized=True
+    spec = oaa.prepare_self_hosted_session_spec(
+        "AG-45",
+        "/home/rlopez/inneros/inneros_core/var/local_execution/worktrees/Rafa-Innerchispa__innerops-agentic-platform/antigravity__openai-responses-dev-20261211",
+    )
+    assert spec["beta_header"] == "agents=v1"
+    assert spec["payload"]["environment"]["type"] == "self_hosted"
+    with pytest.raises(ValueError):
+        oaa.prepare_self_hosted_session_spec("AG-45", "/etc")
+    with pytest.raises(PermissionError):
+        oaa.start_self_hosted_session(
+            "AG-45",
+            "/home/rlopez/inneros/inneros_core/var/local_execution/worktrees/Rafa-Innerchispa__innerops-agentic-platform/antigravity__openai-responses-dev-20261211",
+            owner_authorized=False,
+        )
 
     monkeypatch.setattr(
         oaa,

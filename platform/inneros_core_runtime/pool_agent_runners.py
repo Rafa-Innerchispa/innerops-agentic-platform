@@ -432,6 +432,18 @@ def invoke_agent(agent_id: str, message: str = "", *, dry_run: bool = True) -> d
     runners = get_runner_registry()
     if aid not in runners:
         return {"ok": False, "error": "unknown_agent", "agent_id": aid, "available": sorted(runners.keys())}
+    canonical_meta: dict[str, Any] = {}
+    try:
+        from inneros_core_runtime.agents.canonical_profiles import build_executor_instructions, instructions_digest
+
+        _instr = build_executor_instructions(aid)
+        canonical_meta = {
+            "canonical_profile_loaded": True,
+            "instructions_sha256": instructions_digest(aid),
+            "instructions_preview": _instr[:160],
+        }
+    except Exception:
+        canonical_meta = {"canonical_profile_loaded": False}
     # Ping rápido: invoke vacío + dry_run → no ejecutar ciclos pesados (guardian, health watch, Ollama)
     if dry_run and not (message or "").strip():
         from raphiia_openai.agents.agent_catalog import get_catalog_entry
@@ -444,11 +456,15 @@ def invoke_agent(agent_id: str, message: str = "", *, dry_run: bool = True) -> d
             "role": meta.get("role", ""),
             "entry_tool": meta.get("entry_tool"),
             "hint": "Pasa message para ejecución completa",
+            **canonical_meta,
         }
     try:
-        return runners[aid](message=message, dry_run=dry_run)
+        out = runners[aid](message=message, dry_run=dry_run)
+        if isinstance(out, dict):
+            out.update(canonical_meta)
+        return out
     except Exception as exc:
-        return {"ok": False, "agent_id": aid, "error": str(exc)}
+        return {"ok": False, "agent_id": aid, "error": str(exc), **canonical_meta}
 
 
 # --- AG-45 structured local-dev fanout v2 (2026-08-23) ---
