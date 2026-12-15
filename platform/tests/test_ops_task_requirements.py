@@ -100,13 +100,26 @@ def test_reply_without_p_header_becomes_amendment_not_new_task():
 def test_inbox_consumer_ack_semantics():
     from scripts import cursor_ops_inbox_consumer as consumer
 
-    with patch.object(consumer.am, "poll_agent_inbox", return_value={"messages": [], "count": 0, "acknowledged": ["m1"]}):
-        with patch.object(consumer.cep, "register_cursor_consumer_heartbeat", return_value={"ok": True}):
-            with patch.object(consumer.cep, "read_inbox_consumer_liveness", return_value={"active": True}):
-                with patch.object(consumer.cep, "read_session_liveness", return_value={"active": False}):
-                    with patch.object(consumer.cep, "classify_cursor_execution", return_value={}):
-                        out = consumer.run(limit=5)
+    hb = patch.object(consumer.cep, "register_cursor_consumer_heartbeat", return_value={"ok": True})
+    live = patch.object(consumer.cep, "read_inbox_consumer_liveness", return_value={"active": True})
+    ide = patch.object(consumer.cep, "read_session_liveness", return_value={"active": False})
+    cls = patch.object(consumer.cep, "classify_cursor_execution", return_value={})
+
+    with patch.object(consumer.am, "list_agent_messages", return_value={"messages": [], "count": 0}) as listed:
+        with hb, live, ide, cls:
+            out = consumer.run(limit=5)
     sem = out["delivery_semantics"]
-    assert sem["message_read_ack"] is True
+    assert sem["message_read_ack"] is False
     assert sem["task_work_done"] is False
     assert sem["requirements_applied"] is False
+    listed.assert_called_once()
+
+    with patch.object(
+        consumer.am, "poll_agent_inbox", return_value={"messages": [], "count": 0, "acknowledged": ["m1"]}
+    ) as polled:
+        with hb, live, ide, cls:
+            out_legacy = consumer.run(limit=5, ack_open=True)
+    sem_legacy = out_legacy["delivery_semantics"]
+    assert sem_legacy["message_read_ack"] is True
+    assert sem_legacy["task_work_done"] is False
+    polled.assert_called_once()

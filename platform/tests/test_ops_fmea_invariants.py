@@ -36,7 +36,7 @@ def _ack_not_done():
             with patch.object(inbox.cep, "read_inbox_consumer_liveness", return_value={"active": True}):
                 with patch.object(inbox.cep, "read_session_liveness", return_value={"active": False}):
                     with patch.object(inbox.cep, "classify_cursor_execution", return_value={}):
-                        out = inbox.run(limit=1)
+                        out = inbox.run(limit=1, ack_open=True)
     sem = out["delivery_semantics"]
     return sem["message_read_ack"] and not sem["task_work_done"]
 

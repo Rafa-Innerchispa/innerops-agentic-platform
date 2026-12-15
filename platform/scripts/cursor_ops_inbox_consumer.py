@@ -19,7 +19,7 @@ from inneros_core_runtime import cursor_execution_plane as cep
 from inneros_core_runtime.memory import agent_messages as am
 
 
-def run(*, limit: int = 20, ack_open: bool = True) -> dict:
+def run(*, limit: int = 20, ack_open: bool = False) -> dict:
     if ack_open:
         polled = am.poll_agent_inbox(agent="cursor", limit=limit, auto_ack=True)
         acks = polled.get("acknowledged") or []
@@ -57,9 +57,13 @@ def run(*, limit: int = 20, ack_open: bool = True) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Cursor inbox consumer (ACK + authentic heartbeat)")
     parser.add_argument("--limit", type=int, default=20)
-    parser.add_argument("--no-ack", action="store_true")
+    parser.add_argument(
+        "--ack-open",
+        action="store_true",
+        help="ACK mensajes open (solo consumidor legacy; sesión interactiva debe usar auto_ack=false)",
+    )
     args = parser.parse_args()
-    out = run(limit=max(1, min(args.limit, 100)), ack_open=not args.no_ack)
+    out = run(limit=max(1, min(args.limit, 100)), ack_open=args.ack_open)
     print(json.dumps(out, indent=2, default=str))
     return 0 if out.get("delivery_active") else 2
 
