@@ -31,6 +31,24 @@ def _fernet() -> Fernet:
     if not raw and KEY_FILE.is_file():
         raw = KEY_FILE.read_text(encoding="utf-8").strip()
     if not raw:
+        # Generating a fresh key here silently orphaned every secret already
+        # stored: the old ciphertexts stay in Mongo, _decrypt() swallows the
+        # InvalidToken and returns "", and the caller reports "not found" or an
+        # empty value. That is exactly the "sometimes the keys are not there"
+        # symptom. A missing key file with an existing vault is data loss, not a
+        # first run, so refuse instead of quietly rotating the key.
+        existing = 0
+        try:
+            existing = mongo_store.get_db()[COL].count_documents({})
+        except Exception:
+            existing = 0
+        if existing > 0:
+            raise RuntimeError(
+                "owner_vault_master_key_missing: "
+                f"{existing} encrypted secrets exist but {KEY_FILE} is gone. "
+                "Restore the key from backup; generating a new one would make "
+                "every stored credential permanently unreadable."
+            )
         raw = Fernet.generate_key().decode("ascii")
         KEY_FILE.write_text(raw, encoding="utf-8")
         KEY_FILE.chmod(0o600)
@@ -109,7 +127,36 @@ def _decrypt(blob: str) -> str:
     try:
         return _fernet().decrypt(blob.encode("ascii")).decode("utf-8")
     except InvalidToken:
+        # Returning "" here made a wrong-key failure indistinguishable from "no
+        # secret stored", so callers reported the key as absent when it was
+        # actually present and undecryptable. Callers that need to tell the two
+        # apart must use decrypt_checked(); plain _decrypt keeps the old
+        # behaviour of yielding an empty string.
         return ""
+    except RuntimeError:
+        # Master key missing while a vault exists: do not mask it as empty.
+        raise
+
+
+def decrypt_checked(blob: str) -> dict[str, Any]:
+    """Decrypt a stored secret and say exactly why it failed, if it did.
+
+    Distinguishes "no ciphertext", "master key missing" and "wrong master key"
+    so a credential lookup can report a real cause instead of looking empty.
+    """
+    raw = str(blob or "").strip()
+    if not raw:
+        return {"ok": False, "error": "empty_ciphertext"}
+    try:
+        return {"ok": True, "secret": _fernet().decrypt(raw.encode("ascii")).decode("utf-8")}
+    except InvalidToken:
+        return {
+            "ok": False,
+            "error": "master_key_mismatch",
+            "detail": "ciphertext present but not decryptable with the current vault key",
+        }
+    except RuntimeError as exc:
+        return {"ok": False, "error": "master_key_missing", "detail": str(exc)[:200]}
 
 
 def get_owner_credential(
@@ -139,7 +186,12 @@ def get_owner_credential(
         "updated_at": doc.get("updated_at"),
     }
     if reveal:
-        out["secret"] = _decrypt(str(doc.get("encrypted_secret") or ""))
+        dec = decrypt_checked(str(doc.get("encrypted_secret") or ""))
+        out["secret"] = dec.get("secret") or ""
+        if not dec.get("ok"):
+            out["ok"] = False
+            out["error"] = dec.get("error")
+            out["detail"] = dec.get("detail")
     return out
 
 

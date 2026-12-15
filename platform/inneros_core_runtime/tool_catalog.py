@@ -4614,6 +4614,8 @@ _OWNER_VAULT_TOOL_NAMES = [
     "owner_vault_store_secret",
     "owner_vault_secret_status",
     "owner_vault_materialize_project_env",
+    "owner_vault_get_secret",
+    "owner_vault_health",
 ]
 for _owner_vault_tool_name in _OWNER_VAULT_TOOL_NAMES:
     if _owner_vault_tool_name not in ALL_MCP_TOOL_NAMES:

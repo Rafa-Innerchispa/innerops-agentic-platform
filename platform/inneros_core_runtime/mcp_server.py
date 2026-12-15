@@ -7947,6 +7947,96 @@ def owner_vault_summary(actor: str = "RAFAEL") -> dict[str, Any]:
 
 
 @mcp.tool
+def owner_vault_get_secret(category: str, key: str, reason: str = "", actor: str = "RAFAEL") -> dict[str, Any]:
+    """Devuelve el valor de UN secreto del owner, para cuando lo necesitas a mano.
+
+    Deliberadamente distinto de list/status: aquí sí sale el plaintext, así que
+    queda auditado con motivo, actor y hora. Solo para el owner. Si el secreto
+    existe pero no descifra, lo dice explícitamente en vez de devolver vacío.
+    """
+    from inneros_core_runtime import owner_vault
+
+    res = owner_vault.get_owner_credential(key=key, category=category, reveal=True, actor=actor)
+    try:
+        from inneros_core_runtime import mongo_store
+
+        mongo_store.get_db()["ralfia_owner_vault_access_log"].insert_one(
+            {
+                "at": owner_vault._now(),
+                "actor": actor,
+                "category": (category or "").strip().lower(),
+                "key": (key or "").strip().lower(),
+                "reason": (reason or "")[:300],
+                "ok": bool(res.get("ok")),
+                "error": res.get("error"),
+            }
+        )
+    except Exception:
+        pass
+    if res.get("ok"):
+        return {
+            "ok": True,
+            "category": res.get("category"),
+            "key": res.get("key"),
+            "label": res.get("label"),
+            "secret": res.get("secret"),
+            "updated_at": res.get("updated_at"),
+            "warning": "plaintext devuelto al owner; no lo pegues en chats compartidos ni en logs",
+        }
+    return {
+        "ok": False,
+        "category": category,
+        "key": key,
+        "error": res.get("error"),
+        "detail": res.get("detail"),
+        "hint": (
+            "not_found = nunca se guardó. master_key_mismatch = existe pero la clave "
+            "maestra cambió. master_key_missing = falta vault.key."
+        ),
+    }
+
+
+@mcp.tool
+def owner_vault_health(actor: str = "RAFAEL") -> dict[str, Any]:
+    """Diagnóstico del vault: cuántos secretos descifran de verdad y si la clave está respaldada."""
+    from inneros_core_runtime import mongo_store, owner_vault
+
+    if actor.upper() != "RAFAEL":
+        return {"ok": False, "error": "owner_only"}
+    db = mongo_store.get_db()
+    rows = list(db[owner_vault.COL].find({}, {"_id": 0, "key": 1, "category": 1, "encrypted_secret": 1}))
+    ok = 0
+    broken: list[dict[str, str]] = []
+    empty = 0
+    for r in rows:
+        blob = str(r.get("encrypted_secret") or "")
+        if not blob:
+            empty += 1
+            continue
+        dec = owner_vault.decrypt_checked(blob)
+        if dec.get("ok"):
+            ok += 1
+        else:
+            broken.append({"category": str(r.get("category")), "key": str(r.get("key")), "error": str(dec.get("error"))})
+    key_file = owner_vault.KEY_FILE
+    return {
+        "ok": not broken and key_file.is_file(),
+        "total": len(rows),
+        "decryptable": ok,
+        "undecryptable": broken[:50],
+        "undecryptable_count": len(broken),
+        "empty_ciphertext": empty,
+        "key_file": str(key_file),
+        "key_file_present": key_file.is_file(),
+        "key_file_perms": oct(key_file.stat().st_mode) if key_file.is_file() else None,
+        "advice": (
+            "Si key_file_present es false y total > 0, los secretos son ilegibles: "
+            "restaura vault.key desde respaldo antes de escribir nada nuevo."
+        ),
+    }
+
+
+@mcp.tool
 def upsert_project_dossier(
     project_id: str,
     summary: str = "",
