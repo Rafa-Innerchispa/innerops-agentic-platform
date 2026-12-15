@@ -36,6 +36,7 @@ CLAIM_STATUSES = frozenset(
         "awaiting_codex_claim",
         "awaiting_antigravity_claim",
         "awaiting_gemini_claim",
+        "awaiting_chatgpt_claim",
         "awaiting_ide_claim",
         "waiting_for_model_binding",
         "blocked",
