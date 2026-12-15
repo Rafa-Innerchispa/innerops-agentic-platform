@@ -82,10 +82,28 @@ def _parse_documento_seq(documento: str | None) -> int:
         return 0
 
 
+def _resolve_key() -> str:
+    """La clave de PC Doctor: entorno, luego vault, luego el settings de import.
+
+    CONTIFICO_API_KEY se congela al importar el módulo, así que un proceso que
+    arrancó antes de configurar el .env se queda con la cadena vacía para
+    siempre. El vault es la fuente que sobrevive reinicios y rebuilds.
+    """
+    try:
+        from inneros_core_runtime import contifico_entities as _ce
+
+        key = _ce.entity_api_key(_ce.PCDOCTOR)
+        if key:
+            return key
+    except Exception:
+        pass
+    return (CONTIFICO_API_KEY or "").strip()
+
+
 def _headers() -> dict[str, str]:
-    key = (CONTIFICO_API_KEY or "").strip()
+    key = _resolve_key()
     if not key:
-        raise ValueError("CONTIFICO_API_KEY no configurado en .env")
+        raise ValueError("CONTIFICO_API_KEY no configurado (ni en .env ni en el owner vault)")
     return {"Authorization": key, "Accept": "application/json"}
 
 
@@ -109,9 +127,13 @@ def _get(path: str, *, page: int = 1, size: int = 50, extra: dict[str, Any] | No
 
 
 def get_contifico_status() -> dict[str, Any]:
-    key = (CONTIFICO_API_KEY or "").strip()
+    key = _resolve_key()
     if not key:
-        return {"ok": False, "configured": False, "message": "Falta CONTIFICO_API_KEY"}
+        return {
+            "ok": False,
+            "configured": False,
+            "message": "Falta CONTIFICO_API_KEY (revisa el owner vault, categoría contifico)",
+        }
     try:
         probe = _get("/banco/cuenta/", page=1, size=1)
         return {
@@ -119,13 +141,23 @@ def get_contifico_status() -> dict[str, Any]:
             "configured": True,
             "connected": probe.get("ok", False),
             "api_base": CONTIFICO_API_BASE,
-            "company_token_set": bool((CONTIFICO_COMPANY_TOKEN or "").strip()),
+            "key_source": "owner_vault" if not (CONTIFICO_API_KEY or "").strip() else "env",
+            "company_token_set": bool(_resolve_token()),
             "module": "MOD-CONTIFICO",
             "mode": "read_only_phase_1",
             "readable_endpoints": list(READ_ENDPOINTS.keys()),
         }
     except Exception as exc:
         return {"ok": False, "configured": True, "connected": False, "error": str(exc)}
+
+
+def _resolve_token() -> str:
+    try:
+        from inneros_core_runtime import contifico_entities as _ce
+
+        return _ce.entity_pos_token(_ce.PCDOCTOR)
+    except Exception:
+        return (CONTIFICO_COMPANY_TOKEN or "").strip()
 
 
 def list_contifico_cuentas_contables(page: int = 1, size: int = 100) -> dict[str, Any]:
