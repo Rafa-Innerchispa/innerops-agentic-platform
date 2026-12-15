@@ -1453,15 +1453,59 @@ def acquire_lock(repo: str, actor: str, task_id: str, correlation_id: str, ttl_s
         _repo_config(repo)
         from raphiia_openai import racb_locks
 
-        return racb_locks.manage_coordination_lock(
+        result = racb_locks.manage_coordination_lock(
             action="acquire",
             resource_id=f"repo:{repo}",
             agent=actor,
             task_id=task_id,
             ttl_seconds=ttl_seconds,
         )
+        # A lock is only released by the interactive runner on success. When a
+        # swarm task fails or is abandoned, its lock stayed held for the full TTL
+        # and every later task for the same repo was rejected with lock_conflict
+        # while the owner just saw "acquire_lock" failures with no reason. If the
+        # holding task is already terminal, reclaim the lock immediately.
+        if not result.get("ok") and str(result.get("error") or "") == "lock_conflict":
+            holder_task = str(result.get("task_id") or "").strip()
+            if holder_task and holder_task != task_id and _holder_task_is_terminal(holder_task):
+                racb_locks.manage_coordination_lock(
+                    action="release",
+                    resource_id=f"repo:{repo}",
+                    agent=str(result.get("owner") or actor),
+                    task_id=holder_task,
+                )
+                result = racb_locks.manage_coordination_lock(
+                    action="acquire",
+                    resource_id=f"repo:{repo}",
+                    agent=actor,
+                    task_id=task_id,
+                    ttl_seconds=ttl_seconds,
+                )
+                if result.get("ok"):
+                    result["reclaimed_from_terminal_task"] = holder_task
+        return result
     except Exception as exc:
         return {"ok": False, "capability": CAPABILITY, "error": str(exc)}
+
+
+_TERMINAL_TASK_STATES = frozenset(
+    {"completed", "failed", "cancelled", "superseded", "archived", "expired", "blocked", "partial"}
+)
+
+
+def _holder_task_is_terminal(task_id: str) -> bool:
+    """True when the task holding a repo lock can no longer make progress."""
+    try:
+        from raphiia_openai import mongo_store
+
+        row = mongo_store.get_db()[os.getenv("INNEROS_OPS_TASKS_COLLECTION", "ralfia_ops_tasks")].find_one(
+            {"task_id": task_id}, {"_id": 0, "status": 1}
+        )
+        if not row:
+            return True
+        return str(row.get("status") or "").strip().lower() in _TERMINAL_TASK_STATES
+    except Exception:
+        return False
 
 
 def release_lock(repo: str, actor: str, task_id: str, correlation_id: str) -> dict[str, Any]:

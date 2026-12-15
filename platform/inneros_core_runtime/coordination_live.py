@@ -675,7 +675,16 @@ def create_ops_task(
         doc["binding_blockers"] = blockers
         doc["do_not_auto_dispatch"] = True
         payload = dict(doc.get("payload") or {})
-        payload["binding_validation"] = binding_val
+        # binding_val["task"] IS doc itself (validate_ops_binding returns the
+        # normalized task it was handed). Storing the whole envelope nested the
+        # document inside its own payload, so the structure became cyclic:
+        # json.dumps raised "Circular reference detected" and Temporal refused
+        # every admission with that error. Keep only the verdict, never the task.
+        payload["binding_validation"] = {
+            "ok": binding_val.get("ok"),
+            "executable": binding_val.get("executable"),
+            "blockers": blockers,
+        }
         doc["payload"] = payload
     elif str(doc.get("status") or "").lower() == "queued":
         doc.setdefault("status", "queued")

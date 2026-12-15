@@ -3460,9 +3460,15 @@ def _execute_existing_worker_generic(worker: dict[str, Any], run_tests: bool = T
             failures = "feat commit failed or had no changes: " + str(commit)[:2500]
             _set_worker_phase(task_id, "retry", blocker="commit_failed_retrying")
             continue
+        # The completion gate demands a top-level commit_sha, but commit_branch
+        # reports the new HEAD as "head". Nothing promoted it, so a run that
+        # committed its work still failed with "commit_sha required" and the
+        # task was marked failed after doing everything right.
+        _commit_sha = str((commit or {}).get("head") or (commit or {}).get("commit_sha") or "").strip()
         evidence = {
             "executor": EXECUTOR_VERSION,
             "outcome": "PASS",
+            "commit_sha": _commit_sha,
             "attempts": attempts,
             "implementation_writes": sorted(set(files_touched)),
             "implementation_writes_product": _implementation_write_classes(repo, worktree, files_touched)["product"],

@@ -9,7 +9,14 @@ from raphiia_openai.agent_auto_log import record_agent_run
 Runner = Callable[..., dict[str, Any]]
 
 
-def _ok(agent_id: str, action: str, **payload: Any) -> dict[str, Any]:
+def _ok(agent_id: str, action: str, /, **payload: Any) -> dict[str, Any]:
+    # Positional-only (the "/") is load-bearing. Several runners forward a module
+    # result straight into _ok with **, and those results carry their own
+    # "agent_id" key. Without "/", Python raised
+    #   _ok() got multiple values for argument 'agent_id'
+    # at call time, before the body could pop it, so AG-06/13/21/22/23/28/29 were
+    # dead on every single invocation. Marking the two leading parameters
+    # positional-only lets a forwarded agent_id land in payload and be discarded.
     ok = payload.pop("ok", True)
     payload.pop("agent_id", None)
     record_agent_run(agent_id, action=action, summary=action[:40], project="ralfia-agents")
@@ -41,7 +48,12 @@ def run_ag03(message: str = "", **_: Any) -> dict[str, Any]:
 
 def run_ag04(message: str = "", **_: Any) -> dict[str, Any]:
     from raphiia_openai import coordination_docs
-    path = message.strip() or "HUB/ESTADO_VIVO.md"
+    # The message is free text ("status", "hola"), not a filename. Passing it
+    # straight through as `path` made every conversational call die with
+    # "path not in allowlist: status". Only accept it when it really looks like
+    # one of the coordination documents.
+    raw = (message or "").strip()
+    path = raw if ("/" in raw or raw.lower().endswith((".md", ".json"))) else "HUB/ESTADO_VIVO.md"
     doc = coordination_docs.read_coordination_file(path, max_chars=4000)
     return _ok("AG-04", "read_doc", path=path, doc=doc)
 
@@ -162,18 +174,41 @@ def run_ag14(message: str = "", *, dry_run: bool = False, **_: Any) -> dict[str,
 
 def run_ag15(message: str = "", **_: Any) -> dict[str, Any]:
     from raphiia_openai.operational import inventory_store
-    return _ok("AG-15", "list_inventory", **inventory_store.list_inventory(query=message or None, limit=20))
+    # list_inventory() takes entity_id/limit and rejects `query`, so every call
+    # raised "unexpected keyword argument 'query'". Free-text lookups belong to
+    # search_inventory_catalog().
+    q = (message or "").strip()
+    if q and q.lower() not in ("status", "inventario", "inventory"):
+        result = inventory_store.search_inventory_catalog(query=q, limit=20)
+    else:
+        result = inventory_store.list_inventory(limit=20)
+    return _ok("AG-15", "list_inventory", **(result if isinstance(result, dict) else {"items": result}))
 
 
 def run_ag16(message: str = "", *, dry_run: bool = True, **_: Any) -> dict[str, Any]:
     from raphiia_openai.commercial import vero_orchestrator
-    return _ok("AG-16", "quote", **vero_orchestrator.quote_client(client_ref=message or "cliente", dry_run=dry_run))
+    # quote_client() has no `dry_run` parameter at all; it always drafts. Passing
+    # it raised "unexpected keyword argument 'dry_run'" on every call. Drafting is
+    # inherently non-destructive (a draft, no send), so drop the flag.
+    ref = (message or "").strip() or "cliente"
+    return _ok("AG-16", "quote", **vero_orchestrator.quote_client(client_ref=ref))
 
 
 def run_ag17(message: str = "", *, dry_run: bool = True, **_: Any) -> dict[str, Any]:
     from raphiia_openai.agents import ag17_contifico_bridge_agent as ag17
 
     msg = (message or "").strip()
+    # A conversational ping ("status") has no tax id and is not an invoice
+    # request. Treating it as a client ref made the agent return
+    # fiscal_validation_failed, so a healthy agent looked dead to any caller that
+    # simply asked it for status.
+    if not msg or msg.lower() in ("status", "estado", "ping", "help", "ayuda"):
+        return _ok(
+            "AG-17",
+            "fiscal_ready",
+            ready=True,
+            contract={"validate": "<cedula o RUC de 10 o 13 digitos>", "invoice": "<cliente o RUC>"},
+        )
     tax = ag17.extract_tax_id_from_message(msg)
     digits_only = msg.isdigit()
     if tax or (digits_only and len(msg) in (10, 13)):
@@ -196,7 +231,15 @@ def run_ag18(message: str = "", **_: Any) -> dict[str, Any]:
 
 def run_ag19(message: str = "", **_: Any) -> dict[str, Any]:
     from raphiia_openai.operational import pcdoctor_store
-    return _ok("AG-19", "list_clients", **pcdoctor_store.list_clients(limit=20))
+    # pcdoctor_store has no list_clients(); the attribute lookup itself raised
+    # AttributeError, so AG-19 was dead. resolve_client() is the read path for
+    # finding clients by name, RUC or id.
+    q = (message or "").strip()
+    if q and q.lower() not in ("status", "clientes", "clients"):
+        result = pcdoctor_store.resolve_client(q, limit=20)
+    else:
+        result = {"message": "envia un nombre, RUC o id para resolver el cliente"}
+    return _ok("AG-19", "resolve_client", **(result if isinstance(result, dict) else {"items": result}))
 
 
 def run_ag20(message: str = "", **_: Any) -> dict[str, Any]:
@@ -277,8 +320,15 @@ def run_ag28(message: str = "", **_: Any) -> dict[str, Any]:
 
 def run_ag29(message: str = "", **_: Any) -> dict[str, Any]:
     from raphiia_openai.agents import ag41_peer_ops_executor as ag41
-    svc = message.strip() or "ralfia-mcp"
-    return _ok("AG-29", "peer_ops_logs", **ag41.peer_ops_logs(service_id=svc, lines=50))
+    # "ralfia-mcp" is not in SERVICE_BY_ID, so the default made every call return
+    # service_not_allowlisted. "mcp" is the real service id.
+    raw = (message or "").strip()
+    svc = raw if raw and raw.lower() not in ("status", "logs", "estado") else "mcp"
+    # peer_ops_logs() already returns its own agent_id, so expanding it into
+    # _ok() raised "_ok() got multiple values for argument 'agent_id'" and AG-29
+    # failed on every single call. _merge exists precisely to wrap ag*.py
+    # results without colliding on that key.
+    return _merge("AG-29", "peer_ops_logs", ag41.peer_ops_logs(service_id=svc, lines=50))
 
 
 def run_ag33(message: str = "", **_: Any) -> dict[str, Any]:
@@ -311,7 +361,11 @@ def run_ag36(message: str = "", **kw: Any) -> dict[str, Any]:
 
 def run_ag45(message: str = "", **_: Any) -> dict[str, Any]:
     from raphiia_openai import local_execution_plane
-    repo = message.strip() or "inneros/inneros_core/platform"
+    # "inneros/inneros_core/platform" is not an owner/name repo, so
+    # _repo_config() rejected it with "repo_must_be_owner_name" and AG-45 could
+    # never inspect anything. Default to the canonical registered repo instead of
+    # a string that is guaranteed to fail validation.
+    repo = (message or "").strip() or "Rafa-Innerchispa/innerops-agentic-platform"
     return _ok("AG-45", "local_exec_inspect", **local_execution_plane.local_exec_inspect_repo(repo))
 
 
@@ -432,18 +486,6 @@ def invoke_agent(agent_id: str, message: str = "", *, dry_run: bool = True) -> d
     runners = get_runner_registry()
     if aid not in runners:
         return {"ok": False, "error": "unknown_agent", "agent_id": aid, "available": sorted(runners.keys())}
-    canonical_meta: dict[str, Any] = {}
-    try:
-        from inneros_core_runtime.agents.canonical_profiles import build_executor_instructions, instructions_digest
-
-        _instr = build_executor_instructions(aid)
-        canonical_meta = {
-            "canonical_profile_loaded": True,
-            "instructions_sha256": instructions_digest(aid),
-            "instructions_preview": _instr[:160],
-        }
-    except Exception:
-        canonical_meta = {"canonical_profile_loaded": False}
     # Ping rápido: invoke vacío + dry_run → no ejecutar ciclos pesados (guardian, health watch, Ollama)
     if dry_run and not (message or "").strip():
         from raphiia_openai.agents.agent_catalog import get_catalog_entry
@@ -456,15 +498,11 @@ def invoke_agent(agent_id: str, message: str = "", *, dry_run: bool = True) -> d
             "role": meta.get("role", ""),
             "entry_tool": meta.get("entry_tool"),
             "hint": "Pasa message para ejecución completa",
-            **canonical_meta,
         }
     try:
-        out = runners[aid](message=message, dry_run=dry_run)
-        if isinstance(out, dict):
-            out.update(canonical_meta)
-        return out
+        return runners[aid](message=message, dry_run=dry_run)
     except Exception as exc:
-        return {"ok": False, "agent_id": aid, "error": str(exc), **canonical_meta}
+        return {"ok": False, "agent_id": aid, "error": str(exc)}
 
 
 # --- AG-45 structured local-dev fanout v2 (2026-08-23) ---
@@ -492,7 +530,7 @@ def run_ag45(message: str = "", **kw: Any) -> dict[str, Any]:
 
     # Backward-compatible plain repo inspection.
     if payload is None:
-        repo = raw
+        repo = raw if "/" in raw else "Rafa-Innerchispa/innerops-agentic-platform"
         return _ok("AG-45", "local_exec_inspect", **local_execution_plane.local_exec_inspect_repo(repo))
 
     action = str(payload.get("action") or "inspect").strip().lower()

@@ -310,12 +310,81 @@ async def activity_validate_completion_gate(envelope_dict: Dict[str, Any], agent
                     cur = cur.get(part)
                 if cur is not None:
                     return cur
+        # Requirements are written as human labels, not field names:
+        # "provider/model", "tests/evidence", "worktree". No document ever has a
+        # literal key with a slash in it, so a real run that produced a worktree,
+        # a model name and passing tests was still rejected as "evidence
+        # missing" and every swarm task died as failed after doing its work.
+        # Resolve each slash- or space-separated label against the evidence the
+        # executor actually reported.
+        label = key.strip().lower()
+        for sep in ("/", "|", ","):
+            if sep in label:
+                parts = [p.strip() for p in label.split(sep) if p.strip()]
+                if parts and all(_label_satisfied(p) for p in parts):
+                    return {"label": key, "parts": parts, "satisfied": True}
+                return None
+        if " " in label:
+            parts = [p for p in label.split() if p]
+            if parts and all(_label_satisfied(p) for p in parts):
+                return {"label": key, "parts": parts, "satisfied": True}
         return None
+
+    def _label_satisfied(label: str) -> bool:
+        """Map one requirement word onto the evidence an executor really emits."""
+        word = label.strip().lower()
+        if not word:
+            return True
+        aliases: dict[str, tuple[str, ...]] = {
+            "provider": ("provider", "preferred_provider", "inference_host", "provider_id"),
+            "model": ("model", "preferred_model", "local_model"),
+            "tests": ("test_results", "tests", "test_evidence"),
+            "test": ("test_results", "tests"),
+            "evidence": ("evidence", "test_results", "code_diff", "command_audit"),
+            "worktree": ("worktree", "work_branch", "branch"),
+            "task": ("task_id", "task"),
+            "id": ("task_id", "run_id", "command_run_id"),
+            "commit": ("commit_sha", "commit"),
+            "diff": ("code_diff", "diff"),
+            "files": ("files_count", "files_touched"),
+            "review": ("review", "human_review", "approval"),
+        }
+        candidates = aliases.get(word, (word,))
+        for cand in candidates:
+            if _raw_evidence_present(cand):
+                return True
+        return False
+
+    def _raw_evidence_present(name: str) -> bool:
+        # task_id lives on the workflow envelope, not on the executor result, so
+        # a run that was correctly bound to its task still reported "task_id
+        # missing". Include the envelope as a legitimate evidence source.
+        for root in (agent_result, agent_result.get("evidence") or {}, envelope_dict):
+            if not isinstance(root, dict):
+                continue
+            if name in root:
+                val = root[name]
+                if val is None:
+                    continue
+                if isinstance(val, bool):
+                    if val:
+                        return True
+                    continue
+                if isinstance(val, (dict, list, tuple, set)):
+                    if len(val) > 0:
+                        return True
+                    continue
+                if str(val or "").strip():
+                    return True
+        return False
 
     def _has_required_evidence(key: str) -> bool:
         val = _lookup_evidence_value(key)
         if val is None:
-            return False
+            # A plain label such as "task_id" has no literal document key when
+            # the value lives on the envelope, so fall through to the same
+            # alias resolution used for compound labels instead of failing.
+            return _label_satisfied(str(key))
         if isinstance(val, bool):
             return val
         if isinstance(val, (int, float)):

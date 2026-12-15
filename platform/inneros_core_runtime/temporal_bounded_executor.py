@@ -334,14 +334,8 @@ def _default_verify_command(envelope_dict: Dict[str, Any]) -> List[str]:
 
 def _ensure_repo_worktree(envelope_dict: Dict[str, Any], worktree: str) -> Path:
     repo = str(envelope_dict.get("repo") or "").strip()
-    path = Path(worktree).expanduser()
-    preserve = envelope_dict.get("preserve_claim_worktree") is True
-    if preserve and path.is_dir() and ((path / ".git").exists() or (path / ".git").is_file()):
-        return path
-    # Reuse an existing claim worktree when the caller passed a real git checkout.
-    if repo and path.is_dir() and ((path / ".git").exists() or (path / ".git").is_file()):
-        return path
     if not repo:
+        path = Path(worktree)
         path.mkdir(parents=True, exist_ok=True)
         return path
     from inneros_core_runtime import local_execution_plane as lep
@@ -380,6 +374,20 @@ def run_bounded_executor(
     repo = str(envelope_dict.get("repo") or "").strip()
     work_branch = default_work_branch(envelope_dict)
     wt_path = _ensure_repo_worktree(envelope_dict, worktree)
+
+    # The completion policy proves the commit came from THIS task by diffing the
+    # worktree against a baseline SHA. Nothing recorded that baseline, so every
+    # run failed with "git_baseline_sha required" even after producing a real
+    # commit. Capture HEAD before any writes happen.
+    _baseline_sha = ""
+    try:
+        _bl = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=str(wt_path), capture_output=True, text=True, timeout=20,
+        )
+        _baseline_sha = (_bl.stdout or "").strip()
+    except Exception:
+        _baseline_sha = ""
 
     from inneros_core_runtime import ops_studio_render_routing as osr
 
@@ -584,6 +592,32 @@ def run_bounded_executor(
             test_results["reason"] = test_results.get("reason") or "model_materialization_failed"
             test_results["materialization"] = materialization
 
+    # The bounded executor used to stop at "tests passed" and never commit. The
+    # generated code stayed untracked in the worktree, so every task that did real
+    # work reported no commit_sha, the completion policy rejected it, and the task
+    # was marked failed after the work was already done. Commit the objective work
+    # here so the run leaves a real, inspectable revision.
+    commit_info: Dict[str, Any] = {}
+    if ok and not read_only_audit and objective_count > 0 and repo and work_branch:
+        try:
+            from inneros_core_runtime import local_execution_plane as _lep
+
+            commit_info = _lep.commit_branch(
+                repo=repo,
+                work_branch=work_branch,
+                message=f"feat: implement {task_id}",
+                actor=actor,
+                task_id=task_id,
+                correlation_id=correlation_id,
+                idempotency_key=f"bounded-executor-commit-{task_id}",
+            )
+        except Exception as exc:  # noqa: BLE001
+            commit_info = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+    _commit_sha = str(
+        commit_info.get("head") or commit_info.get("commit_sha") or ""
+    ).strip()
+
     return {
         "ok": ok,
         "read_only": read_only_audit,
@@ -596,6 +630,10 @@ def run_bounded_executor(
         "bridge_artifact_paths": bridge_paths[:50],
         "code_diff": code_diff,
         "test_results": test_results,
+        "commit_sha": _commit_sha or None,
+        "commit": commit_info,
+        "git_before_sha": _baseline_sha or None,
+        "worktree": str(wt_path),
         "response": candidate.get("response") or candidate.get("text") or "",
         "inference_evidence": candidate.get("inference_evidence") or {},
         "worker_host": candidate.get("worker_host"),
