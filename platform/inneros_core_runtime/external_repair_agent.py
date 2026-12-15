@@ -68,6 +68,90 @@ def _codex_home() -> Path:
     return Path(os.getenv("CODEX_HOME") or Path.home() / ".codex").expanduser()
 
 
+_GEMINI_MIN_NODE_MAJOR = 20
+
+
+def _first_executable(*candidates: str) -> str:
+    for c in candidates:
+        if not c:
+            continue
+        if os.path.isfile(c) and os.access(c, os.X_OK):
+            return c
+    return ""
+
+
+def _glob_executable(pattern: str) -> str:
+    import glob as _glob
+
+    for hit in sorted(_glob.glob(os.path.expanduser(pattern)), reverse=True):
+        if os.path.isfile(hit) and os.access(hit, os.X_OK):
+            return hit
+    return ""
+
+
+def _node_version_ok(node_bin: str, minimum: int = _GEMINI_MIN_NODE_MAJOR) -> tuple[bool, str]:
+    """@google/gemini-cli needs node >= 20; node 18 crashes at import."""
+    if not node_bin:
+        return False, ""
+    try:
+        out = subprocess.run([node_bin, "--version"], capture_output=True, text=True, timeout=10)
+        raw = (out.stdout or "").strip().lstrip("v")
+        major = int(raw.split(".")[0]) if raw else 0
+        return major >= minimum, raw
+    except Exception:
+        return False, ""
+
+
+def _antigravity_cli_probe() -> dict[str, Any]:
+    """Resolve the antigravity/gemini CLI honestly, including a runtime check.
+
+    History of this probe getting it wrong twice:
+      - it said ready=True because ~/.gemini existed, while the CLI was never
+        reachable, so tasks were admitted and could never run;
+      - `command -v antigravity` says "missing" even though the CLI is installed
+        under ~/.antigravity-server, so a working install looked absent.
+
+    Readiness now means: the binary exists AND its interpreter is usable.
+    """
+    home = Path.home()
+    antigravity = _glob_executable(str(home / ".antigravity-server/bin/*/bin/remote-cli/antigravity"))
+    antigravity_server = _glob_executable(str(home / ".antigravity-server/bin/*/bin/antigravity-server"))
+    antigravity_ide = _glob_executable(str(home / ".antigravity-ide-server/bin/*/bin/remote-cli/antigravity-ide"))
+    gemini = _first_executable(
+        str(home / ".npm-global/bin/gemini"),
+        shutil.which("gemini") or "",
+    )
+
+    node_bin = _first_executable(
+        str(home / ".nvm/versions/node/v20.20.2/bin/node"),
+        _glob_executable(str(home / ".nvm/versions/node/v2*/bin/node")),
+        shutil.which("node") or "",
+    )
+    node_ok, node_version = _node_version_ok(node_bin)
+
+    markers = {
+        "antigravity_cli": antigravity,
+        "antigravity_server": antigravity_server,
+        "antigravity_ide": antigravity_ide,
+        "gemini_cli": gemini,
+        "node_bin": node_bin,
+        "node_version": node_version,
+        "node_satisfies_gemini": node_ok,
+    }
+
+    blocker = None
+    if gemini and not node_ok:
+        blocker = f"gemini_cli_requires_node_20_but_found_{node_version or 'none'}"
+        ready = False
+    elif gemini or antigravity:
+        ready = True
+    else:
+        blocker = "no_cli_found"
+        ready = False
+
+    return {"auth_ready": ready, "markers": markers, "blocker": blocker}
+
+
 def _auth_probe(provider: str) -> dict[str, Any]:
     if provider == "codex":
         home = _codex_home()
@@ -83,24 +167,19 @@ def _auth_probe(provider: str) -> dict[str, Any]:
             "secret_policy": "presence only; secret values are never read or returned",
         }
     if provider == "antigravity":
-        gemini_home = Path.home() / ".gemini"
-        antigravity_home = Path.home() / ".antigravity"
-        antigravity_server = Path.home() / ".antigravity-server"
-        ready = bool(
-            gemini_home.exists()
-            or antigravity_home.exists()
-            or antigravity_server.exists()
-            or os.getenv("GEMINI_API_KEY")
-            or os.getenv("ANTIGRAVITY_TOKEN")
-        )
+        # The CLI is NOT on PATH: it ships inside ~/.antigravity-server/bin/<v>/.
+        # command -v therefore reports "missing" for an installation that exists,
+        # and the previous probe swung the other way: it reported ready=True from
+        # a directory alone. Both were wrong. Resolve the real entry points.
+        probe = _antigravity_cli_probe()
         return {
-            "auth_ready": ready,
-            "auth_markers": {
-                "gemini_home_present": gemini_home.exists(),
-                "antigravity_home_present": antigravity_home.exists(),
-                "antigravity_server_present": antigravity_server.exists(),
-                "gemini_api_key_present": bool(os.getenv("GEMINI_API_KEY")),
-            },
+            "auth_ready": probe["auth_ready"],
+            "auth_markers": probe["markers"],
+            "blocker": probe.get("blocker"),
+            "note": (
+                "Readiness requires a resolvable CLI that can actually start. "
+                "A directory or an env var is reported as a diagnostic only."
+            ),
             "secret_policy": "presence only; secret values are never read or returned",
         }
     if provider == "meta":
