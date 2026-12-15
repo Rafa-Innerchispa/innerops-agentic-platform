@@ -2364,6 +2364,50 @@ def _requires_product_writes(objective: str) -> bool:
     return not _is_docs_only_task(objective) and any(term in (objective or "").lower() for term in DEV_TASK_TERMS)
 
 
+def _preferred_inference_node(lmr_mod: Any) -> str | None:
+    """Pick the strongest reachable local coder node, not merely the local one.
+
+    Coding quality is dominated by model size, and the AMD node serves a 30B
+    coder while Intel serves a 7B. Pinning to "the node I am on" meant every task
+    ran on 7B and the 30B was never used. Probe the better node first; if it does
+    not answer, fall back to whatever this node has so the swarm never loses the
+    ability to run offline.
+    """
+    local_node = "intel" if lmr_mod.IS_INTEL_NODE else ("amd" if lmr_mod.IS_AMD_NODE else None)
+    order = ["amd", "intel"] if local_node == "intel" else ["intel", "amd"]
+    for node in order:
+        try:
+            if node == "amd" and _amd_vllm_reachable():
+                return "amd"
+            if node == "intel" and _intel_ollama_reachable():
+                return "intel"
+        except Exception:
+            continue
+    return local_node
+
+
+def _amd_vllm_reachable(timeout: float = 2.5) -> bool:
+    import urllib.request
+
+    url = os.getenv("INNEROS_AMD_VLLM_HEALTH_URL", "http://192.168.1.5:8000/v1/models")
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:
+            return int(getattr(resp, "status", 200)) < 500
+    except Exception:
+        return False
+
+
+def _intel_ollama_reachable(timeout: float = 2.5) -> bool:
+    import urllib.request
+
+    url = os.getenv("INNEROS_INTEL_OLLAMA_HEALTH_URL", "http://127.0.0.1:11435/api/tags")
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:
+            return int(getattr(resp, "status", 200)) < 500
+    except Exception:
+        return False
+
+
 def _is_platform_regression_task(objective: str) -> bool:
     text = (objective or "").lower()
     return any(term in text for term in ("platform regression", "executor regression", "contract fixture", "diagnostic fixture"))
@@ -3238,7 +3282,13 @@ def _execute_existing_worker_generic(worker: dict[str, Any], run_tests: bool = T
     last_model_route: dict[str, Any] = {}
     from inneros_core_runtime import local_model_router as _lmr
 
-    executor_inference_node = "intel" if _lmr.IS_INTEL_NODE else ("amd" if _lmr.IS_AMD_NODE else None)
+    # This used to be "whichever node I am running on". That pinned every coding
+    # task to the local Ollama (qwen2.5-coder:7b) even when the AMD node was
+    # serving a 30B coder model that is strictly better for code, so the swarm
+    # silently ran on the weakest model in the fleet while the good one sat idle.
+    # Prefer the best coder node that is actually reachable, and let
+    # run_local_model fall back to the local node if it is not.
+    executor_inference_node = _preferred_inference_node(_lmr)
     product_root = _primary_product_root(repo, worktree)
     path_contract = (
         f"Product root is {product_root}. Return file paths either under {product_root}/... "

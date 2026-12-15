@@ -1213,6 +1213,23 @@ def run_local_model(
                 os.getenv("AMD_VLLM_DEFAULT_MODEL", "").strip()
                 or "QuantTrio/Qwen3-Coder-30B-A3B-Instruct-AWQ"
             )
+
+    # A model name identifies its runtime. Sending a vLLM checkpoint name
+    # ("Org/Model-AWQ", no colon) to Ollama, or an Ollama tag ("qwen2.5:7b",
+    # has a colon) to vLLM, makes the request fail with model_not_found and the
+    # caller silently falls back to whatever the other node has. That is how a
+    # task that explicitly requested the 30B coder ended up answered by a 7B.
+    # Reconcile the backend with the model instead of trusting the node hint.
+    _sel = str(selected or "").strip()
+    if _sel:
+        _looks_vllm = "/" in _sel and ":" not in _sel.split("/")[-1]
+        _looks_ollama = ":" in _sel and "/" not in _sel
+        if _looks_vllm and backend == "ollama":
+            provider_id = "local-amd-5"
+            backend = "vllm"
+        elif _looks_ollama and backend == "vllm":
+            provider_id = "local-intel-4"
+            backend = "ollama"
     ollama_url = _ollama_url_for_provider(provider_id)
     vllm_url = _vllm_url_for_provider(provider_id)
     health = local_model_health()

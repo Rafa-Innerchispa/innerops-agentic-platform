@@ -908,6 +908,12 @@ async def _execute_budgeted_internal_graph(envelope_dict: Dict[str, Any], worktr
     if envelope.preferred_model:
         model_kw["model"] = envelope.preferred_model
     payload = envelope_dict.get("payload") if isinstance(envelope_dict.get("payload"), dict) else {}
+    # WHERE a task runs and WHICH model answers it are two different decisions
+    # that this code used to collapse into one. The payload pins the worker to
+    # "intel" for placement, and reusing that as the inference node forced every
+    # coding task onto Intel's 7B Ollama even though the AMD node serves a 30B
+    # coder. Keep the placement hint for scheduling, but choose the inference node
+    # by model capability so the strongest reachable coder actually gets used.
     target_node = str(
         envelope_dict.get("target_execution_node")
         or payload.get("target_execution_node")
@@ -916,6 +922,20 @@ async def _execute_budgeted_internal_graph(envelope_dict: Dict[str, Any], worktr
     ).strip().lower()
     if target_node in {"amd", "intel", "local-amd-5", "local-intel-4"}:
         model_kw["preferred_node"] = target_node
+
+    task_class_hint = str(envelope.task_class or "").strip().lower()
+    placement_overridden: str | None = None
+    if not envelope.preferred_model and task_class_hint in {"", "coding", "audit"}:
+        try:
+            from inneros_core_runtime import dev_swarm_scheduler as _dss
+            from inneros_core_runtime import local_model_router as _lmr
+
+            best_node = _dss._preferred_inference_node(_lmr)
+            if best_node and best_node != model_kw.get("preferred_node"):
+                placement_overridden = target_node or None
+                model_kw["preferred_node"] = best_node
+        except Exception:
+            pass
 
     if read_only_audit:
         structured_prompt = (
@@ -945,6 +965,8 @@ async def _execute_budgeted_internal_graph(envelope_dict: Dict[str, Any], worktr
         "provider": res.get("provider") or res.get("provider_id"),
         "endpoint": res.get("endpoint"),
         "preferred_node": target_node or None,
+        "placement_node": target_node or None,
+        "placement_overridden_for_model": placement_overridden,
         "ok": bool(res.get("ok")),
         "error": res.get("error"),
     }
