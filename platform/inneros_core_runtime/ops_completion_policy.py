@@ -20,6 +20,11 @@ _READ_ONLY_CLASSES = frozenset(
 )
 _CODING_CLASSES = frozenset({"coding", "integration", "implementation", "repair", "feature"})
 
+# A delivery report attests to work already done elsewhere. It never produces a
+# commit of its own, so a commit gate can never be satisfied and the task would
+# strand forever in awaiting_*_claim.
+_REPORT_CLASSES = frozenset({"delivery_report", "status_report", "informational"})
+
 _TEXT_ONLY_HEADLESS_PRIMARIES = frozenset(
     {
         "antigravity_gemini_api",
@@ -160,6 +165,30 @@ def requires_git_repository(task: dict[str, Any]) -> bool:
     return bool(str(payload.get("repo") or "").strip())
 
 
+def is_delivery_report(task: dict[str, Any]) -> bool:
+    """True when the task is a receipt for finished work, not work to do.
+
+    Delivery reports are structural: they carry informational_only, a terminal
+    payload status, or a technical_report envelope. They cannot produce a commit,
+    so requiring one would strand them permanently.
+    """
+    if not isinstance(task, dict):
+        return False
+    tc = str(task.get("task_class") or "").strip().lower()
+    if tc in _REPORT_CLASSES:
+        return True
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    if payload.get("informational_only") is True:
+        return True
+    if payload.get("technical_report") is not None:
+        return True
+    if str(payload.get("event_origin") or "").strip().lower() == "agent_technical_status":
+        return True
+    if str(payload.get("status") or "").strip().upper() in {"PASS", "FAIL", "COMPLETED"}:
+        return True
+    return False
+
+
 def requires_git_commit(task: dict[str, Any]) -> bool:
     try:
         from inneros_core_runtime.competition_lane_dispatch import is_competition_task
@@ -168,6 +197,8 @@ def requires_git_commit(task: dict[str, Any]) -> bool:
             return False
     except Exception:
         pass
+    if is_delivery_report(task):
+        return False
     tc = str(task.get("task_class") or "").strip().lower()
     if tc in _READ_ONLY_CLASSES:
         return False
