@@ -104,3 +104,31 @@ def test_policy_still_rejects_foreign_waiting_state() -> None:
         "payload": {"interaction_mode": "autonomous"},
     }
     assert headless_denial(task, provider="antigravity") == "task_not_executable"
+
+
+def test_resource_guard_honours_owner_unlock() -> None:
+    """The resource guard must not deny an owner-approved task on do_not_auto_dispatch.
+
+    This was the fourth layer to disagree: the spawn succeeded, the executor
+    started, and reserve() immediately failed with
+    resource_budget_exhausted_or_execution_active because the guard still
+    demanded do_not_auto_dispatch != True. The zombie reconciler then released
+    the claim, so the task looped again with a new failure mode.
+    """
+    src = _source("execution_resource_guard.py")
+    assert "_odep.owner_autonomous_dispatch_unlocked(task)" in src, (
+        "execution_resource_guard denies manual-dispatch tasks without asking "
+        "whether the owner unlocked them"
+    )
+    # The reservation query is the one that decides whether execution may start.
+    query_start = src.index("query = {")
+    guard = src.index("if not _odep.owner_autonomous_dispatch_unlocked(task):")
+    assert guard > query_start, (
+        "the owner-unlock guard must be applied to the reservation query"
+    )
+    # Between query construction and the guard, do_not_auto_dispatch must not appear.
+    between = src[query_start:guard]
+    assert '"do_not_auto_dispatch"' not in between, (
+        "the reservation query still hard-codes do_not_auto_dispatch, denying "
+        "tasks the owner has already approved"
+    )

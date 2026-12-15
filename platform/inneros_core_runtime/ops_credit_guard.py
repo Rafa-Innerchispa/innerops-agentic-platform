@@ -55,7 +55,13 @@ def preflight_bounded_execution(task: dict[str, Any]) -> dict[str, Any]:
         }
     attempts = int(task.get("bounded_model_attempts") or payload.get("bounded_model_attempts") or 0)
     cap = max_bounded_attempts(task)
-    if attempts >= cap:
+    # The cooldown was recorded on failure but never honoured on the way back:
+    # once the pause expired the counter still equalled the cap, so a task that
+    # failed a single time stayed blocked forever and the "retry after 60 minutes"
+    # window meant nothing. An expired pause restores one bounded attempt; the
+    # per-window spend ceiling is unchanged, which is what protects the credits.
+    cooling_expired = bool(pause_until) and pause_until <= _now()
+    if attempts >= cap and not cooling_expired:
         return {
             "allowed": False,
             "error": "bounded_attempt_budget_exhausted",
@@ -64,6 +70,8 @@ def preflight_bounded_execution(task: dict[str, Any]) -> dict[str, Any]:
             "hint": "Sin más intentos headless; abrir IDE o corregir dossier/contexto.",
             "owner_outcome_class": "credit_conservation",
         }
+    if attempts >= cap and cooling_expired:
+        attempts = 0
     if odp.task_forbids_paid_cloud(task) and odp.requires_ide_handoff_not_headless(task):
         return {
             "allowed": False,
