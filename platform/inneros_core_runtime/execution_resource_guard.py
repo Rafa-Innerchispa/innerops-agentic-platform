@@ -213,7 +213,6 @@ def reserve(task_id: str, provider: str) -> dict[str, Any]:
     query = {
         "task_id": task_id, "status": task["status"],
         "superseded_by": {"$in": [None, ""]}, "execution_stop": {"$exists": False},
-        "do_not_auto_dispatch": {"$ne": True}, "payload.do_not_auto_dispatch": {"$ne": True},
         "resource_guard.active_token": {"$exists": False},
         "resource_guard.last_outcome": {"$ne": "success"},
         "resource_guard.stop_reason": {"$exists": False},
@@ -224,6 +223,15 @@ def reserve(task_id: str, provider: str) -> dict[str, Any]:
                      {"resource_guard.elapsed_seconds": {"$lt": MAX_TASK_SECONDS}}]},
         ],
     }
+    # do_not_auto_dispatch is a default-deny the owner can lift. Enforcing it
+    # unconditionally denied every task the owner had already approved, so the
+    # spawn died with resource_budget_exhausted_or_execution_active and the zombie
+    # reconciler released the claim: approved work could never run.
+    from inneros_core_runtime import ops_deploy_execution_pause as _odep
+
+    if not _odep.owner_autonomous_dispatch_unlocked(task):
+        query["do_not_auto_dispatch"] = {"$ne": True}
+        query["payload.do_not_auto_dispatch"] = {"$ne": True}
     if _synthetic_canary_no_credit_spend(db, task_id):
         db[TASKS].update_one(
             {"task_id": task_id},
