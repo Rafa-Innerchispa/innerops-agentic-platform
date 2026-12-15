@@ -2113,6 +2113,46 @@ def _clean_trailing_commas(s: str) -> str:
     return curr
 
 
+def _repair_model_json(s: str) -> str:
+    """Make the common local-model JSON mistakes parseable.
+
+    The 7B coder model routinely emits a JSON envelope whose "content" value is a
+    Python triple-quoted string:
+
+        {"path": "tests/test_fibonacci.py", "content": \"\"\"\\nimport unittest...\"\"\"}
+
+    That is not valid JSON, so json.loads failed, the whole write was rejected as
+    "json_parse_failed_or_missing_json_object", and a task whose code was perfectly
+    fine died as failed with no diff at all. Rewriting those triple quotes into a
+    properly escaped JSON string recovers the payload instead of discarding it.
+    """
+    import re
+
+    if '"""' not in s and "'''" not in s:
+        return s
+
+    def _to_json_string(body: str) -> str:
+        return (
+            '"'
+            + body.replace("\\", "\\\\")
+            .replace('"', '\\"')
+            .replace("\n", "\\n")
+            .replace("\r", "\\r")
+            .replace("\t", "\\t")
+            + '"'
+        )
+
+    # Longest first so """...""" is consumed before any stray ' or ".
+    for delim in ('"""', "'''"):
+        pattern = re.compile(re.escape(delim) + r"(.*?)" + re.escape(delim), re.DOTALL)
+
+        def _sub(match: "re.Match[str]", _d: str = delim) -> str:
+            return _to_json_string(match.group(1))
+
+        s = pattern.sub(_sub, s)
+    return s
+
+
 def _extract_balanced_json_candidates(raw_text: str) -> list[str]:
     import re
     raw = str(raw_text or "").strip()
@@ -2180,7 +2220,12 @@ def _fanout_parse_model_json(text: str) -> dict[str, Any] | None:
         candidate_stripped = candidate.strip()
         if not candidate_stripped:
             continue
-        for variant in [candidate_stripped, _clean_trailing_commas(candidate_stripped)]:
+        for variant in [
+            candidate_stripped,
+            _clean_trailing_commas(candidate_stripped),
+            _repair_model_json(candidate_stripped),
+            _clean_trailing_commas(_repair_model_json(candidate_stripped)),
+        ]:
             try:
                 obj = json.loads(variant, strict=False)
                 if isinstance(obj, dict):
@@ -3460,15 +3505,9 @@ def _execute_existing_worker_generic(worker: dict[str, Any], run_tests: bool = T
             failures = "feat commit failed or had no changes: " + str(commit)[:2500]
             _set_worker_phase(task_id, "retry", blocker="commit_failed_retrying")
             continue
-        # The completion gate demands a top-level commit_sha, but commit_branch
-        # reports the new HEAD as "head". Nothing promoted it, so a run that
-        # committed its work still failed with "commit_sha required" and the
-        # task was marked failed after doing everything right.
-        _commit_sha = str((commit or {}).get("head") or (commit or {}).get("commit_sha") or "").strip()
         evidence = {
             "executor": EXECUTOR_VERSION,
             "outcome": "PASS",
-            "commit_sha": _commit_sha,
             "attempts": attempts,
             "implementation_writes": sorted(set(files_touched)),
             "implementation_writes_product": _implementation_write_classes(repo, worktree, files_touched)["product"],
