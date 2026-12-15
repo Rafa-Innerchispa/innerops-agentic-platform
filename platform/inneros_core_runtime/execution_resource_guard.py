@@ -184,10 +184,25 @@ def reserve(task_id: str, provider: str) -> dict[str, Any]:
     # dispatched/worker_starting are system-produced pre-execution states on the
     # Temporal-worker path (temporal_workflows sets them before the executor
     # evaluates); denying them blocks every worker-driven task (canary proof).
-    if task.get("status") not in {"claimed", "in_progress", "running", "proposed", "dispatched", "worker_starting"}:
+    # "accepted" is the state dev_swarm_launch_task leaves behind right after it
+    # reserves, so it is also a legitimate pre-execution state: omitting it made
+    # concurrent fan-out tasks die with resource_task_not_executable while the
+    # single-task path (which reaches "dispatched" first) worked fine.
+    if task.get("status") not in {
+        "claimed", "in_progress", "running", "proposed", "dispatched", "worker_starting", "accepted",
+    }:
         return denied("resource_task_not_executable")
     if task.get("superseded_by") or task.get("execution_stop"):
         return denied("resource_task_stopped_or_superseded")
+
+    # A worker restart or crash between reserve() and finish() leaves active_token
+    # set forever, so the task's own retry is then denied as "execution active"
+    # and dies with no evidence at all. The token is ours to clear when it is
+    # older than the stale window: no live executor can still be holding it.
+    if (task.get("resource_guard") or {}).get("active_token"):
+        if release_stale_active_reservation(task_id):
+            task = db[TASKS].find_one({"task_id": task_id}) or task
+            payload = task.get("payload") or {}
     from inneros_core_runtime import ops_deploy_execution_pause as odep
 
     owner_auto = odep.owner_autonomous_dispatch_unlocked(task)
