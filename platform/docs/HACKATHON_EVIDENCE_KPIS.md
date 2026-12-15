@@ -70,6 +70,16 @@ default de vLLM a la imagen 10.1 local ya validada; se restauró el servicio
 chat. **La 10.2 de vLLM dio OOM** cargando pesos en 34.2 GB y queda documentada
 como no validada hasta ajustar VRAM.
 
+**Video T2V de punta a punta — VALIDADO (15-12 ~19:11 UTC):**
+
+| Métrica | Valor | Clase |
+|---------|-------|-------|
+| Turno `pin video` (chat → video) | **181.3 s** (incluye bajar vLLM, liberar VRAM 31.6 GB, arrancar ComfyUI) | measured |
+| ComfyUI listo (`/system_stats` 200, `/object_info` 200) | sí | measured |
+| Workflow Wan2.1 T2V 1.3B (33 frames, 480×832, 4 steps) | **45.62 s** (`Prompt executed in 45.62 seconds`) | measured |
+| Archivo generado | `inneros_smoke_00001_.mp4` · **314,129 bytes** (>0) | measured |
+| Relevo Intel durante modo video | `relief_active=true`, `routing_hint=usar_intel_relevo`; Ollama `qwen2.5-coder:7b` respondió `RELIEF_OK` en GPU | measured |
+
 ---
 
 ## 4. Backups y recuperación (DR)
@@ -157,10 +167,9 @@ viva quedó intacta. Se documenta como observación, no como fallo del drill.
 
 ## 10. Qué falta / límites honestos
 
-- **Prueba de video ComfyUI de punta a punta**: el pipeline está corregido y
-  los pesos (9.2 GB) están en disco, pero la generación real de un `.mp4` con
-  `video_t2v_smoke.py` quedó pendiente de ejecución tras la corrección del
-  compose (requiere un turno `pin video` limpio y ~10-15 min de arranque).
+- **Prueba de video ComfyUI de punta a punta**: **completada y validada**
+  (`inneros_smoke_00001_.mp4`, 314,129 bytes, 45.62 s). El turno `pin video`
+  tarda ~3 min y el relevo Intel responde durante ese turno.
 - **vLLM ROCm 10.2**: imagen descargada pero no validada (OOM en 34.2 GB con
   los parámetros actuales). El default queda en 10.1 validada.
 - **Stripe webhook signing secret**: pendiente; el flujo `test` funciona para
