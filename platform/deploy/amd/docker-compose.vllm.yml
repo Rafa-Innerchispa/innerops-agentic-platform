@@ -1,18 +1,26 @@
 services:
   # vLLM sirviendo Qwen3-Coder-30B-A3B en la Radeon AI PRO R9700 (gfx1201, 34.2 GB).
   #
-  # Corre en contenedor a propósito. La razón no es preferencia: el host tiene
-  # ROCm 7.2.1 y esta imagen trae su propio stack (ROCm SDK + PyTorch compilado
-  # para gfx1201). vLLM bare-metal obliga a que el wheel, el compilador HIP y el
-  # driver del host coincidan exactamente; cuando el host actualiza ROCm, vLLM
-  # deja de cargar y el nodo entero se queda sin el único modelo bueno que
-  # tenemos. El contenedor desacopla esas dos cosas: el host puede actualizar
-  # driver sin romper la inferencia, y volver atrás es cambiar una etiqueta.
+  # Corre en contenedor a propósito. La razón no es preferencia: la imagen trae
+  # su propio stack (ROCm SDK 10.2 + PyTorch compilado para gfx1201). vLLM
+  # bare-metal obliga a que el wheel, el compilador HIP y el driver del host
+  # coincidan exactamente; cuando el host actualiza ROCm, vLLM deja de cargar y
+  # el nodo entero se queda sin el único modelo bueno que tenemos. El contenedor
+  # desacopla esas dos cosas: el host puede actualizar driver sin romper la
+  # inferencia, y volver atrás es cambiar una etiqueta.
+  #
+  # El host AMD ya NO tiene ROCm instalado (se purgó el 2026-12-15: 22 GB que
+  # ningún proceso usaba). Del host solo se toman /dev/kfd, /dev/dri y el driver
+  # amdgpu que viene en el kernel.
   #
   # Además el modelo vive en un bind mount, así que reiniciar el contenedor no
   # vuelve a descargar 18 GB.
+  # Imagen oficial rocm/vllm con ROCm SDK 10.2.0 + PyTorch 2.14 + vLLM 0.32.0.
+  # Antes iba fija por digest porque cualquier actualización sin prueba dejaba
+  # el nodo sin modelo; ahora el pin va por tag de versión y el rollback es
+  # volver a poner el tag anterior en esta línea.
   vllm:
-    image: ${VLLM_IMAGE:-sha256:e0ea9a10b729573ea8598bdc073bda0ea382fe1037eec7c0761b6fa7f46baaf4}
+    image: ${VLLM_IMAGE:-rocm/vllm:rocm10.2.0_ubuntu24.04_py3.14-pytorch_2.14.0_vllm-0.32.0}
     container_name: inneros-vllm-qwen3-coder-30b-awq
     restart: unless-stopped
     ipc: host

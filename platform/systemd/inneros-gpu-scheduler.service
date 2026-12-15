@@ -1,0 +1,21 @@
+[Unit]
+Description=InnerOS GPU scheduler — turna la R9700 entre chat (vLLM) y video
+Documentation=file:///home/rlopez/inneros/inneros_core/platform/docs/INNEROS_GPU_SWITCH_V1.md
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+# El turno de la GPU es una decisión de capacidad, no de un usuario concreto:
+# si el nodo reinicia a las 3am, el horario debe seguir aplicándose.
+Environment=INNEROS_GPU_STATE_DIR=/home/rlopez/data/ralfia
+Environment=INNEROS_GPU_DEPLOY_DIR=/home/rlopez/inneros/inneros_core/platform/deploy/amd
+ExecStart=/home/rlopez/inneros/inneros_core/platform/venv/bin/python3 \
+  /home/rlopez/inneros/inneros_core/platform/deploy/amd/gpu_switch.py watch --interval 120
+Restart=always
+RestartSec=20
+# Nunca competir con el arranque de un modelo por la misma VRAM.
+Nice=10
+
+[Install]
+WantedBy=default.target

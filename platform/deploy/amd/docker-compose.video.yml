@@ -1,0 +1,53 @@
+# Estudio de video local en la R9700. Ocupa la GPU solo cuando vLLM está abajo.
+#
+# No comparte tarjeta con el 30B: 31.4 GB de vLLM + 28 GB de difusión no caben
+# en 34.2 GB. El turno lo decide `gpu_switch.py`, que para uno antes de arrancar
+# el otro y verifica que la VRAM quedó libre de verdad.
+#
+# Misma imagen base ROCm 10.x que vLLM para no volver a tener dos ROCm distintos
+# en la máquina, que es exactamente lo que acabamos de limpiar del host.
+services:
+  video:
+    image: ${VIDEO_IMAGE:-rocm/pytorch:rocm7.2_ubuntu24.04_py3.12_pytorch_release_2.6.0}
+    container_name: inneros-video-studio
+    restart: "no"          # el turno lo controla gpu_switch.py, no docker
+    ipc: host
+    shm_size: "16gb"
+    ports:
+      - "8188:8188"
+    volumes:
+      - /home/rlopez/inneros/inneros_core/var/video_studio:/workspace
+      - /home/rlopez/inneros/inneros_core/var/local_models:/models:ro
+    devices:
+      - /dev/kfd
+      - /dev/dri
+    security_opt:
+      - label=disable
+    environment:
+      PYTORCH_ROCM_ARCH: gfx1201
+      HSA_NO_SCRATCH_RECLAIM: "1"
+      HF_HOME: /workspace/hf
+      # Sin telemetría ni descargas sorpresa: el nodo es local-first.
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      DO_NOT_TRACK: "1"
+    working_dir: /workspace
+    # El entrypoint instala lo que falta la primera vez y arranca ComfyUI.
+    # Si el volumen está vacío, prepara el entorno; si ya está, solo levanta.
+    command: >
+      bash -lc '
+        set -e
+        if [ ! -d /workspace/ComfyUI ]; then
+          echo "primer arranque: preparando ComfyUI";
+          git clone --depth 1 https://github.com/comfyanonymous/ComfyUI /workspace/ComfyUI;
+          pip install --no-cache-dir -r /workspace/ComfyUI/requirements.txt;
+          pip install --no-cache-dir imageio-ffmpeg av diffusers accelerate safetensors;
+          apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*;
+        fi
+        cd /workspace/ComfyUI && python main.py --listen 0.0.0.0 --port 8188
+      '
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf -m 5 http://127.0.0.1:8188/system_stats || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 20
+      start_period: 120s
