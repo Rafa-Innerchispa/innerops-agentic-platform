@@ -503,7 +503,14 @@ async def activity_validate_completion_gate(envelope_dict: Dict[str, Any], agent
         }
 
     # 1. Coding Tasks Validation Gate
-    if task_class == "coding":
+    # A delivery report carries no executable change, so it runs no tests. Demanding
+    # a test exit code made completion unsatisfiable for it, exactly as the commit
+    # gate did before reports were recognised structurally.
+    # Imported locally on purpose: the module-level _ocp is bound inside a
+    # conditional branch and is not guaranteed to exist on this path.
+    from inneros_core_runtime import ops_completion_policy as _ocp_gate
+
+    if task_class == "coding" and not _ocp_gate.is_delivery_report(envelope_dict):
         if test_exit_code is None:
             return {
                 "passed": False,
