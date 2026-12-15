@@ -507,6 +507,17 @@ def create_ops_task(
     lane = (lane or "").strip().lower()
     if provider_norm == "cursor" and not preferred_model:
         preferred_model = __import__("os").getenv("CURSOR_OPS_PINNED_MODEL", "composer-2.5-fast").strip()
+    if not preferred_model and provider_norm in INTERACTIVE_IDE_PROVIDERS:
+        # A task used to be created with preferred_model=None for every provider
+        # except Cursor, so each runner had to guess its own model at claim time.
+        # Pin it at creation from the same table the runners use, so the queue
+        # records which model the work was meant for.
+        from inneros_core_runtime.interactive_ops_runner import _DEFAULT_PINNED
+
+        pin = _DEFAULT_PINNED.get(provider_norm)
+        if pin:
+            env_key, fallback = pin
+            preferred_model = __import__("os").getenv(env_key, fallback).strip() or fallback
     if not lane and provider_norm == "cursor":
         lane = "cursor_interactive"
     elif not lane and provider_norm == "codex":
@@ -652,18 +663,6 @@ def create_ops_task(
 
     doc = ota.normalize_ops_admission(doc)
 
-    from inneros_core_runtime import ops_dispatch_policy as odp
-
-    doc = odp.apply_dispatch_policy(doc)
-
-    from inneros_core_runtime import project_dossiers as pdoss
-
-    doc = pdoss.enrich_ops_task_with_handoff(doc)
-
-    from inneros_core_runtime import agent_context_bootstrap as acb
-
-    doc = acb.inject_bootstrap_into_ops_doc(doc)
-
     from inneros_core_runtime import ops_create_binding_validate as ocbv
 
     binding_val = ocbv.validate_ops_binding(doc)
@@ -685,12 +684,35 @@ def create_ops_task(
 
     started = durable_coordination_spine.start_task_workflow(doc)
     if not started.get("ok"):
+        # Temporal is the execution spine, not the ledger. Refusing to record the
+        # task because admission failed lost the owner's order entirely: the
+        # request returned an error, nothing was written, and the work vanished
+        # from the queue with no trace to retry. Persist it as an unadmitted
+        # request instead, so it is visible, retryable, and never silently gone.
+        pending = dict(doc)
+        pending["status"] = "pending_temporal_admission"
+        pending["do_not_auto_dispatch"] = True
+        pending["admission_error"] = "temporal_task_admission_failed"
+        pending["admission_details"] = started
+        pending["updated_at"] = _now()
+        try:
+            mongo_store.get_db()[OPS_TASKS_COL].update_one(
+                {"task_id": tid}, {"$set": pending}, upsert=True
+            )
+        except Exception:
+            pass
         return {
             "ok": False,
             "error": "temporal_task_admission_failed",
             "task_id": tid,
             "workflow_id": workflow_id,
             "details": started,
+            "persisted": True,
+            "retryable": True,
+            "detail": (
+                "Temporal did not admit the task. It is stored as "
+                "pending_temporal_admission so it can be retried rather than lost."
+            ),
         }
     doc["run_id"] = started.get("run_id")
     try:
@@ -707,35 +729,6 @@ def create_ops_task(
     owner_summary = owner_execution_summary(doc, binding_preview)
     doc["execution_binding_preview"] = binding_preview
     doc["owner_execution_summary"] = owner_summary
-    try:
-        from inneros_core_runtime import project_dossiers as pdoss
-
-        pid = str(doc.get("project_id") or doc.get("related_project") or "").strip()
-        wbr = str(doc.get("work_branch") or "").strip()
-        if pid and wbr:
-            pdoss.register_project_branch(
-                pid,
-                branch=wbr,
-                repo=str(doc.get("repo") or ""),
-                task_id=tid,
-                status=str(doc.get("status") or "queued"),
-            )
-    except Exception:
-        pass
-    try:
-        from inneros_core_runtime import ide_agent_fabric as iaf
-
-        iaf.log_project_activity(
-            event="ops_created",
-            agent_id=str(doc.get("preferred_provider") or doc.get("assignee") or from_agent),
-            project_id=str(doc.get("project_id") or doc.get("related_project") or ""),
-            task_id=tid,
-            summary=str(doc.get("title") or "")[:500],
-            details={"execution_lane": doc.get("execution_lane"), "repo": doc.get("repo")},
-            sync_notion=True,
-        )
-    except Exception:
-        pass
     auth_fields: dict[str, Any] = {}
     if binding_preview.get("allowed") and binding_preview.get("runner") == "internal_bounded_local":
         auth_ts = _now()

@@ -106,8 +106,26 @@ def test_unknown_agent_falls_back_to_local_model_safely() -> None:
     assert route["is_external"] is False
 
 
+def _inserted_doc(coll, provider: str):
+    """create_ops_task persists with update_one(upsert=True); pick the right doc."""
+    for call in coll.update_one.call_args_list:
+        update = call[0][1].get("$set") if len(call[0]) > 1 else None
+        if isinstance(update, dict) and update.get("preferred_provider") == provider:
+            return update
+    for call in coll.insert_one.call_args_list:
+        doc = call[0][0]
+        if isinstance(doc, dict) and doc.get("preferred_provider") == provider:
+            return doc
+    raise AssertionError(f"create_ops_task persisted nothing for {provider}")
+
+
 def test_create_ops_task_auto_pins_agent_model() -> None:
-    """When a task is created for an assignee, its preferred_model and preferred_provider are auto-pinned."""
+    """When a task is created for an assignee, its preferred_model and preferred_provider are auto-pinned.
+
+    Temporal admission is refused under pytest on purpose, so this test stubs the
+    spine. Without the stub the task is (correctly) stored as
+    pending_temporal_admission and the pinning assertions never run.
+    """
     with mock.patch("raphiia_openai.mongo_store.get_db") as mock_db_getter:
         mock_coll = mock.MagicMock()
         mock_coll.find_one.return_value = None
@@ -125,26 +143,33 @@ def test_create_ops_task_auto_pins_agent_model() -> None:
 
         with mock.patch("inneros_core_runtime.coordination_live._publish_task_event"):
             with mock.patch("raphiia_openai.memory.agent_messages.create_agent_message"):
-                # 1. Antigravity task
-                res_ag = coordination_live.create_ops_task(
-                    assignee="antigravity",
-                    title="Antigravity autonomous repair",
-                    checklist=["Check health"],
-                    project_id="inneros",
-                )
-                assert res_ag["ok"] is True
-                doc_ag = mock_coll.insert_one.call_args[0][0]
-                assert doc_ag["preferred_provider"] == "antigravity"
-                assert doc_ag["preferred_model"] == "gemini-3.7"
+                with mock.patch(
+                    "inneros_core_runtime.durable_coordination_spine.start_task_workflow",
+                    return_value={"ok": True, "backend": "temporal", "task_id": "t",
+                                  "workflow_id": "ops_task:t", "run_id": "r"},
+                ):
+                    # 1. Antigravity task
+                    res_ag = coordination_live.create_ops_task(
+                        assignee="antigravity",
+                        title="Antigravity autonomous repair",
+                        checklist=["Check health"],
+                        project_id="inneros",
+                    )
+                    assert res_ag["ok"] is True
+                    doc_ag = _inserted_doc(mock_coll, "antigravity")
+                    assert doc_ag["preferred_provider"] == "antigravity"
+                    # Pinned at creation from interactive_ops_runner._DEFAULT_PINNED
+                    # so the queue records the model the runner will actually use.
+                    assert doc_ag["preferred_model"] == "gemini-3.8-flash-medium"
 
-                # 2. Codex task
-                res_codex = coordination_live.create_ops_task(
-                    assignee="codex",
-                    title="Codex backend refactor",
-                    checklist=["Refactor endpoints"],
-                    project_id="inneros",
-                )
-                assert res_codex["ok"] is True
-                doc_codex = mock_coll.insert_one.call_args[0][0]
-                assert doc_codex["preferred_provider"] == "codex"
-                assert doc_codex["preferred_model"] == "gpt-5.6"
+                    # 2. Codex task
+                    res_codex = coordination_live.create_ops_task(
+                        assignee="codex",
+                        title="Codex backend refactor",
+                        checklist=["Refactor endpoints"],
+                        project_id="inneros",
+                    )
+                    assert res_codex["ok"] is True
+                    doc_codex = _inserted_doc(mock_coll, "codex")
+                    assert doc_codex["preferred_provider"] == "codex"
+                    assert doc_codex["preferred_model"] == "gpt-5.6-terra"
