@@ -39,11 +39,48 @@ class MapCredentialBroker:
         return self._mapping.get(environment.lower())
 
 
+def _vault_secret(owner_vault, key: str) -> str:
+    try:
+        row = owner_vault.get_owner_credential(key, category="stripe", reveal=True)
+    except Exception:
+        return ""
+    if not isinstance(row, dict):
+        return ""
+    return str(row.get("secret") or "").strip()
+
+
 class OwnerVaultCredentialBroker:
-    """Reads Stripe keys from Owner Vault (category stripe) with env fallback."""
+    """Reads Stripe keys from Owner Vault (category stripe) with env fallback.
+
+    Key names supported per environment (first non-empty wins):
+      test: test_secret_key, nexus_commerce_test_secret_key
+      live: live_secret_key
+    Webhook secrets:
+      test: test_webhook_secret, nexus_commerce_test_webhook_secret
+      live: live_webhook_secret
+
+    Sandbox (`test`) may run checkout with only the restricted secret key while
+    the endpoint signing secret is still pending; the webhook route fails closed
+    (`invalid_webhook`) because `verify_webhook` rejects an empty secret.
+    Live mode keeps requiring both keys so no real charge can be taken without
+    a way to confirm it.
+    """
 
     def __init__(self, fallback: CredentialBroker | None = None) -> None:
         self._fallback = fallback or EnvCredentialBroker()
+
+    def _candidate_keys(self, env: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        override = os.environ.get("INNEROS_STRIPE_TEST_KEY_REF", "").strip() if env == "test" else ""
+        if env == "test":
+            secret_keys = tuple(k for k in (override, "test_secret_key", "nexus_commerce_test_secret_key") if k)
+            webhook_keys = (
+                "test_webhook_secret",
+                "nexus_commerce_test_webhook_secret",
+            )
+        else:
+            secret_keys = ("live_secret_key",)
+            webhook_keys = ("live_webhook_secret",)
+        return secret_keys, webhook_keys
 
     def stripe_credentials(self, environment: str) -> StripeCredentials | None:
         env = environment.lower()
@@ -52,16 +89,19 @@ class OwnerVaultCredentialBroker:
         try:
             from inneros_core_runtime import owner_vault
 
-            sk_key = f"{env}_secret_key"
-            wh_key = f"{env}_webhook_secret"
-            sk = owner_vault.get_owner_credential(sk_key, category="stripe", reveal=True)
-            wh = owner_vault.get_owner_credential(wh_key, category="stripe", reveal=True)
-            if sk and wh and sk.get("secret") and wh.get("secret"):
-                return StripeCredentials(
-                    secret_key=str(sk["secret"]),
-                    webhook_secret=str(wh["secret"]),
-                    environment=env,
-                )
+            secret_keys, webhook_keys = self._candidate_keys(env)
+            sk = ""
+            for key in secret_keys:
+                sk = _vault_secret(owner_vault, key)
+                if sk:
+                    break
+            wh = ""
+            for key in webhook_keys:
+                wh = _vault_secret(owner_vault, key)
+                if wh:
+                    break
+            if sk and (wh or env == "test"):
+                return StripeCredentials(secret_key=sk, webhook_secret=wh, environment=env)
         except Exception:
             pass
         return self._fallback.stripe_credentials(environment)

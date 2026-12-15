@@ -40,14 +40,22 @@ services:
     command: >
       bash -lc '
         set -e
-        if [ ! -d /workspace/ComfyUI ]; then
+        # La imagen rocm/pytorch no trae git ni ffmpeg y el binario es python3
+        # (no `python`). El primer arranque fallaba con "git: command not found"
+        # y el contenedor moría a los 4 s; el instalador debe correr siempre que
+        # falte main.py, no solo cuando falte el directorio (el bind mount ya
+        # existe porque contiene models/).
+        if [ ! -f /workspace/ComfyUI/main.py ]; then
           echo "primer arranque: preparando ComfyUI";
-          git clone --depth 1 https://github.com/comfyanonymous/ComfyUI /workspace/ComfyUI;
-          pip install --no-cache-dir -r /workspace/ComfyUI/requirements.txt;
-          pip install --no-cache-dir imageio-ffmpeg av diffusers accelerate safetensors;
-          apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*;
+          apt-get update && apt-get install -y --no-install-recommends git ffmpeg ca-certificates && rm -rf /var/lib/apt/lists/*;
+          rm -rf /tmp/ComfyUI;
+          git clone --depth 1 https://github.com/comfyanonymous/ComfyUI /tmp/ComfyUI;
+          cp -a /tmp/ComfyUI/. /workspace/ComfyUI/;
+          rm -rf /tmp/ComfyUI;
+          pip install --no-cache-dir --break-system-packages -r /workspace/ComfyUI/requirements.txt;
+          pip install --no-cache-dir --break-system-packages imageio-ffmpeg av diffusers accelerate safetensors;
         fi
-        cd /workspace/ComfyUI && python main.py --listen 0.0.0.0 --port 8188
+        cd /workspace/ComfyUI && python3 main.py --listen 0.0.0.0 --port 8188
       '
     healthcheck:
       # /system_stats solo prueba que el servidor responde. Exigimos también

@@ -19,8 +19,14 @@ services:
   # Antes iba fija por digest porque cualquier actualización sin prueba dejaba
   # el nodo sin modelo; ahora el pin va por tag de versión y el rollback es
   # volver a poner el tag anterior en esta línea.
+  # Default = última imagen que existe en disco y está validada en este nodo.
+  # 2026-12-15: el default apuntaba a 10.2 (no descargada); cuando el switch a
+  # video falló y tocó volver a chat, compose intentó bajar 10.2, el pull murió
+  # por timeout y el rollback dejó la GPU en idle sin vLLM. Hasta validar 10.2,
+  # el default es la 10.1 local; 10.2 se activa con VLLM_IMAGE en .env tras
+  # `docker pull` verificado.
   vllm:
-    image: ${VLLM_IMAGE:-rocm/vllm:rocm10.2.0_ubuntu24.04_py3.14-pytorch_2.14.0_vllm-0.32.0}
+    image: ${VLLM_IMAGE:-rocm/vllm:rocm10.1.0_ubuntu24.04_py3.14-pytorch_2.13.0_vllm-0.29.0}
     container_name: inneros-vllm-qwen3-coder-30b-awq
     restart: unless-stopped
     ipc: host
