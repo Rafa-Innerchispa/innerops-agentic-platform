@@ -1,0 +1,60 @@
+{
+  "receipt_id": "1cb02dbc73d1f1b4",
+  "at": 1797316432.0285032,
+  "by": "RAFAEL",
+  "action": "stop_fault_injection",
+  "stopped": {
+    "killed": 14,
+    "fill_removed": true
+  },
+  "before": {
+    "load1": 4.32,
+    "cpu_pct": 87.9,
+    "disk_pct": 55.8,
+    "free_gb": 199.8,
+    "alerts": 1,
+    "critical": 0
+  },
+  "after": {
+    "load1": 4.05,
+    "cpu_pct": 0.4,
+    "disk_pct": 55.6,
+    "free_gb": 200.8,
+    "alerts": 1,
+    "critical": 0
+  },
+  "verified": true,
+  "post_snapshot": {
+    "host": "ralfiia-amd",
+    "collected_at": 1797316432.0284429,
+    "metrics": {
+      "load1": 4.05,
+      "cores": 16,
+      "cpu_pct": 0.4,
+      "mem_pct": 41.1,
+      "disk": {
+        "total_gb": 500.2,
+        "used_gb": 278.0,
+        "free_gb": 200.78,
+        "pct": 55.6
+      },
+      "auth_failures_15m": 0,
+      "containers": 14,
+      "vllm": {
+        "ok": true,
+        "model": "QuantTrio/Qwen3-Coder-30B-A3B-Instruct-AWQ"
+      }
+    },
+    "alerts": [
+      {
+        "ts": 1797316432.0284429,
+        "host": "ralfiia-amd",
+        "source": "host",
+        "severity": "info",
+        "signal": "heartbeat",
+        "message": "all host signals within thresholds",
+        "tags": {}
+      }
+    ]
+  }
+}
