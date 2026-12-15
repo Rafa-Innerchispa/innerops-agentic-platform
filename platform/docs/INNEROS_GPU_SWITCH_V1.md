@@ -47,13 +47,25 @@ dejar el sistema sin inferencia mientras se genera video.
 
 | Archivo | Dónde | Qué hace |
 |---------|-------|----------|
-| `platform/deploy/amd/gpu_switch.py` | AMD | Plano de control: `status`, `switch <modo>`, `watch`, `pin` |
-| `platform/deploy/amd/docker-compose.video.yml` | AMD | ComfyUI sobre ROCm 10.x, puerto 8188 |
+| `platform/deploy/amd/gpu_switch.py` | AMD | Plano de control: `status`, `switch <modo>`, `selftest`, `watch`, `pin` |
+| `platform/deploy/amd/docker-compose.video.yml` | AMD | ComfyUI sobre ROCm 10.2, puerto 8188 |
 | `platform/systemd/inneros-gpu-scheduler.service` | AMD | Aplica el horario cada 120 s |
 | `platform/scripts/inference_relief_daemon.py` | Intel | Detecta el modo del AMD y mantiene el 7B listo |
 | `platform/scripts/warm_local_models.py` | Intel | Precarga el 7B al arrancar (evita 109 s en frío) |
 | `platform/systemd/inneros-inference-relief.service` | Intel | Corre el daemon de relevo |
 | `platform/systemd/inneros-warm-models.service` | Intel | Precarga al boot |
+
+### Stack ROCm reconciliado (un solo 10.2 para los dos contenedores)
+
+| Contenedor | Imagen | ROCm | PyTorch |
+|------------|--------|------|---------|
+| vLLM (chat) | `rocm/vllm:rocm10.1.0_ubuntu24.04_py3.14-pytorch_2.13.0_vllm-0.29.0` (activo) · `rocm/vllm:rocm10.2.0...` (pendiente de prueba) | 10.1 → 10.2 | 2.13 → 2.14 |
+| ComfyUI (video) | `rocm/pytorch:rocm10.2.0_ubuntu24.04_py3.12_pytorch_release_2.14.0` | 10.2 | 2.14 |
+
+Antes `docker-compose.video.yml` fijaba `rocm7.2` mientras la doc y vLLM ya
+usaban 10.x: dos stacks ROCm distintos sobre la misma R9700 (gfx1201). El
+compose de video se actualizó a 10.2; la imagen de vLLM activa sigue en 10.1
+hasta validar la 10.2 en un contenedor aparte (ver §9).
 
 ## 3. Cómo se usa (tres formas, de menos a más automática)
 
@@ -91,14 +103,32 @@ Un agente puede llamar al switcher como cualquier otro comando del nodo.
 ## 4. Garantías que el switcher hace cumplir
 
 1. **Nunca deja la GPU sin servicio si había uno sano.** Si el modo nuevo no
-   levanta dentro de su timeout, vuelve al anterior y lo reporta.
-2. **Verifica la VRAM real antes de arrancar.** `docker stop` devuelve el
-   control antes de que el driver suelte los buffers. El switcher lee
-   `/sys/class/drm/card1/device/mem_info_vram_{total,used}` (sysfs, no amd-smi:
-   el host ya no tiene ROCm y el binario solo existe dentro del contenedor).
-   Sin este chequeo, dos modelos peleando por 32 GB fallan a mitad de carga.
-3. **Registra cada cambio.** `gpu_mode_events` en Mongo + historial en
+   levanta dentro de su timeout, detiene el contenedor fallido y vuelve al
+   anterior; el resultado se reporta con `recovered` (true/false) y
+   `rolled_back_to`. Antes de recuperar el anterior se hace `stop_mode(target)`
+   para que no peleen por la misma VRAM.
+2. **Verifica la VRAM real antes de arrancar y aborta si no puede.** `docker stop`
+   devuelve el control antes de que el driver suelte los buffers. El switcher
+   lee `/sys/class/drm/card1/device/mem_info_vram_{total,used}` (sysfs, no
+   amd-smi: el host ya no tiene ROCm y el binario solo existe dentro del
+   contenedor). Si tras 12 intentos la VRAM sigue ilegible o por debajo del
+   umbral, **no arranca a ciegas**: recupera el modo anterior y devuelve
+   `error: vram_no_verificada`.
+3. **Lock exclusivo de transición.** `_SwitchLock` (`O_CREAT|O_EXCL` con TTL y
+   detección de dueño muerto) serializa scheduler, CLI y agentes. Dos switches
+   simultáneos no pueden dejar la GPU en un estado que nadie pidió.
+4. **Protección de trabajos activos.** Antes de bajar `video` se consulta
+   `/queue` de ComfyUI (render en curso) y la VRAM usada. Si hay render, se
+   espera a que drene (`INNEROS_GPU_DRAIN_WAIT_S`, default 60 s) o se rechaza
+   con `trabajo_video_activo`; `--force` lo permite guardando un checkpoint.
+5. **Checkpoints y recuperación.** Los renders interrumpidos se guardan en
+   `gpu-interrupted-jobs.json`; al volver a `video` se reenvían a `/prompt`
+   (`recover_interrupted_jobs`).
+6. **Registra cada cambio.** `gpu_mode_events` en Mongo + historial en
    `/home/rlopez/data/ralfia/gpu-mode.json` con actor, motivo y duración.
+7. **`is_healthy("video")` no miente.** Además de `/system_stats` exige
+   `/object_info` (nodos ComfyUI cargados) y que los pesos Wan2.1 existan en
+   disco. `gpu_switch.py selftest` valida pesos + nodos.
 
 ## 5. Por qué el relevo de Intel no es opcional
 
@@ -133,14 +163,29 @@ clasificación, resumen, extracción y borradores — y sobre todo **responde**.
 
 - **El relevo es un 7B.** Para código complejo y razonamiento largo no
   sustituye al 30B. Su trabajo es que no haya silencio, no que sea igual.
-- **ComfyUI en AMD aún no tiene pesos de video descargados.** El compose está
-  listo y el cambio de modo funciona; falta bajar el modelo de difusión
-  (Wan 2.x / LTX-Video) al volumen `/var/video_studio`.
+- **ComfyUI en AMD ya tiene pesos Wan2.1** (`wan2.1_t2v_1.3B_fp16`,
+  `umt5_xxl_fp8_e4m3fn_scaled`, `wan_2.1_vae`, 9.2 GB, Apache-2.0). El compose
+  está listo; falta completar la generación real de punta a punta (§9).
 - **El horario 07:00–23:00 chat / 23:00–07:00 video es un default.** Si Rafael
   trabaja de noche, `pin chat --hours N` lo respeta.
 - **Kubernetes no está involucrado.** No hace falta: el turno es un estado de
   dos contenedores, no un scheduler de clúster. K8s sería peso sin beneficio
   aquí; el switcher hace lo mismo con 200 líneas y se depura leyendo su JSON.
+
+## 9. Prueba funcional de video (pendiente de completar)
+
+El objetivo es una generación real de principio a fin con Intel sirviendo
+inferencia (relevo 7B) mientras la R9700 renderiza.
+
+Pasos:
+1. `gpu_switch.py switch video` — baja vLLM (libera 34 GB) y levanta ComfyUI
+   sobre `rocm/pytorch:rocm10.2.0...`; el primer arranque clona ComfyUI e
+   instala dependencias (~5-10 min).
+2. `gpu_switch.py selftest` — confirma pesos + nodos Wan en `/object_info`.
+3. Enviar un workflow T2V mínimo a `POST :8188/prompt` y esperar el video en
+   `var/video_studio/ComfyUI/output/`.
+4. Mientras tanto, desde Intel: `curl :11434/api/chat` con `qwen2.5-coder:7b`
+   debe responder en ~0.3 s (el daemon de relevo ya lo mantiene caliente).
 
 ## 8. Verificación rápida
 
