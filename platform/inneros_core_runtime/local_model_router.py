@@ -1647,17 +1647,30 @@ CURSOR_DENIED_MODELS: set[str] = {"auto", "router", "grok", "grok-2", "grok-beta
 CURSOR_ALLOWED_MODELS: set[str] = {"composer-2.5", "composer-2.5-fast", "cursor-fast", "claude-3.5-sonnet"}
 
 
+# Deny by substring was wrong: "auto" matched "nexus-auto" and "grok" matched
+# any future "grok-*" vendor alias, so a legitimate provider became unusable and
+# InnerOS kept silently falling back to Composer. Exact names deny exactly those
+# models; prefixes deny whole families on purpose.
+CURSOR_DENIED_PREFIXES: tuple[str, ...] = ("grok", "cursor-auto", "cursor-router")
+
+
+def _cursor_model_denied(name: str) -> bool:
+    if name in CURSOR_DENIED_MODELS:
+        return True
+    return any(name.startswith(prefix) for prefix in CURSOR_DENIED_PREFIXES)
+
+
 def validate_cursor_model(model_name: str) -> dict[str, Any]:
     """Enforce Cursor policy: NEVER use Auto/Router and NEVER use Grok models."""
     name = (model_name or "").strip().lower()
-    if any(denied in name for denied in CURSOR_DENIED_MODELS):
+    if _cursor_model_denied(name):
         return {
             "ok": False,
             "error": "BLOCK_MODEL_POLICY: Cursor model denied by policy (Auto/Router/Grok are forbidden)",
             "model": model_name,
             "allowed_models": sorted(list(CURSOR_ALLOWED_MODELS)),
         }
-    return {"ok": True, "model": model_name, "pinned_variant": "composer-2.5-fast"}
+    return {"ok": True, "model": model_name, "pinned_variant": os.getenv("CURSOR_OPS_PINNED_MODEL", "composer-2.5-fast").strip()}
 
 
 def get_model_policy_status() -> dict[str, Any]:

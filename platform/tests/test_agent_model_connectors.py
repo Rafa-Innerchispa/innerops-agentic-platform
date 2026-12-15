@@ -148,3 +148,23 @@ def test_create_ops_task_auto_pins_agent_model() -> None:
                 doc_codex = mock_coll.insert_one.call_args[0][0]
                 assert doc_codex["preferred_provider"] == "codex"
                 assert doc_codex["preferred_model"] == "gpt-5.6"
+
+
+def test_cursor_policy_does_not_deny_legitimate_models_by_substring() -> None:
+    """Regression: "auto" inside "nexus-auto" denied a real provider.
+
+    InnerOS kept assigning Composer because the policy could not accept the
+    model the owner was actually using. Denial must be exact-name or a
+    deliberate vendor prefix, never an accidental substring.
+    """
+    for good in ("nexus-auto", "nexus/auto", "composer-2.5", "claude-sonnet-4.5"):
+        res = local_model_router.validate_cursor_model(good)
+        assert res["ok"] is True, good
+
+
+def test_cursor_policy_still_blocks_auto_router_and_grok() -> None:
+    """Control: the original prohibition must survive the fix."""
+    for bad in ("auto", "router", "grok", "grok-2", "grok-beta", "cursor-auto"):
+        res = local_model_router.validate_cursor_model(bad)
+        assert res["ok"] is False, bad
+        assert "BLOCK_MODEL_POLICY" in res["error"]
