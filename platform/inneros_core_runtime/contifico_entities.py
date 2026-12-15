@@ -89,19 +89,41 @@ def resolve_entity(entity_id: str | None = None, *, allow_standby: bool = True) 
     return ent
 
 
+def _vault_secret(category: str, key: str) -> str:
+    """Leer un secreto del owner vault sin romper si el vault no está disponible."""
+    try:
+        from inneros_core_runtime import owner_vault as _ov
+
+        res = _ov.get_owner_credential(key, category=category, reveal=True)
+        if res.get("ok"):
+            return str(res.get("secret") or "").strip()
+    except Exception:
+        pass
+    return ""
+
+
 def entity_api_key(entity: ContificoEntity) -> str:
     if entity_is_standby(entity):
         return ""
     explicit = (os.getenv(entity.api_key_env) or "").strip()
     if explicit:
         return explicit
+    # El vault es la fuente durable: el .env y el entorno se pierden en cada
+    # rebuild, y con ellos la integración, que es exactamente lo que dejó a
+    # AG-17 devolviendo 401 durante meses con la clave viva en la mano.
+    from_vault = _vault_secret("contifico", f"{entity.entity_id}_api_key")
+    if from_vault:
+        return from_vault
     if entity.entity_id == PCDOCTOR.entity_id:
         return (CONTIFICO_API_KEY or "").strip()
     return ""
 
 
 def entity_pos_token(entity: ContificoEntity) -> str:
-    return (os.getenv(entity.pos_token_env) or os.getenv("CONTIFICO_POS_TOKEN") or "").strip()
+    explicit = (os.getenv(entity.pos_token_env) or os.getenv("CONTIFICO_POS_TOKEN") or "").strip()
+    if explicit:
+        return explicit
+    return _vault_secret("contifico", f"{entity.entity_id}_company_token")
 
 
 def entities_registry_public() -> dict[str, Any]:
