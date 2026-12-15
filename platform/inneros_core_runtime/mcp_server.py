@@ -701,6 +701,62 @@ def gemini_claim_ops_task(
 
 
 @mcp.tool
+def chatgpt_list_claimable_ops_tasks(limit: int = 10, correlation_id: str = "") -> dict[str, Any]:
+    """Ops tasks en espera de claim ChatGPT (lane chatgpt)."""
+    from inneros_core_runtime import interactive_ops_runner as ior
+
+    return ior.list_claimable_ops_tasks(provider="chatgpt", limit=limit, correlation_id=correlation_id or None)
+
+
+@mcp.tool
+def chatgpt_claim_ops_task(
+    task_id: str = "",
+    correlation_id: str = "",
+    owner_approved: bool = False,
+    owner_actor: str = "RAFAEL",
+) -> dict[str, Any]:
+    from inneros_core_runtime import interactive_ops_runner as ior
+
+    return ior.claim_ops_task(
+        "chatgpt",
+        task_id=task_id or None,
+        correlation_id=correlation_id or None,
+        owner_approved=owner_approved,
+        owner_actor=owner_actor,
+    )
+
+
+@mcp.tool
+def chatgpt_complete_ops_task(
+    task_id: str,
+    claim_token: str,
+    status: str = "completed",
+    commit_sha: str = "",
+    evidence_json: str = "",
+) -> dict[str, Any]:
+    from inneros_core_runtime import interactive_ops_runner as ior
+
+    evidence: dict[str, Any] = {}
+    if evidence_json:
+        try:
+            import json as _json
+
+            parsed = _json.loads(evidence_json)
+            if isinstance(parsed, dict):
+                evidence = parsed
+        except Exception:
+            evidence = {"raw": evidence_json}
+    return ior.complete_ops_task(
+        "chatgpt",
+        task_id=task_id,
+        claim_token=claim_token,
+        status=status,
+        commit_sha=commit_sha or None,
+        evidence=evidence,
+    )
+
+
+@mcp.tool
 def gemini_complete_ops_task(
     task_id: str,
     claim_token: str,
