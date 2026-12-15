@@ -5,7 +5,7 @@ cloud burst, or another provider should satisfy the task.
 """
 
 from __future__ import annotations
-from inneros_core_runtime import vultr_cloud_provider, vultr_inference_provider
+from inneros_core_runtime import openai_responses_provider, vultr_cloud_provider, vultr_inference_provider
 
 from datetime import datetime, timezone
 from time import perf_counter
@@ -114,6 +114,18 @@ def bootstrap_global_resource_fabric(dry_run: bool = False) -> dict[str, Any]:
         assemblyai_provider.resource_provider_document(),
         boson_provider.resource_provider_document(),
         meta_model_provider.resource_provider_document(),
+        {
+            "provider_id": "openai-responses-api",
+            "label": "OpenAI Responses API (Owner Vault)",
+            "kind": "cloud_model_provider",
+            "capabilities": ["design_premium", "visual_review", "complex_programming", "cloud_reasoning"],
+            "local_first": False,
+            "status": "active" if openai_responses_provider.resolve_openai_api_key() else "configured_needs_credential",
+            "cost_policy": "explicit_escalation_only",
+            "auth_mode": "owner_vault_api_key",
+            "secret_category": "openai",
+            "governance": "No Codex; cumulative USD + daily call limits enforced atomically; Qwen AMD first.",
+        },
     ]
     provider_ids = {str(row.get("provider_id") or "") for row in providers}
     providers.extend(_registered_manifest_provider_documents(provider_ids))
@@ -137,6 +149,13 @@ def bootstrap_global_resource_fabric(dry_run: bool = False) -> dict[str, Any]:
         meta_model_provider.model_provider_document(),
         vultr_inference_provider.model_provider_document(),
         local_gitlab_plane.model_provider_document(),
+        {
+            "model_provider": "openai-responses-escalation",
+            "provider_id": "openai-responses-api",
+            "task_classes": ["design_premium", "visual_review", "complex_programming"],
+            "priority": 35,
+            "cost_policy": "explicit_escalation_only",
+        },
     ]
     if dry_run:
         return {"ok": True, "dry_run": True, "providers": providers, "models": models, "funding": funding_registry.get_funding_registry_summary(limit=5)}
@@ -258,3 +277,68 @@ def route_resource_request(
         except Exception as exc:
             result["audit"] = {"ok": False, "error": type(exc).__name__, "message": str(exc)[:300]}
     return result
+
+
+def get_central_resource_overview() -> dict[str, Any]:
+    """Unified central resource manager view across Qwen AMD, OpenAI Responses, Gemini, and Vertex."""
+    openai_budget = openai_responses_provider.get_budget_status()
+    openai_models = [
+        m["id"] for m in openai_responses_provider.list_authorized_models() if m["provider"] == "openai_responses_api"
+    ]
+    openai_auth = bool(openai_responses_provider.resolve_openai_api_key())
+    rows = [
+        {
+            "provider": "local-amd-5 (Qwen AMD)",
+            "account_and_project": "ralfiia-amd / 192.168.1.5 (vLLM :18000)",
+            "available_models": [openai_responses_provider.DEFAULT_QWEN_MODEL],
+            "balance_or_quota": "Local GPU (32 GB VRAM, $0/token)",
+            "expiry": "N/A (local hardware)",
+            "cumulative_usage": "$0.00 USD",
+            "limits": "Local-first default; no external spend",
+            "auth_status": "active_local",
+            "last_real_test": "2026-12-11T23:18:58Z (studio.web_generate.v1, 10027.3 ms, $0)",
+            "local_first": True,
+        },
+        {
+            "provider": "openai-responses-api",
+            "account_and_project": "Corporate Org (Owner Vault category=openai, key=api_key)",
+            "available_models": openai_models,
+            "balance_or_quota": f"${openai_budget['remaining_usd']:.4f} / ${openai_budget['max_usd']:.2f} USD cap",
+            "expiry": "Org corporate credits (check platform.openai.com)",
+            "cumulative_usage": f"${openai_budget['cumulative_usd']:.6f} USD ({openai_budget['calls_today']} calls today)",
+            "limits": f"${openai_budget['max_usd']:.2f} USD max / {openai_budget['max_calls_per_day']} calls/day (atomic)",
+            "auth_status": "authenticated_owner_vault" if openai_auth else "missing_credential",
+            "last_real_test": "2026-12-11 (gpt-4.1-mini & gpt-6-luna Responses API PASS)",
+            "local_first": False,
+        },
+        {
+            "provider": "google-ai-platform (Gemini Developer API)",
+            "account_and_project": "pcdoctorgye@gmail.com / AI Studio (.env GEMINI_API_KEY)",
+            "available_models": ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-embedding-001"],
+            "balance_or_quota": "AI Studio tier (check aistudio.google.com)",
+            "expiry": "N/A (API key quota)",
+            "cumulative_usage": "Read-only / explicit cloud lane only",
+            "limits": "explicit_cloud_lane_only (no silent fallback)",
+            "auth_status": "verified_models_list_http_200",
+            "last_real_test": "2026-12-11 (GET /v1beta/models HTTP 200)",
+            "local_first": False,
+        },
+        {
+            "provider": "google-gemini-vertex (Vertex AI / GCP)",
+            "account_and_project": "pcdoctorgye@gmail.com / innerops-agentic-platform (us-central1)",
+            "available_models": ["gemini-2.5-flash", "gemini-2.5-flash-lite"],
+            "balance_or_quota": "GCP Billing API disabled; check Console Credits",
+            "expiry": "Check console.cloud.google.com/billing/credits",
+            "cumulative_usage": "0 (no live Vertex inference executed)",
+            "limits": "explicit_cloud_lane_only; apply_enabled=false",
+            "auth_status": "gcloud_configured_adc_present",
+            "last_real_test": "2026-12-11 (gcloud projects list: 10 active projects)",
+            "local_first": False,
+        },
+    ]
+    return {
+        "ok": True,
+        "generated_at": _now(),
+        "routing_policy": "local-first (Qwen AMD priority 10); external providers explicit/authorized only",
+        "resources": rows,
+    }

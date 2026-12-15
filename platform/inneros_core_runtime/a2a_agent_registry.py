@@ -45,6 +45,25 @@ def catalog_agent_cards(protocol_version: str = "1.0", bridge_version: str = "1.
         agent_id = str(agent.get("agent_id") or "").strip().upper()
         if not agent_id:
             continue
+        try:
+            from inneros_core_runtime.agents.canonical_profiles import build_canonical_a2a_card
+
+            c = build_canonical_a2a_card(agent_id, protocol_version=protocol_version, bridge_version=bridge_version)
+            c.setdefault("capabilities", {"streaming": False, "pushNotifications": False, "stateTransitionHistory": True})
+            c.setdefault("defaultInputModes", ["text/plain", "application/json"])
+            c.setdefault("defaultOutputModes", ["application/json"])
+            c["metadata"].update(
+                {
+                    "inneros_role": "root_orchestrator" if agent_id == "AG-25" else "catalog_agent",
+                    "assignee": "ralfia",
+                    "runnable": verification == "runtime_verified",
+                    "runtime_verification": verification,
+                }
+            )
+            cards[agent_id] = c
+            continue
+        except Exception:
+            pass
         skill_id = _slug_skill(agent)
         cards[agent_id] = {
             "name": str(agent.get("display_name") or agent_id),

@@ -83,6 +83,18 @@ def dispatch_local_agent(
         return {"ok": False, "error": "unknown_task_kind", "allowed": sorted(TASK_ROUTES.keys())}
 
     agent_id, _ = TASK_ROUTES[kind]
+    canonical_meta: dict[str, Any] = {}
+    try:
+        from inneros_core_runtime.agents.canonical_profiles import build_executor_instructions, instructions_digest
+
+        _instr = build_executor_instructions(agent_id)
+        canonical_meta = {
+            "canonical_profile_loaded": True,
+            "instructions_sha256": instructions_digest(agent_id),
+            "instructions_preview": _instr[:160],
+        }
+    except Exception:
+        canonical_meta = {"canonical_profile_loaded": False}
 
     if kind in ("guardian", "watch"):
         from raphiia_openai.agents import ag42_service_guardian as ag42
@@ -151,4 +163,4 @@ def dispatch_local_agent(
         result = {"ok": False, "error": "not_implemented"}
 
     record_agent_run(AGENT_ID, action="dispatch_local_agent", summary=f"{kind}->{agent_id}", project="ralfia-ops")
-    return {"ok": bool(result.get("ok", True)), "dispatcher": AGENT_ID, "task_kind": kind, "routed_to": agent_id, "result": result}
+    return {"ok": bool(result.get("ok", True)), "dispatcher": AGENT_ID, "task_kind": kind, "routed_to": agent_id, "result": result, **canonical_meta}
