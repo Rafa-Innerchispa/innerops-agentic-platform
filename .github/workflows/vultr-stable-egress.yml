@@ -1,0 +1,22 @@
+name: Vultr stable management transport
+on:
+  pull_request:
+    paths:
+      - 'platform/inneros_core_runtime/vultr_api_transport.py'
+      - 'platform/inneros_core_runtime/vultr_cloud_provider.py'
+      - 'platform/tests/test_vultr*.py'
+      - '.github/workflows/vultr-stable-egress.yml'
+permissions:
+  contents: read
+jobs:
+  transport:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pytest pymongo python-dotenv cryptography tzdata
+      - run: python -m pytest -q platform/tests/test_vultr_api_transport.py platform/tests/test_vultr_cloud_provider.py
+        env:
+          PYTHONPATH: platform:platform/tests

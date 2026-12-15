@@ -3,6 +3,13 @@ from unittest.mock import patch, MagicMock
 from inneros_core_runtime import vultr_cloud_provider
 
 
+@pytest.fixture
+def plan_catalog(monkeypatch):
+    # Planning is a unit test; never require a real Vault token or live catalog.
+    monkeypatch.setattr(vultr_cloud_provider, "list_plans",
+                        lambda: {"ok": True, "plans": [{"id": "vc2-1c-1gb", "monthly_cost": 5.0}]})
+
+
 def test_redact_secrets():
     payload = {
         "vultr_api_key": "4FAKEXXX1234567890ABCDEF1234",
@@ -24,7 +31,7 @@ def test_resource_provider_document():
     assert doc["local_first"] is False
 
 
-def test_plan_instance_dry_run():
+def test_plan_instance_dry_run(plan_catalog):
     plan = vultr_cloud_provider.plan_instance(
         region="mia",
         plan="vc2-1c-1gb",
@@ -38,7 +45,7 @@ def test_plan_instance_dry_run():
     assert plan["governance"]["spend_approval_required"] is True
 
 
-def test_create_instance_dry_run_default():
+def test_create_instance_dry_run_default(plan_catalog):
     res = vultr_cloud_provider.create_instance(
         region="mia",
         plan="vc2-1c-1gb",
@@ -51,7 +58,7 @@ def test_create_instance_dry_run_default():
     assert res["status"] == "dry_run_approved"
 
 
-def test_create_instance_fails_closed_without_owner_approval():
+def test_create_instance_fails_closed_without_owner_approval(plan_catalog):
     res = vultr_cloud_provider.create_instance(
         region="mia",
         plan="vc2-1c-1gb",
