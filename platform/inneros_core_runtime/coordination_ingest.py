@@ -28,6 +28,15 @@ _OWNER_EXECUTION_MARKERS = (
     "no ejecutarlo antigravity",
     "capability_implementation",
 )
+_ADVISORY = re.compile(
+    r"\b(?:recomendaci[oó]n(?:es)?|observaci[oó]n(?:es)?|feedback|valoraci[oó]n|sugerencias?|"
+    r"recomiendo|sugiero|hallazgos?|auditor[ií]a|no autorizo|sin autorizaci[oó]n)\b",
+    re.IGNORECASE,
+)
+# Message types that report state. They are never orders, so they must not
+# silently become one; explicit opt-in is required.
+_NON_ORDER_MESSAGE_TYPES = frozenset({"status", "event", "reply", "handoff"})
+
 _FIELD = re.compile(
     r"^\s*(correlation_id|project|project_id|repo|related_project|conversation_ref)\s*:\s*(.+?)\s*$",
     re.IGNORECASE | re.MULTILINE,
@@ -98,6 +107,18 @@ def should_create_task(
         return False
     if payload.get("coordination_only") is True or payload.get("no_ops_task") is True:
         return False
+    if payload.get("advisory_only") is True:
+        return False
+
+    # An observation is not an order. Only an explicit opt-in may turn advisory
+    # prose into executable work; otherwise a word like "habilitar" inside a
+    # recommendation would silently authorise execution on the owner's behalf.
+    explicit = payload.get("auto_create_ops_task") is True
+    if not explicit:
+        if str(message_type or "").strip().lower() in _NON_ORDER_MESSAGE_TYPES:
+            return False
+        if _ADVISORY.search(f"{title or ''}\n{body or ''}"):
+            return False
     return bool(
         str(message_type or "").strip().lower() == "task"
         or payload.get("auto_create_ops_task") is True
