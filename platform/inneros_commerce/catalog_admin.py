@@ -253,6 +253,10 @@ def requests_inbox(request: Request):
         quotes = store._conn.execute("SELECT quote_id,reference_code,buyer_email,notes,status,created_at FROM commercial_quotes WHERE tenant_id='storefront' ORDER BY created_at DESC LIMIT 100").fetchall()
         orders = store._conn.execute("SELECT order_id,buyer_email,seller_entity,total,currency,status,created_at FROM commercial_orders WHERE tenant_id='storefront' ORDER BY created_at DESC LIMIT 100").fetchall()
     from inneros_commerce.inquiries import inbox
+    from inneros_commerce.inquiry_notices import worker_state
+    mail = worker_state(store)
     return {"inquiries":inbox(store),"quotes":[dict(r) for r in quotes],"orders":[dict(r) for r in orders],
             "owner_email":os.environ.get("INNEROS_COMMERCE_OWNER_EMAIL", ""),
+            "notice_worker":mail,
+            "inquiry_email_delivery":"active" if mail['running'] and mail['configured'] and mail['enabled'] else "not_ready",
             "email_delivery":"pending_or_unverified"}

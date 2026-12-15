@@ -83,11 +83,17 @@ def submit_inquiry(body: Inquiry, request: Request):
             (str(body.request_id), reference, digest, body.product, body.channel, body.language,
              body.name, data['email'], body.company, body.location, body.needs,
              'commerce-contact-v1', now.isoformat()))
+        from inneros_commerce.inquiry_notices import enqueue
+        enqueue(conn, str(body.request_id))
     return {'ok': True, 'reference': reference, 'status': 'received', 'duplicate': False}
 
 
 def inbox(store):
     with store._lock:
-        rows = store._conn.execute('''SELECT reference,product,channel,language,name,email,company,location,needs,status,created_at
-            FROM storefront_inquiries ORDER BY created_at DESC LIMIT 100''').fetchall()
+        rows = store._conn.execute('''SELECT i.reference,i.product,i.channel,i.language,i.name,i.email,
+            i.company,i.location,i.needs,i.status,i.created_at,
+            COALESCE(n.status,'not_queued') AS notice_status,n.attempts AS notice_attempts,
+            n.last_error AS notice_error,n.sent_at AS notice_sent_at
+            FROM storefront_inquiries i LEFT JOIN storefront_inquiry_notices n USING(request_id)
+            ORDER BY i.created_at DESC LIMIT 100''').fetchall()
     return [{**dict(row), 'product_name': PRODUCTS.get(row['product'], row['product'])} for row in rows]

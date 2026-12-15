@@ -221,12 +221,18 @@
   $("#requests-button").onclick = async () => {
     try {
       const data = await api("/requests");
+      const noticeLabels = {pending:"En cola; se reintenta automáticamente",sending:"Enviando",
+        sent:"Aceptado por el servidor de correo",failed:"No enviado; requiere revisión",
+        blocked:"Bloqueado por configuración",uncertain:"Resultado incierto; comprobar antes de reenviar",
+        not_queued:"Pendiente de preparar aviso"};
       $("#requests").hidden = false;
+      $("#requests-button").textContent = "Actualizar solicitudes";
       $("#requests").innerHTML =
-        "<h2>Solicitudes de la tienda</h2><p>Las necesidades se guardan al enviar la solicitud. Avisos por correo: " +
+        "<h2>Solicitudes de la tienda</h2><p>Destino de los avisos: " +
         esc(data.owner_email || "sin configurar") +
-        ". El envío no se da por confirmado.</p>" +
-        (data.inquiries || []).map(r => '<article class="summary"><strong>' + esc(r.reference) + ' · ' + esc(r.product_name) + '</strong><p>' + esc(r.name) + ' · ' + esc(r.email) + '</p><p>' + esc(r.company) + ' · ' + esc(r.location) + '</p><p>Desde ' + esc(r.channel) + ' · ' + esc(r.created_at) + '</p><pre style="white-space:pre-wrap">' + esc(r.needs) + '</pre><a href="mailto:' + encodeURIComponent(r.email) + '?subject=' + encodeURIComponent('Tu solicitud ' + r.reference + ' · ' + r.product_name) + '">Responder por correo ↗</a></article>').join('') +
+        (data.inquiry_email_delivery === "active" ? ". Procesador de avisos en ejecución." : ". Servicio automático no disponible; las solicitudes siguen guardadas.") +
+        " El estado del aviso no indica que el cliente haya recibido una respuesta.</p>" +
+        (data.inquiries || []).map(r => '<article class="summary"><strong>' + esc(r.reference) + ' · ' + esc(r.product_name) + '</strong><p>' + esc(r.name) + ' · ' + esc(r.email) + '</p><p>' + esc(r.company) + ' · ' + esc(r.location) + '</p><p>Desde ' + esc(r.channel) + ' · ' + esc(r.created_at) + '</p><p><strong>Aviso por correo:</strong> ' + esc(noticeLabels[r.notice_status] || "Pendiente de comprobar") + '</p><pre style="white-space:pre-wrap">' + esc(r.needs) + '</pre><a href="mailto:' + encodeURIComponent(r.email) + '?subject=' + encodeURIComponent('Tu solicitud ' + r.reference + ' · ' + r.product_name) + '">Responder por correo ↗</a></article>').join('') +
         data.quotes
           .map(
             (r) =>
