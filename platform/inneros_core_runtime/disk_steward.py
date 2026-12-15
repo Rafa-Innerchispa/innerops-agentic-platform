@@ -262,6 +262,107 @@ def _notify_proposal(proposal: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+"""Cross-node disk scan patch for AG-37 disk_steward.
+
+AG-37 previously scanned only the local host. When it ran on Intel, a mount path
+like /home/rlopez/projects resolved to Intel's own root filesystem, so AMD's real
+disk (which hit 100% / 0 bytes free) was invisible and alerts stayed empty.
+
+This adds an SSH-based peer scan so a single steward sees both nodes.
+"""
+
+import os
+import subprocess
+from typing import Any
+
+PEER_HOSTS_ENV = "DISK_PEER_HOSTS"  # e.g. "192.168.1.5" or "amd=192.168.1.5,intel=192.168.1.4"
+PEER_SSH_KEY = os.getenv("DISK_PEER_SSH_KEY", os.path.expanduser("~/.ssh/ralfia_peer_ops_ed25519"))
+PEER_SSH_USER = os.getenv("DISK_PEER_SSH_USER", "rlopez")
+PEER_TIMEOUT = int(os.getenv("DISK_PEER_TIMEOUT", "12"))
+
+
+def _peer_targets() -> list[tuple[str, str]]:
+    """Return [(label, host), ...] for peer nodes, skipping the local hostname."""
+    raw = os.getenv(PEER_HOSTS_ENV, "").strip()
+    if not raw:
+        return []
+    out: list[tuple[str, str]] = []
+    for item in raw.split(","):
+        item = item.strip()
+        if not item:
+            continue
+        if "=" in item:
+            label, host = item.split("=", 1)
+        else:
+            label, host = item, item
+        out.append((label.strip(), host.strip()))
+    return out
+
+
+def scan_peer_mounts(host: str, label: str = "") -> dict[str, Any]:
+    """Read df from a peer node over SSH. Read-only: never mutates the peer."""
+    cmd = [
+        "ssh",
+        "-i", PEER_SSH_KEY,
+        "-o", "BatchMode=yes",
+        "-o", "StrictHostKeyChecking=no",
+        "-o", f"ConnectTimeout={PEER_TIMEOUT}",
+        f"{PEER_SSH_USER}@{host}",
+        "df -P -B1",
+    ]
+    try:
+        out = subprocess.check_output(cmd, text=True, timeout=PEER_TIMEOUT + 5, stderr=subprocess.DEVNULL)
+    except Exception as exc:
+        return {"host": host, "label": label or host, "reachable": False, "error": str(exc), "mounts": []}
+
+    mounts: list[dict[str, Any]] = []
+    for line in out.strip().splitlines()[1:]:
+        parts = line.split()
+        if len(parts) < 6:
+            continue
+        filesystem, blocks, used, avail, cap_pct, mountpoint = parts[0], parts[1], parts[2], parts[3], parts[4], parts[5]
+        if filesystem.startswith("tmpfs") or filesystem.startswith("overlay") or mountpoint.startswith("/snap"):
+            continue
+        total = int(blocks)
+        avail_b = int(avail)
+        free_pct = round(100 * avail_b / max(total, 1), 1)
+        use_pct = int(cap_pct.rstrip("%"))
+        level = "ok"
+        if free_pct <= CRITICAL_FREE_PCT:
+            level = "critical"
+        elif free_pct <= WARN_FREE_PCT:
+            level = "warning"
+        mounts.append(
+            {
+                "filesystem": filesystem,
+                "mount": mountpoint,
+                "total_gb": round(total / 1024**3, 2),
+                "used_gb": round(int(used) / 1024**3, 2),
+                "free_gb": round(avail_b / 1024**3, 2),
+                "free_pct": free_pct,
+                "use_pct": use_pct,
+                "level": level,
+                "is_primary": mountpoint in PRIMARY_MOUNTS,
+                "node": label or host,
+            }
+        )
+    return {"host": host, "label": label or host, "reachable": True, "mounts": mounts}
+
+
+def cross_node_disk_report() -> dict[str, Any]:
+    """Aggregate local + peer disk state, returning any critical/warning mounts."""
+    peers = [scan_peer_mounts(h, l) for l, h in _peer_targets()]
+    problems: list[dict[str, Any]] = []
+    for peer in peers:
+        if not peer.get("reachable"):
+            continue
+        for m in peer.get("mounts", []):
+            if m.get("is_primary") and m.get("level") in ("warning", "critical"):
+                problems.append({**m, "node": peer.get("label")})
+    unreachable = [p.get("label") for p in peers if not p.get("reachable")]
+    return {"peers": peers, "problems": problems, "unreachable": unreachable}
+
+
 def run_check(*, auto_propose: bool = True) -> dict[str, Any]:
     status = build_status(include_candidates=True)
     STATE_DIR.mkdir(parents=True, exist_ok=True)
@@ -294,6 +395,41 @@ def run_check(*, auto_propose: bool = True) -> dict[str, Any]:
                 result["notify"] = _notify_proposal(prop["proposal"])
     else:
         _log(f"DISK_OK worst={status.get('primary_worst')}")
+
+    # Cross-node: a steward on one node must see the other node's disks.
+    # Previously a peer mount path resolved to the local root when scanned from
+    # the wrong host, so a peer disk at 100% produced zero alerts.
+    try:
+        cross = cross_node_disk_report()
+        result["cross_node"] = {
+            "peers": [
+                {
+                    "label": p.get("label"),
+                    "reachable": p.get("reachable"),
+                    "error": p.get("error"),
+                }
+                for p in cross.get("peers", [])
+            ],
+            "unreachable": cross.get("unreachable", []),
+        }
+        for problem in cross.get("problems", []):
+            node = problem.get("node") or "peer"
+            msg = (
+                f"*DISK {'CRÍTICO' if problem.get('level') == 'critical' else 'AVISO'} · {node}*\n"
+                f"Disco: `{problem.get('mount')}` libre {problem.get('free_pct', '?')}% "
+                f"({problem.get('free_gb', '?')} GB)\n"
+                f"Umbral crítico: ≤{CRITICAL_FREE_PCT}% libre. Nodo remoto vía AG-37 cross-node."
+            )
+            result["alerts"].append(msg)
+            try:
+                from raphiia_openai.notifications.evolution_client import send_whatsapp
+
+                send_whatsapp(msg)
+            except Exception as exc:
+                _log(f"cross_node_alert_failed: {exc}")
+    except Exception as exc:
+        result["cross_node"] = {"error": str(exc)}
+        _log(f"cross_node_scan_failed: {exc}")
 
     return result
 

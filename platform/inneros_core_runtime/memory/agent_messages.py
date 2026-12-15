@@ -23,9 +23,12 @@ from raphiia_openai import agent_identity, mongo_store, ralfia_time
 from raphiia_openai.settings import COL_AGENT_MESSAGES
 
 OPEN_STATUSES = {"open", "acknowledged", "in_progress", "blocked"}
-VISIBLE_INBOX_STATUSES = {"open", "acknowledged", "in_progress", "blocked"}
+# "unread" is written by durable_coordination_spine; it must be visible and ackable
+# or messages become permanently invisible to every inbox poll.
+VISIBLE_INBOX_STATUSES = {"open", "unread", "acknowledged", "in_progress", "blocked"}
 TERMINAL_STATUSES = {"done", "cancelled", "obsolete", "superseded", "failed"}
 LEGACY_OPEN_STATUSES = {"delivered"}  # schema viejo de write_agent_message
+ACKABLE_STATUSES = {"open", "unread"}  # delivery states that a receipt ACK may consume
 
 MAILBOX_AGENTS = tuple(sorted(agent_identity.CANONICAL_MAILBOXES))
 MESSAGE_TYPES = frozenset({"message", "task", "status", "handoff", "reply", "event", "approval"})
@@ -246,12 +249,12 @@ def ack_agent_message(message_id: str, agent: str) -> dict[str, Any]:
         }
     if message.get("status") == "acknowledged":
         return {"ok": True, "idempotent": True, "message_id": message_id, "status": "acknowledged", "acknowledged_at": message.get("acknowledged_at")}
-    if message.get("status") != "open":
+    if message.get("status") not in ACKABLE_STATUSES:
         return {"ok": False, "error": "message_not_open", "status": message.get("status")}
 
     now = ralfia_time.now_utc_iso()
     result = db[COL_AGENT_MESSAGES].update_one(
-        {"message_id": message_id, "status": "open"},
+        {"message_id": message_id, "status": {"$in": sorted(ACKABLE_STATUSES)}},
         {
             "$set": {
                 "status": "acknowledged",
@@ -420,7 +423,7 @@ def poll_agent_inbox(*, agent: str, limit: int = 20, auto_ack: bool = False) -> 
     acknowledged: list[str] = []
     errors: list[dict[str, Any]] = []
     for message in result.get("messages", []):
-        if str(message.get("status") or "").strip().lower() != "open":
+        if str(message.get("status") or "").strip().lower() not in ACKABLE_STATUSES:
             continue
         message_id = str(message.get("message_id") or "")
         ack = ack_agent_message(message_id, agent)
