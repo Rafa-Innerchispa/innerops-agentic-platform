@@ -1,0 +1,25 @@
+{
+  "receipt_id": "3fdf5801cc8c6da6",
+  "approved_at": 1797316427.0190666,
+  "approved_by": "RAFAEL",
+  "host": "ralfiia-amd",
+  "lane": "local_qwen",
+  "model": "QuantTrio/Qwen3-Coder-30B-A3B-Instruct-AWQ",
+  "latency_s": 2.44,
+  "tok_per_s": 64.3,
+  "hypothesis": {
+    "title": "High CPU Utilization on Ralfiia-AMD",
+    "confidence": 0.75,
+    "root_cause": "CPU utilization at 88.2% suggests high system load, likely due to resource-intensive processes or workload spikes",
+    "proposed_action": "Investigate active processes consuming CPU, check for batch jobs or application performance issues",
+    "evidence": [
+      "CPU utilization at 88.2% which exceeds normal thresholds",
+      "System has 16 cores but is running at near maximum capacity",
+      "No authentication failures detected",
+      "Memory usage at 41.1% and disk usage at 55.8% are within normal ranges"
+    ]
+  },
+  "snapshot_digest": "64b34742fbe19641",
+  "decision": "approved",
+  "policy": "human-in-the-loop required before any host mutation"
+}

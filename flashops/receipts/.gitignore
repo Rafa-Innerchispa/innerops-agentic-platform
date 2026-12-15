@@ -1,0 +1,5 @@
+# Generated receipts stay out of git, but the evidence for the submission is pinned.
+*.json
+!.gitkeep
+!approved-3fdf5801cc8c6da6.json
+!remediation-1cb02dbc73d1f1b4.json
