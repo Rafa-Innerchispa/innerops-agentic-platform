@@ -193,4 +193,3 @@ def test_cursor_policy_still_blocks_auto_router_and_grok() -> None:
         res = local_model_router.validate_cursor_model(bad)
         assert res["ok"] is False, bad
         assert "BLOCK_MODEL_POLICY" in res["error"]
-
