@@ -285,51 +285,73 @@ class NebiusNvidiaReasoning:
             method="POST",
         )
 
-        with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            response_id = str(data.get("id") or "")
-            usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
-            receipt_seed = json.dumps(
-                {
-                    "response_id": response_id,
-                    "model": self.model,
-                    "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
-                    "usage": usage,
-                },
-                sort_keys=True,
-            )
-            receipt = {
-                "evidence_mode": "REAL",
-                "provider": "nebius_token_factory",
-                "base_url": self.base_url,
+        # Token Factory bills per token and had no spend guard at all: a retry
+        # loop here could run up an unbounded card charge. Reserve first and
+        # fail closed; the reservation is settled with the real cost below.
+        from inneros_core_runtime import paid_api_guard as _guard
+
+        _est = max(0.001, (len(prompt) / 4.0 + float(self.max_output_tokens or 512)) / 1_000_000.0 * 0.9)
+        _res = _guard.reserve("nebius", _est, purpose="nebius_token_factory_diagnose")
+        if not _res.get("ok"):
+            raise ValueError(f"nebius_spend_blocked:{_res.get('error')}")
+        _reservation = _res.get("reservation") or {}
+
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except Exception as _exc:
+            _guard.settle(_reservation, actual_usd=0.0, ok=False, error=str(_exc)[:150])
+            raise
+        _usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+        _real = (
+            float(_usage.get("prompt_tokens") or 0) / 1_000_000.0 * 0.5
+            + float(_usage.get("completion_tokens") or 0) / 1_000_000.0 * 1.5
+        )
+        _guard.settle(_reservation, actual_usd=max(_real, 0.0), ok=True)
+
+        response_id = str(data.get("id") or "")
+        usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+        receipt_seed = json.dumps(
+            {
+                "response_id": response_id,
                 "model": self.model,
-                "response_id": response_id or None,
+                "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
                 "usage": usage,
-                "receipt_sha256": hashlib.sha256(receipt_seed.encode("utf-8")).hexdigest(),
-                "received_at": _now(),
-            }
-            choices = data.get("choices")
-            choice = choices[0] if isinstance(choices, list) and choices else None
-            if not isinstance(choice, dict):
-                raise NebiusResponseError("INVALID_RESPONSE_CHOICES", receipt)
-            finish_reason = choice.get("finish_reason")
-            receipt["finish_reason"] = (
-                finish_reason if finish_reason in ("stop", "length", "content_filter", "tool_calls")
-                else "other"
-            )
-            message = choice.get("message")
-            content = message.get("content") if isinstance(message, dict) else None
-            if finish_reason == "length":
-                raise NebiusResponseError("OUTPUT_TOKEN_LIMIT_REACHED", receipt)
-            if not isinstance(content, str) or not content.strip():
-                raise NebiusResponseError("EMPTY_DIAGNOSTIC_CONTENT", receipt)
-            try:
-                parsed = json.loads(content)
-            except (TypeError, ValueError):
-                raise NebiusResponseError("INVALID_DIAGNOSTIC_JSON", receipt) from None
-            if not isinstance(parsed, dict):
-                raise NebiusResponseError("INVALID_DIAGNOSTIC_OBJECT", receipt)
-            return parsed, receipt
+            },
+            sort_keys=True,
+        )
+        receipt = {
+            "evidence_mode": "REAL",
+            "provider": "nebius_token_factory",
+            "base_url": self.base_url,
+            "model": self.model,
+            "response_id": response_id or None,
+            "usage": usage,
+            "receipt_sha256": hashlib.sha256(receipt_seed.encode("utf-8")).hexdigest(),
+            "received_at": _now(),
+        }
+        choices = data.get("choices")
+        choice = choices[0] if isinstance(choices, list) and choices else None
+        if not isinstance(choice, dict):
+            raise NebiusResponseError("INVALID_RESPONSE_CHOICES", receipt)
+        finish_reason = choice.get("finish_reason")
+        receipt["finish_reason"] = (
+            finish_reason if finish_reason in ("stop", "length", "content_filter", "tool_calls")
+            else "other"
+        )
+        message = choice.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        if finish_reason == "length":
+            raise NebiusResponseError("OUTPUT_TOKEN_LIMIT_REACHED", receipt)
+        if not isinstance(content, str) or not content.strip():
+            raise NebiusResponseError("EMPTY_DIAGNOSTIC_CONTENT", receipt)
+        try:
+            parsed = json.loads(content)
+        except (TypeError, ValueError):
+            raise NebiusResponseError("INVALID_DIAGNOSTIC_JSON", receipt) from None
+        if not isinstance(parsed, dict):
+            raise NebiusResponseError("INVALID_DIAGNOSTIC_OBJECT", receipt)
+        return parsed, receipt
 
     def _fallback_local_reasoning(self, sanitized_telemetry: Dict[str, Any]) -> Dict[str, Any]:
         """Deterministic local fallback reasoning when external AI Cloud is unreachable."""

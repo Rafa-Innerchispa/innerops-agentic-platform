@@ -8037,6 +8037,67 @@ def owner_vault_health(actor: str = "RAFAEL") -> dict[str, Any]:
 
 
 @mcp.tool
+def paid_api_budget_status(provider: str = "") -> dict[str, Any]:
+    """Cuánto se ha gastado hoy/mes en APIs pagas por uso y cuánto queda.
+
+    Cubre las APIs que facturan por token (Nebius, OpenAI, DeepSeek, Anthropic,
+    Fireworks, etc.). Las suscripciones planas (Cursor/Codex/Antigravity) tienen
+    su propio tope en execution_resource_guard.
+    """
+    from inneros_core_runtime import paid_api_guard
+
+    return paid_api_guard.budget_status(provider)
+
+
+@mcp.tool
+def paid_api_kill_switch(enable: bool, reason: str = "", actor: str = "RAFAEL") -> dict[str, Any]:
+    """Corta (o reactiva) TODO gasto en APIs externas pagas, de inmediato.
+
+    Es el freno de emergencia: con enable=true ningún agente puede reservar
+    presupuesto para Nebius, OpenAI, DeepSeek, Anthropic ni Fireworks hasta que
+    se vuelva a habilitar. No requiere reiniciar servicios.
+    """
+    import os
+
+    if actor.upper() != "RAFAEL":
+        return {"ok": False, "error": "owner_only"}
+    value = "1" if enable else "0"
+    os.environ["INNEROS_PAID_API_GLOBAL_KILL_SWITCH"] = value
+    try:
+        from inneros_core_runtime import mongo_store
+
+        mongo_store.get_db()["paid_api_control_log"].insert_one(
+            {
+                "at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+                "actor": actor,
+                "kill_switch": bool(enable),
+                "reason": (reason or "")[:300],
+            }
+        )
+    except Exception:
+        pass
+    return {
+        "ok": True,
+        "kill_switch": bool(enable),
+        "scope": "proceso actual; exporta INNEROS_PAID_API_GLOBAL_KILL_SWITCH en el unit file para que persista",
+        "note": (
+            "Con el switch activo, paid_api_guard.reserve() rechaza toda llamada "
+            "paga y Nebius/OpenAI fallan cerrado en vez de gastar."
+        ),
+    }
+
+
+@mcp.tool
+def paid_api_pause_provider(provider: str, minutes: int = 60, reason: str = "", actor: str = "RAFAEL") -> dict[str, Any]:
+    """Pausa un proveedor pago concreto durante N minutos (útil tras un fallo repetido)."""
+    from inneros_core_runtime import paid_api_guard
+
+    if actor.upper() != "RAFAEL":
+        return {"ok": False, "error": "owner_only"}
+    return paid_api_guard.pause_provider(provider, minutes=minutes, reason=reason)
+
+
+@mcp.tool
 def upsert_project_dossier(
     project_id: str,
     summary: str = "",

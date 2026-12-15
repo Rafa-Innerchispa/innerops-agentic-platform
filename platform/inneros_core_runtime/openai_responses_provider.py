@@ -314,6 +314,22 @@ def _reserve_budget_slot(
     today = now.strftime("%Y-%m-%d")
     reserve_usd = round(max(0.0, float(max_reserved_usd)), 8)
 
+    # El guard unificado aporta el kill switch global y el tope mensual que este
+    # circuito no tenía. Se consulta primero para que apagar el gasto externo
+    # desde un solo lugar también detenga las escalaciones a OpenAI.
+    try:
+        from inneros_core_runtime import paid_api_guard as _pguard
+
+        if _pguard.kill_switch_on():
+            raise BudgetExceededError("paid_api_kill_switch_on")
+        _paused = _pguard.is_paused("openai")
+        if _paused.get("paused"):
+            raise BudgetExceededError(f"openai_paused_until:{_paused.get('pause_until')}")
+    except BudgetExceededError:
+        raise
+    except Exception:
+        pass
+
     if db_path is None:
         reconcile_pending_mongo_slots()
         state_col, ledger_col = _mongo_budget_handles()
