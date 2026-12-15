@@ -7,7 +7,18 @@ MONGO_DB="${INNEROS_MONGO_DB:-pcdoctor_swarm}"
 MONGO_URI="${MONGO_URI:-mongodb://127.0.0.1:27017/}"
 BACKUP_MODE="${INNEROS_MONGO_BACKUP_MODE:-core}"
 CORE_COLLECTIONS="${INNEROS_MONGO_CORE_COLLECTIONS:-ralfia_ops_tasks,ralfia_coordination_state,ralfia_agent_messages,ralfia_external_repair_runs,ralfia_coordination_log,ralfia_owner_push_inbox}"
-DATA_ROOT="${INNEROS_BACKUP_ROOT:-/mnt/inneros_backups/backups/mongo_coordination}"
+DATA_ROOT="${INNEROS_BACKUP_ROOT:-}"
+if [ -z "$DATA_ROOT" ]; then
+  # El disco /mnt/inneros_backups solo existe en el Intel. En el AMD el dump
+  # caía en una ruta inexistente y el servicio moría con Permission denied /
+  # timeout. Se elige la ruta local real del nodo; se puede sobreescribir con
+  # INNEROS_BACKUP_ROOT en el .env del nodo.
+  if [ -d /mnt/inneros_backups ]; then
+    DATA_ROOT="/mnt/inneros_backups/backups/mongo_coordination"
+  else
+    DATA_ROOT="/home/rlopez/data/inneros_backups/mongo_coordination"
+  fi
+fi
 REMOTE="${RCLONE_REMOTE:-Ralphi-IA-Gdrive}"
 REMOTE_DIR="${RCLONE_MONGO_DIR:-RalphiIA_Backups/mongo_coordination}"
 KEEP_LOCAL="${KEEP_LOCAL_MONGO:-48}"

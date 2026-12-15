@@ -8,7 +8,11 @@
 # en la máquina, que es exactamente lo que acabamos de limpiar del host.
 services:
   video:
-    image: ${VIDEO_IMAGE:-rocm/pytorch:rocm7.2_ubuntu24.04_py3.12_pytorch_release_2.6.0}
+    # Misma línea ROCm 10.2 que vLLM (rocm/pytorch:rocm10.2.0_ubuntu24.04...
+    # con PyTorch 2.14). Antes este compose fijaba rocm7.2 mientras la doc y
+    # vLLM ya usaban 10.x: dos stacks distintos en la misma tarjeta, con
+    # kernel/gfx1201 a medias entre ambos. Un solo ROCm para los dos contenedores.
+    image: ${VIDEO_IMAGE:-rocm/pytorch:rocm10.2.0_ubuntu24.04_py3.12_pytorch_release_2.14.0}
     container_name: inneros-video-studio
     restart: "no"          # el turno lo controla gpu_switch.py, no docker
     ipc: host
@@ -46,8 +50,11 @@ services:
         cd /workspace/ComfyUI && python main.py --listen 0.0.0.0 --port 8188
       '
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf -m 5 http://127.0.0.1:8188/system_stats || exit 1"]
+      # /system_stats solo prueba que el servidor responde. Exigimos también
+      # /object_info (nodos cargados) para que "healthy" signifique que ComfyUI
+      # puede aceptar un workflow, no solo contestar un ping.
+      test: ["CMD-SHELL", "curl -sf -m 5 http://127.0.0.1:8188/system_stats && curl -sf -m 10 http://127.0.0.1:8188/object_info >/dev/null || exit 1"]
       interval: 30s
-      timeout: 10s
+      timeout: 15s
       retries: 20
       start_period: 120s

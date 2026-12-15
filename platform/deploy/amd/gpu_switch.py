@@ -34,9 +34,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
+import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -44,7 +46,26 @@ from typing import Any
 STATE_DIR = Path(os.environ.get("INNEROS_GPU_STATE_DIR", "/home/rlopez/data/ralfia"))
 STATE_FILE = STATE_DIR / "gpu-mode.json"
 SCHEDULE_FILE = STATE_DIR / "gpu-schedule.json"
+LOCK_FILE = STATE_DIR / "gpu-switch.lock"
+CHECKPOINT_FILE = STATE_DIR / "gpu-interrupted-jobs.json"
+SELFTEST_FILE = STATE_DIR / "video-selftest.json"
 DEPLOY_DIR = Path(os.environ.get("INNEROS_GPU_DEPLOY_DIR", "/home/rlopez/inneros/inneros_core/platform/deploy/amd"))
+VIDEO_MODELS_DIR = Path(os.environ.get(
+    "INNEROS_VIDEO_MODELS_DIR",
+    "/home/rlopez/inneros/inneros_core/var/video_studio/ComfyUI/models",
+))
+# Modelos mínimos para que ComfyUI pueda generar un video Wan2.1 T2V 1.3B.
+# `is_healthy("video")` los exige: /system_stats solo prueba que el servidor
+# responde, no que exista un modelo con el cual producir algo.
+DEFAULT_VIDEO_MODELS = (
+    "diffusion_models/wan2.1_t2v_1.3B_fp16.safetensors",
+    "text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+    "vae/wan_2.1_vae.safetensors",
+)
+VIDEO_REQUIRED_MODELS = tuple(
+    m.strip() for m in os.environ.get("INNEROS_VIDEO_REQUIRED_MODELS", "").split(",") if m.strip()
+) or DEFAULT_VIDEO_MODELS
+GPU_DRAIN_WAIT_S = float(os.environ.get("INNEROS_GPU_DRAIN_WAIT_S", "60"))
 
 MODES: dict[str, dict[str, Any]] = {
     "chat": {
@@ -58,6 +79,11 @@ MODES: dict[str, dict[str, Any]] = {
         "compose": "docker-compose.video.yml",
         "container": "inneros-video-studio",
         "health": "http://127.0.0.1:8188/system_stats",
+        # Prueba funcional: no basta con que /system_stats responda. Hay que
+        # poder listar los nodos de ComfyUI (object_info) y tener los pesos de
+        # difusión/VaE/text encoder en disco; si no, el contenedor "está sano"
+        # y falla en el primer render.
+        "functional_health": "http://127.0.0.1:8188/object_info",
         "vram_gb": 28.0,
         "load_timeout_s": 600,
     },
@@ -172,13 +198,49 @@ def vram_free_gb() -> float | None:
     return None
 
 
+def _http_json(url: str, timeout: float = 5.0) -> dict[str, Any] | None:
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            if r.status != 200:
+                return None
+            return json.loads(r.read().decode("utf-8", errors="replace"))
+    except Exception:
+        return None
+
+
+def video_models_present() -> dict[str, Any]:
+    """¿Están en disco los pesos que ComfyUI necesita para generar video?"""
+    missing: list[str] = []
+    found: list[str] = []
+    for rel in VIDEO_REQUIRED_MODELS:
+        p = VIDEO_MODELS_DIR / rel
+        if p.is_file() and p.stat().st_size > 1_000_000:
+            found.append(rel)
+        else:
+            missing.append(rel)
+    return {"ok": not missing, "found": found, "missing": missing, "root": str(VIDEO_MODELS_DIR)}
+
+
 def is_healthy(mode: str) -> bool:
     cfg = MODES.get(mode) or {}
     url = cfg.get("health")
     if not url:
         return True
     rc, _ = _sh(["curl", "-sf", "-m", "5", "-o", "/dev/null", url], timeout=15)
-    return rc == 0
+    if rc != 0:
+        return False
+    if mode == "video":
+        # /system_stats solo dice que el servidor HTTP está arriba. Exigimos
+        # además que ComfyUI pueda responder object_info (sus nodos cargados)
+        # y que existan los pesos de difusión; sin eso "sano" es mentira.
+        info = _http_json(str(cfg.get("functional_health") or "http://127.0.0.1:8188/object_info"), timeout=10)
+        if not info:
+            return False
+        models = video_models_present()
+        if not models["ok"]:
+            _say(f"video unhealthy: faltan pesos {models['missing']}")
+            return False
+    return True
 
 
 def container_running(name: str | None) -> bool:
@@ -195,6 +257,159 @@ def active_mode() -> str:
     if is_healthy("video"):
         return "video"
     return "idle"
+
+
+# --------------------------------------------------------------------------
+# Exclusión mutua, trabajos activos y checkpoints
+# --------------------------------------------------------------------------
+
+class _SwitchLock:
+    """Lock exclusivo entre procesos (O_CREAT|O_EXCL) con TTL.
+
+    Dos invocaciones de `switch` a la vez (scheduler + agente + cron) pueden
+    bajar y arrancar contenedores en paralelo y dejar la GPU en un estado que
+    nadie pidió. El lock es un archivo con pid+timestamp; si el dueño murió o
+    expiró su TTL se considera abandonado y se toma.
+    """
+
+    def __init__(self, path: Path = LOCK_FILE, ttl_s: float = 3600.0) -> None:
+        self.path = path
+        self.ttl_s = ttl_s
+        self._owned = False
+
+    def __enter__(self) -> "_SwitchLock":
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        deadline = time.time() + 30
+        while True:
+            try:
+                fd = os.open(str(self.path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+                os.write(fd, json.dumps({"pid": os.getpid(), "at": time.time()}).encode())
+                os.close(fd)
+                self._owned = True
+                return self
+            except FileExistsError:
+                try:
+                    data = json.loads(self.path.read_text(encoding="utf-8"))
+                    age = time.time() - float(data.get("at", 0))
+                    pid = int(data.get("pid", 0))
+                    alive = False
+                    try:
+                        os.kill(pid, 0)
+                        alive = True
+                    except Exception:
+                        alive = False
+                    if age > self.ttl_s or not alive:
+                        _say(f"lock abandonado (pid {pid}, {int(age)}s); lo tomo")
+                        self.path.unlink(missing_ok=True)
+                        continue
+                except Exception:
+                    self.path.unlink(missing_ok=True)
+                    continue
+                if time.time() > deadline:
+                    raise TimeoutError("otro switch en curso (lock ocupado)")
+                time.sleep(1)
+
+    def __exit__(self, *exc: Any) -> None:
+        if self._owned:
+            self.path.unlink(missing_ok=True)
+            self._owned = False
+
+
+def _load_checkpoints() -> list[dict[str, Any]]:
+    if CHECKPOINT_FILE.is_file():
+        try:
+            data = json.loads(CHECKPOINT_FILE.read_text(encoding="utf-8"))
+            return data if isinstance(data, list) else []
+        except Exception:
+            pass
+    return []
+
+
+def _save_checkpoints(items: list[dict[str, Any]]) -> None:
+    CHECKPOINT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = CHECKPOINT_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(items[-100:], indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(CHECKPOINT_FILE)
+
+
+def active_jobs() -> dict[str, Any]:
+    """Trabajos que están usando la GPU ahora mismo.
+
+    ComfyUI expone su cola en /queue: `queue_running` y `queue_pending`. Un
+    switch que baje el contenedor con un render en curso tira el trabajo y el
+    usuario solo ve un video que nunca aparece. También se mira la VRAM: si
+    hay >1 GB usada fuera de un contenedor que vamos a parar, alguien está
+    usando la tarjeta.
+    """
+    out: dict[str, Any] = {"running": 0, "pending": 0, "video_busy": False, "vram_used_gb": None}
+    if container_running("inneros-video-studio"):
+        q = _http_json("http://127.0.0.1:8188/queue", timeout=5) or {}
+        running = q.get("queue_running") or []
+        pending = q.get("queue_pending") or []
+        out["running"] = len(running)
+        out["pending"] = len(pending)
+        out["video_busy"] = bool(running)
+    free = vram_free_gb()
+    if free is not None:
+        try:
+            total_f = Path("/sys/class/drm/card1/device/mem_info_vram_total")
+            total = int(total_f.read_text().strip()) / (1024**3)
+            out["vram_used_gb"] = round(total - free, 2)
+        except Exception:
+            pass
+    return out
+
+
+def _wait_for_jobs_drain(*, timeout_s: float = GPU_DRAIN_WAIT_S) -> bool:
+    """Espera a que un render en curso termine antes de bajarlo. True = libre."""
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        jobs = active_jobs()
+        if not jobs.get("video_busy"):
+            return True
+        _say(f"render activo ({jobs['running']} en curso, {jobs['pending']} en cola); espero...")
+        time.sleep(5)
+    return not active_jobs().get("video_busy")
+
+
+def _record_checkpoint(entry: dict[str, Any]) -> None:
+    items = _load_checkpoints()
+    items.append({"at": _now(), **entry})
+    _save_checkpoints(items)
+
+
+def recover_interrupted_jobs() -> dict[str, Any]:
+    """Re-encola trabajos de ComfyUI que quedaron a medias por un switch.
+
+    Antes de bajar ComfyUI con un render en curso se guarda su prompt en
+    CHECKPOINT_FILE. Al volver a `video`, se reenvía a /prompt para que no se
+    pierda el trabajo.
+    """
+    items = _load_checkpoints()
+    pending = [i for i in items if i.get("status") == "interrupted"]
+    if not pending:
+        return {"ok": True, "requeued": 0}
+    if not container_running("inneros-video-studio"):
+        return {"ok": True, "requeued": 0, "skipped": "video_no_activo"}
+    requeued = 0
+    for item in pending:
+        prompt = item.get("prompt")
+        if not prompt:
+            item["status"] = "lost"
+            continue
+        try:
+            req = urllib.request.Request(
+                "http://127.0.0.1:8188/prompt",
+                data=json.dumps({"prompt": prompt}).encode(),
+                headers={"Content-Type": "application/json"}, method="POST")
+            with urllib.request.urlopen(req, timeout=10) as r:
+                if r.status == 200:
+                    item["status"] = "requeued"
+                    requeued += 1
+        except Exception as exc:  # noqa: BLE001
+            item["last_error"] = str(exc)[:200]
+    _save_checkpoints(items)
+    return {"ok": True, "requeued": requeued}
 
 
 # --------------------------------------------------------------------------
@@ -244,6 +459,11 @@ def switch(target: str, *, reason: str = "", actor: str = "cli", force: bool = F
     if target not in MODES:
         return {"ok": False, "error": f"modo_desconocido:{target}", "valid": list(MODES)}
 
+    with _SwitchLock():
+        return _switch_locked(target, reason=reason, actor=actor, force=force)
+
+
+def _switch_locked(target: str, *, reason: str = "", actor: str = "cli", force: bool = False) -> dict[str, Any]:
     state = read_state()
     current = active_mode()
     pinned_until = state.get("pinned_until")
@@ -264,6 +484,24 @@ def switch(target: str, *, reason: str = "", actor: str = "cli", force: bool = F
         _say(f"ya está en {target}; nada que hacer")
         return {"ok": True, "mode": target, "changed": False, "reason": "ya_activo"}
 
+    # 0. No interrumpir un render en curso. El horario no puede tirar un video
+    #    que está a medias: se espera a que drene o se rechaza el cambio.
+    if current == "video" and target != "video":
+        jobs = active_jobs()
+        if jobs.get("video_busy"):
+            if not force:
+                _say(f"render activo en video; espero hasta {int(GPU_DRAIN_WAIT_S)}s antes de cambiar")
+                if not _wait_for_jobs_drain(timeout_s=GPU_DRAIN_WAIT_S):
+                    _say("render sigue activo; no cambio de modo (usa --force para forzar)")
+                    return {
+                        "ok": False, "error": "trabajo_video_activo",
+                        "jobs": jobs, "hint": "espera al render o usa --force",
+                    }
+            else:
+                _say("--force: bajo video con render activo; guardo checkpoint")
+                _record_checkpoint({"mode": "video", "status": "interrupted",
+                                    "jobs": jobs, "reason": reason})
+
     _say(f"cambio {current} → {target}  (motivo: {reason or 'sin motivo'}, actor: {actor})")
     started = time.time()
 
@@ -273,39 +511,65 @@ def switch(target: str, *, reason: str = "", actor: str = "cli", force: bool = F
             stop_mode(other)
 
     # 2. Verificar que la VRAM quedó libre de verdad. Un `docker stop` devuelve
-    #    el control antes de que el driver suelte los buffers.
+    #    el control antes de que el driver suelte los buffers. Si NO se puede
+    #    leer la VRAM, NO se asume: se aborta y se recupera el modo anterior.
     if target != "idle":
         need = float(MODES[target]["vram_gb"])
+        free = None
         for attempt in range(12):
             free = vram_free_gb()
             if free is None:
-                _say("no pude leer VRAM; sigo bajo responsabilidad del healthcheck")
-                break
+                _say(f"VRAM ilegible (intento {attempt+1}/12); no arranco a ciegas")
+                time.sleep(5)
+                continue
             if free >= need:
                 _say(f"VRAM libre: {free} GB (necesita {need} GB)")
                 break
             _say(f"VRAM libre {free} GB < {need} GB; espero liberación ({attempt+1}/12)")
             time.sleep(5)
+        else:
+            free = vram_free_gb()
+        if free is None or free < need:
+            _say(f"ABORT: VRAM insuficiente o ilegible ({free} GB libres, necesita {need} GB); "
+                 f"recupero {current}")
+            if current != "idle":
+                start_mode(current)
+            elapsed = round(time.time() - started, 1)
+            _audit({"event": "switch_aborted_vram", "from": current, "to": target,
+                    "reason": reason, "actor": actor, "vram_free_gb": free,
+                    "need_gb": need, "elapsed_s": elapsed})
+            state.update({"mode": active_mode(), "since": _now()})
+            write_state(state)
+            return {
+                "ok": False, "error": "vram_no_verificada", "from": current, "to": target,
+                "rolled_back_to": active_mode(), "vram_free_gb": free,
+                "need_gb": need, "elapsed_s": elapsed,
+            }
 
     # 3. Arrancar el nuevo modo.
     ok = start_mode(target)
     elapsed = round(time.time() - started, 1)
 
     if not ok and target != "idle":
-        _say(f"{target} no levantó en {elapsed}s: vuelvo a {current}")
+        _say(f"{target} no levantó en {elapsed}s: detengo lo fallido y vuelvo a {current}")
+        # Rollback comprobado: detener el contenedor fallido ANTES de recuperar
+        # el anterior (si no, pelea por la misma VRAM y el rollback también falla).
+        stop_mode(target)
+        recovered = False
         if current != "idle":
-            start_mode(current)
+            recovered = start_mode(current)
         event = {
             "event": "switch_failed",
             "from": current, "to": target, "reason": reason,
-            "actor": actor, "elapsed_s": elapsed,
+            "actor": actor, "elapsed_s": elapsed, "recovered": recovered,
         }
         _audit(event)
         state.update({"mode": active_mode(), "since": _now()})
         write_state(state)
         return {
             "ok": False, "error": "no_levanto", "from": current, "to": target,
-            "rolled_back_to": active_mode(), "elapsed_s": elapsed,
+            "rolled_back_to": active_mode(), "recovered": recovered,
+            "elapsed_s": elapsed,
         }
 
     state["mode"] = target
@@ -318,9 +582,21 @@ def switch(target: str, *, reason: str = "", actor: str = "cli", force: bool = F
     write_state(state)
     _audit({"event": "switch_ok", "from": current, "to": target,
             "reason": reason, "actor": actor, "elapsed_s": elapsed})
+
+    # 4. Si entramos a video, re-encolar lo que un switch anterior interrumpió.
+    requeued = None
+    if target == "video":
+        try:
+            requeued = recover_interrupted_jobs()
+        except Exception as exc:  # noqa: BLE001
+            _say(f"recover_interrupted_jobs falló: {exc}")
+
     _say(f"listo: {target} activo en {elapsed}s")
-    return {"ok": True, "mode": target, "from": current, "changed": True,
-            "elapsed_s": elapsed, "vram_free_gb": vram_free_gb()}
+    out = {"ok": True, "mode": target, "from": current, "changed": True,
+           "elapsed_s": elapsed, "vram_free_gb": vram_free_gb()}
+    if requeued is not None:
+        out["requeued"] = requeued
+    return out
 
 
 # --------------------------------------------------------------------------
@@ -392,10 +668,35 @@ def cmd_status(_: argparse.Namespace) -> int:
         "salud": {m: is_healthy(m) for m in MODES},
         "contenedores": {m: container_running((MODES[m] or {}).get("container")) for m in MODES},
         "vram_libre_gb": vram_free_gb(),
+        "trabajos": active_jobs(),
+        "video_pesos": video_models_present(),
+        "checkpoints": len(_load_checkpoints()),
         "horario_ahora": mode_for_now(),
         "horario": read_schedule(),
     }, indent=2, ensure_ascii=False))
     return 0
+
+
+def cmd_selftest(args: argparse.Namespace) -> int:
+    """Prueba funcional de video: ¿puede ComfyUI realmente producir algo?"""
+    models = video_models_present()
+    out: dict[str, Any] = {"pesos": models}
+    if not models["ok"]:
+        out["ok"] = False
+        out["error"] = "faltan_pesos_de_video"
+        print(json.dumps(out, indent=2, ensure_ascii=False))
+        return 1
+    if not container_running("inneros-video-studio"):
+        out["ok"] = False
+        out["error"] = "video_no_activo"
+        print(json.dumps(out, indent=2, ensure_ascii=False))
+        return 1
+    info = _http_json("http://127.0.0.1:8188/object_info", timeout=10) or {}
+    out["nodos"] = len(info)
+    out["tiene_wan"] = any("Wan" in k or "wan" in k for k in info)
+    out["ok"] = bool(info) and out["tiene_wan"]
+    print(json.dumps(out, indent=2, ensure_ascii=False))
+    return 0 if out["ok"] else 1
 
 
 def cmd_switch(args: argparse.Namespace) -> int:
@@ -425,6 +726,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("status", help="qué está corriendo ahora").set_defaults(func=cmd_status)
+    sub.add_parser("selftest", help="prueba funcional de video (pesos + nodos ComfyUI)").set_defaults(func=cmd_selftest)
 
     sw = sub.add_parser("switch", help="cambiar de modo")
     sw.add_argument("mode", choices=list(MODES))

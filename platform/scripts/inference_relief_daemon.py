@@ -195,14 +195,28 @@ def loop() -> int:
             amd = amd_gpu_mode()
             needs_relief = amd in {"video", "idle", "unreachable", "unknown"}
 
+            # Verificación REAL en cada ciclo: no confiar en `relief_active` ni
+            # en el archivo de estado. Si el modelo se descargó (Ollama reinició,
+            # el capacity governor lo expulsó, se agotó keep_alive), hay que
+            # detectarlo y recuperarlo aunque la variable diga True.
+            loaded_now = intel_loaded()
+            real_loaded = RELIEF_MODEL in loaded_now
+            if real_loaded and not relief_active:
+                log.info("relevo %s detectado cargado en Intel (reconciliado)", RELIEF_MODEL)
+            elif not real_loaded and relief_active:
+                log.warning("relevo %s se descargó mientras estaba marcado activo; recuperando",
+                            RELIEF_MODEL)
+            relief_active = real_loaded
+
             if amd != last_amd:
                 log.info("AMD está en %s%s", amd,
                          " → relevo Intel al frente" if needs_relief else " → 30B disponible")
                 last_amd = amd
 
-            # El relevo se queda cargado aunque el AMD vuelva: soltarlo y
-            # recargarlo cuesta más que dejarlo tibio, y el Intel tiene 12 GB
-            # para un 7B de 4.7 GB sin competir con nada más.
+            # Auto-recuperación: si el relevo hace falta y no está cargado, se
+            # vuelve a precargar (con backoff natural por POLL_SEC si Ollama
+            # está caído). Si el AMD vuelve a chat no se suelta: recargarlo
+            # cuesta más que dejarlo tibio y el Intel tiene 12 GB para un 7B.
             if needs_relief and not relief_active:
                 relief_active = preload_relief()
 
@@ -212,7 +226,8 @@ def loop() -> int:
                 "relief_active": relief_active,
                 "relief_model": RELIEF_MODEL if relief_active else None,
                 "intel_ollama": INTEL_OLLAMA,
-                "intel_loaded": intel_loaded(),
+                "intel_loaded": loaded_now,
+                "relief_verified_at": _now(),
                 "routing_hint": (
                     "usar_intel_relevo" if needs_relief else "usar_amd_30b"
                 ),
