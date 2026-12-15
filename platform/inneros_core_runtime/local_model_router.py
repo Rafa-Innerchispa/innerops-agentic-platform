@@ -1033,6 +1033,58 @@ def local_model_health() -> dict[str, Any]:
     return status
 
 
+def gpu_capacity_state() -> dict[str, Any]:
+    """Qué puede responder ahora mismo en el nodo AMD y qué en el Intel.
+
+    El AMD baja vLLM cuando la R9700 pasa a generar video, así que "el 30B está
+    caído" y "el sistema está caído" no son lo mismo. Esta función le dice al
+    router cuál es el caso para que no mande trabajo a un backend que no existe
+    ni deje al usuario esperando en cola sin necesidad.
+    """
+    state: dict[str, Any] = {
+        "amd_mode": "unknown",
+        "amd_30b_available": False,
+        "intel_relief_available": False,
+        "intel_relief_model": None,
+        "preferred_node": None,
+        "reason": "",
+    }
+    for path in (
+        os.getenv("INNEROS_RELIEF_STATE", ""),
+        "/home/rlopez/data/ralfia/relief-state.json",
+    ):
+        if not path or not os.path.isfile(path):
+            continue
+        try:
+            import json as _json
+
+            with open(path, encoding="utf-8") as fh:
+                data = _json.load(fh)
+            state.update({k: data.get(k, v) for k, v in state.items()})
+            state["relief_active"] = bool(data.get("relief_active"))
+            state["routing_hint"] = data.get("routing_hint")
+            break
+        except Exception:
+            continue
+
+    # El estado publicado puede estar viejo; la salud real manda.
+    vllm_ok = bool(_http_ok(f"{VLLM_URL}/v1/models").get("ok"))
+    state["amd_30b_available"] = vllm_ok
+    intel_ok = bool(_http_ok(f"{OLLAMA_URL}/api/tags").get("ok"))
+    state["intel_relief_available"] = intel_ok
+
+    if vllm_ok:
+        state["preferred_node"] = "amd"
+        state["reason"] = "amd_30b_healthy"
+    elif intel_ok:
+        state["preferred_node"] = "intel"
+        state["reason"] = "amd_busy_or_down_using_intel"
+    else:
+        state["preferred_node"] = None
+        state["reason"] = "sin_inferencia_local"
+    return state
+
+
 def classify_task_runtime(text: str, task_type: str | None = None) -> dict[str, Any]:
     normalized = _normalize_task(task_type, text)
     privacy_risk, privacy_flag = _privacy_risk(text)
@@ -1052,14 +1104,27 @@ def classify_task_runtime(text: str, task_type: str | None = None) -> dict[str, 
         reason = "task is well suited for local runtime"
 
     model = _pick_model(normalized) if local_ok else None
+    capacity = gpu_capacity_state()
+    # Si el AMD está sirviendo video, el 30B no existe: mandar la tarea allá
+    # solo produce un timeout. Se enruta al relevo del Intel, que es peor pero
+    # responde, y se deja constancia para que la traza explique por qué.
+    provider_id = routed.get("provider_id") if routed else ("local-intel-4" if local_ok else None)
+    backend = "vllm" if routed and routed.get("provider_id") == "local-amd-5" else ("ollama" if local_ok else None)
+    if local_ok and capacity.get("preferred_node") == "intel" and backend == "vllm":
+        provider_id = "local-intel-4"
+        backend = "ollama"
+        reason = f"{reason}; amd ocupado con video, se usa relevo Intel"
+        model = capacity.get("intel_relief_model") or model
+
     return {
         "ok": True,
         "task_type": normalized,
         "privacy_risk": privacy_risk,
         "local_ok": local_ok,
         "recommended_model": model,
-        "recommended_provider": routed.get("provider_id") if routed else ("local-intel-4" if local_ok else None),
-        "recommended_backend": "vllm" if routed and routed.get("provider_id") == "local-amd-5" else ("ollama" if local_ok else None),
+        "recommended_provider": provider_id,
+        "recommended_backend": backend,
+        "capacity": capacity,
         "external_needed": external_needed,
         "approval_required": approval_required,
         "reason": reason,

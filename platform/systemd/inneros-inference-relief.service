@@ -1,0 +1,23 @@
+[Unit]
+Description=InnerOS inference relief — relevo Intel cuando el AMD genera video
+Documentation=file:///home/rlopez/inneros/inneros_core/platform/docs/INNEROS_GPU_SWITCH_V1.md
+After=network-online.target ollama.service
+Wants=network-online.target ollama.service
+
+[Service]
+Type=simple
+# Corre como el usuario que ya usa el resto de la plataforma: necesita leer el
+# estado de Mongo y hablar con Ollama en loopback, nada privilegiado.
+Environment=INNEROS_AMD_HOST=100.72.153.124
+Environment=INNEROS_INTEL_OLLAMA_URL=http://127.0.0.1:11434
+Environment=INNEROS_RELIEF_MODEL=qwen2.5-coder:7b
+Environment=INNEROS_RELIEF_KEEP_ALIVE=24h
+Environment=INNEROS_RELIEF_STATE=/home/rlopez/data/ralfia/relief-state.json
+Environment=INNEROS_RELIEF_POLL_SEC=15
+ExecStart=/home/rlopez/inneros/inneros_core/platform/venv/bin/python3 \
+  /home/rlopez/inneros/inneros_core/platform/scripts/inference_relief_daemon.py
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=default.target

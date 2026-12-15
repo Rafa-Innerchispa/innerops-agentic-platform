@@ -138,31 +138,37 @@ def read_schedule() -> dict[str, Any]:
 # --------------------------------------------------------------------------
 
 def vram_free_gb() -> float | None:
-    """VRAM libre real, leída con el amd-smi del contenedor o del host."""
+    """VRAM libre real.
+
+    La fuente primaria es sysfs, no amd-smi: el host ya no tiene ROCm y el
+    amd-smi solo existe dentro del contenedor, así que cuando la GPU está
+    apagada no hay binario que preguntar. sysfs siempre responde y es la misma
+    cifra que reporta el driver, sin depender de qué contenedor esté vivo.
+    """
+    import re
+
+    total_f = Path("/sys/class/drm/card1/device/mem_info_vram_total")
+    used_f = Path("/sys/class/drm/card1/device/mem_info_vram_used")
+    if total_f.is_file() and used_f.is_file():
+        try:
+            total = int(total_f.read_text().strip())
+            used = int(used_f.read_text().strip())
+            return round((total - used) / (1024**3), 2)
+        except Exception:
+            pass
+
+    # Respaldo: preguntar dentro de un contenedor que sí tenga amd-smi.
     for cmd in (
         ["docker", "exec", "inneros-vllm-qwen3-coder-30b-awq", "amd-smi", "metric", "--mem"],
-        ["amd-smi", "metric", "--mem"],
-        ["rocm-smi", "--showmeminfo", "vram"],
+        ["docker", "exec", "inneros-video-studio", "amd-smi", "metric", "--mem"],
     ):
         rc, out = _sh(cmd, timeout=30)
         if rc != 0 or not out:
             continue
-        # amd-smi devuelve "USED_VRAM (B): 1234"; rocm-smi "Used Memory (B): 1234"
-        import re
-
-        total = used = None
         for line in out.splitlines():
-            low = line.lower()
-            nums = re.findall(r"(\d{6,})", line)
-            if not nums:
-                continue
-            val = int(nums[0]) / (1024**3)
-            if "total" in low and ("vram" in low or "memory" in low):
-                total = val
-            elif "used" in low and ("vram" in low or "memory" in low):
-                used = val
-        if total and used is not None:
-            return round(total - used, 2)
+            m = re.match(r"\s*FREE_VRAM:\s*(\d+)", line)
+            if m:
+                return round(int(m.group(1)) / 1024.0, 2)
     return None
 
 

@@ -23,6 +23,14 @@ ANOMALY = "ANOMALY"
 UNKNOWN = "UNKNOWN"
 VERSION = "capacity_governor_vnext_20260826"
 INTEL_BASELINE_MODELS = {"qwen2.5vl:7b"}
+# El relevo de chat entra en el baseline: el capacity governor expulsa cada 30s
+# todo modelo que no esté aquí, así que sin esta línea el 7B que `gpu_switch.py`
+# deja listo para cuando el AMD está en video se descarga antes de que llegue la
+# primera petición. 4.7 GB de 12 GB: cabe junto al modelo de visión.
+# Se puede desactivar con INNEROS_RELIEF_MODEL="" si alguna vez estorba.
+_RELIEF_BASELINE = os.getenv("INNEROS_RELIEF_MODEL", "qwen2.5-coder:7b").strip()
+if _RELIEF_BASELINE:
+    INTEL_BASELINE_MODELS.add(_RELIEF_BASELINE)
 AMD_BASELINE_MODELS = {"QuantTrio/Qwen3-Coder-30B-A3B-Instruct-AWQ"}
 WATCHDOG_STATE = Path("/tmp/inneros_capacity_governor_watchdog.json")
 VLLM_WATCHDOG_UNIT = "inneros-vllm-qwen3-coder-30b-awq.service"

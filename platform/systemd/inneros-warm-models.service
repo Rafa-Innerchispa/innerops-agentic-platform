@@ -1,0 +1,22 @@
+[Unit]
+Description=InnerOS warm local models — deja el relevo cargado al arrancar Ollama
+Documentation=file:///home/rlopez/inneros/inneros_core/platform/docs/INNEROS_GPU_SWITCH_V1.md
+After=network-online.target
+Wants=network-online.target
+# ollama.service es una unidad de SISTEMA, no de usuario: Requires no la
+# resuelve desde default.target de usuario. El script reintenta hasta 12 veces
+# con backoff, que cubre el caso de que Ollama aún esté arrancando.
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=INNEROS_INTEL_OLLAMA_URL=http://127.0.0.1:11434
+Environment=INNEROS_WARM_MODELS=qwen2.5-coder:7b
+Environment=INNEROS_RELIEF_KEEP_ALIVE=24h
+ExecStart=/home/rlopez/inneros/inneros_core/platform/venv/bin/python3 \
+  /home/rlopez/inneros/inneros_core/platform/scripts/warm_local_models.py
+# Si el modelo tarda, no bloquear el resto del arranque indefinidamente.
+TimeoutStartSec=900
+
+[Install]
+WantedBy=default.target
