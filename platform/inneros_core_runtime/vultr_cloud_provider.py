@@ -95,6 +95,10 @@ def _headers() -> dict[str, str]:
 
 
 def _request(method: str, path: str, payload: dict[str, Any] | None = None, timeout: float = 30.0) -> dict[str, Any]:
+    from raphiia_openai import vultr_api_transport
+    transport = vultr_api_transport.configuration()
+    if transport:
+        return vultr_api_transport.request(transport, method, path, _token(), payload, timeout)
     url = f"{API_BASE}{path}"
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(url, data=data, headers=_headers(), method=method)
