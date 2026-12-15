@@ -346,7 +346,13 @@ def _whatsapp_lane_active() -> bool:
 
 
 def send_daily_backlog_digest(*, target_email: str | None = None) -> dict[str, Any]:
-    """Recordatorio diario vía HA (P1) y email (P2) cuando WhatsApp está apagado."""
+    """Recordatorio diario por los canales que estén vivos: ntfy (P0), HA (P1), email (P2).
+
+    ntfy es el canal primario porque es el que llega al celular de Rafael y el
+    único que no depende de que Home Assistant o SMTP estén arriba. Antes solo
+    se intentaba HA (apagado por flag) y email (sin destinatario configurado),
+    así que el servicio fallaba todos los días con ok=False y ruido en systemd.
+    """
     import os
 
     text = format_backlog_whatsapp_text(greeting=True)
@@ -355,6 +361,23 @@ def send_daily_backlog_digest(*, target_email: str | None = None) -> dict[str, A
     _save_session(number or "digest", items)
     channels: list[dict[str, Any]] = []
     ok = False
+
+    # P0: ntfy. Es el canal de notificación al celular configurado en este nodo.
+    try:
+        from inneros_core_runtime.notifications import inneros_ntfy_client as ntfy
+
+        if ntfy.configured():
+            ntfy_out = ntfy.publish(
+                text[:3500],
+                title=f"Backlog InnerOS ({len(items)} abiertos)",
+                tags=["backlog", "inneros"],
+                priority="default",
+            )
+            channels.append({"channel": "ntfy", "result": ntfy_out})
+            ok = ok or bool(ntfy_out.get("ok"))
+    except Exception as exc:  # noqa: BLE001
+        channels.append({"channel": "ntfy", "error": str(exc)[:200]})
+
     if os.getenv("NOTIFY_OPS_AUTH_HA", "0").strip().lower() in {"1", "true", "yes", "on"}:
         try:
             from inneros_core_runtime import homeassistant_client as ha

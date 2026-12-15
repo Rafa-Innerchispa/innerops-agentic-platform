@@ -22,16 +22,42 @@ WORKLOAD = "WORKLOAD"
 ANOMALY = "ANOMALY"
 UNKNOWN = "UNKNOWN"
 VERSION = "capacity_governor_vnext_20260826"
-INTEL_BASELINE_MODELS = {"qwen2.5vl:7b"}
+
+
+def _baseline_from_env(name: str, default: set[str]) -> set[str]:
+    """Baseline de modelos permitidos, configurable sin tocar código.
+
+    Antes esto era una constante (`{"qwen2.5vl:7b"}`) y el gobernador expulsaba
+    cada 30 s cualquier otro modelo. Añadir un modelo al nodo exigía un commit;
+    si nadie lo hacía, el modelo se descargaba en silencio y los agentes locales
+    "no funcionaban" sin que hubiera ningún error visible.
+
+    Ahora se lee de INNEROS_BASELINE_MODELS (coma-separado) con los defaults
+    como base, así que un modelo nuevo se declara en el entorno del nodo.
+    """
+    extra = (os.getenv(name) or "").strip()
+    out = set(default)
+    if extra:
+        for item in extra.split(","):
+            m = item.strip()
+            if m:
+                out.add(m)
+    return out
+
+
 # El relevo de chat entra en el baseline: el capacity governor expulsa cada 30s
-# todo modelo que no esté aquí, así que sin esta línea el 7B que `gpu_switch.py`
-# deja listo para cuando el AMD está en video se descarga antes de que llegue la
-# primera petición. 4.7 GB de 12 GB: cabe junto al modelo de visión.
-# Se puede desactivar con INNEROS_RELIEF_MODEL="" si alguna vez estorba.
+# todo modelo que no esté aquí, así que sin esto el 7B que `gpu_switch.py` deja
+# listo para cuando el AMD está en video se descarga antes de la primera
+# petición. 4.7 GB de 12 GB: cabe junto al modelo de visión.
 _RELIEF_BASELINE = os.getenv("INNEROS_RELIEF_MODEL", "qwen2.5-coder:7b").strip()
-if _RELIEF_BASELINE:
-    INTEL_BASELINE_MODELS.add(_RELIEF_BASELINE)
-AMD_BASELINE_MODELS = {"QuantTrio/Qwen3-Coder-30B-A3B-Instruct-AWQ"}
+INTEL_BASELINE_MODELS = _baseline_from_env(
+    "INNEROS_BASELINE_MODELS",
+    {"qwen2.5vl:7b"} | ({_RELIEF_BASELINE} if _RELIEF_BASELINE else set()),
+)
+AMD_BASELINE_MODELS = _baseline_from_env(
+    "INNEROS_AMD_BASELINE_MODELS",
+    {"QuantTrio/Qwen3-Coder-30B-A3B-Instruct-AWQ"},
+)
 WATCHDOG_STATE = Path("/tmp/inneros_capacity_governor_watchdog.json")
 VLLM_WATCHDOG_UNIT = "inneros-vllm-qwen3-coder-30b-awq.service"
 VLLM_STARTUP_GRACE_SECONDS = 900

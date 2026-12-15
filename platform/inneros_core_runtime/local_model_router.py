@@ -1307,6 +1307,23 @@ def run_local_model(
         elif _looks_ollama and backend == "vllm":
             provider_id = "local-intel-4"
             backend = "ollama"
+
+    # Si el AMD está en modo video (gpu_switch), el 30B no existe y el
+    # failover reactivo costaría un timeout por petición. Se redirige antes de
+    # intentar: el relevo Intel responde en ~0.3 s y el agente ni se entera.
+    capacity = classification.get("capacity") or gpu_capacity_state()
+    if (
+        backend == "vllm"
+        and provider_id == "local-amd-5"
+        and capacity.get("preferred_node") == "intel"
+        and capacity.get("intel_relief_available")
+    ):
+        provider_id = "local-intel-4"
+        backend = "ollama"
+        if not _sel or ":" not in _sel:
+            selected = capacity.get("intel_relief_model") or _pick_installed_ollama_model(OLLAMA_URL) or selected
+        classification["capacity_redirect"] = "amd_busy_using_intel_relief"
+
     ollama_url = _ollama_url_for_provider(provider_id)
     vllm_url = _vllm_url_for_provider(provider_id)
     health = local_model_health()
