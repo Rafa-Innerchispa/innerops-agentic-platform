@@ -79,34 +79,18 @@ def project_claimable_status(task_id: str) -> dict[str, Any]:
     status = str(task.get("status") or "").lower()
     patch: dict[str, Any] = {"updated_at": _utc_now()}
     changed = False
-    if status in {
-        "awaiting_owner_decision",
-        "awaiting_owner_authorization",
-        "proposed",
-        "waiting_for_binding",
-        "waiting_for_model_binding",
-    }:
+    if status in {"awaiting_owner_decision", "proposed", "waiting_for_binding", "waiting_for_model_binding"}:
         patch["status"] = awaiting
         changed = True
     if owner_dispatch_eligible(task):
-        from inneros_core_runtime import ops_dispatch_policy as odp
-
+        if task.get("do_not_auto_dispatch"):
+            patch["do_not_auto_dispatch"] = False
+            changed = True
         payload = dict(task.get("payload") or {})
-        if odp.is_studio_product_coding_task(task):
-            payload["interaction_mode"] = "autonomous"
-            payload.pop("interactive_handoff_only", None)
-            payload.pop("skip_antigravity_subscription_bounded", None)
+        if payload.get("do_not_auto_dispatch"):
+            payload["do_not_auto_dispatch"] = False
             patch["payload"] = payload
             changed = True
-        handoff_only = odp.requires_ide_handoff_not_headless({**task, "payload": payload})
-        if not handoff_only:
-            if task.get("do_not_auto_dispatch"):
-                patch["do_not_auto_dispatch"] = False
-                changed = True
-            if payload.get("do_not_auto_dispatch"):
-                payload["do_not_auto_dispatch"] = False
-                patch["payload"] = payload
-                changed = True
     if not changed:
         return {"ok": True, "task_id": tid, "skipped": "already_projected"}
     db[OPS_TASKS_COL].update_one({"task_id": tid}, {"$set": patch})
@@ -148,6 +132,14 @@ def reconcile_stale_claims(*, limit: int = 20) -> dict[str, Any]:
             continue
         if has_error or (no_exec and stale_time) or (ghost_started and stale_time):
             reason = str(task.get("claim_error") or "stale_claim_no_execution")
+            # Strip any prefix a previous reconcile pass already added. Without
+            # this the field grew without bound: each cycle read its own output
+            # and prepended again, producing "queue_reconcile:queue_reconcile:
+            # queue_reconcile:..." thousands of characters long, which buried
+            # the real cause and made the loop unreadable.
+            while reason.startswith("queue_reconcile:"):
+                reason = reason[len("queue_reconcile:"):]
+            reason = reason.strip() or "stale_claim_no_execution"
             if ghost_started and not has_error:
                 reason = "ghost_execution_started_without_pid"
             ior._release_claim(  # noqa: SLF001 — reconciler compartido con runner
