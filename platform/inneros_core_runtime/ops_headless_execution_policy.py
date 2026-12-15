@@ -4,8 +4,23 @@ from __future__ import annotations
 from typing import Any
 
 PAID_HEADLESS_PROVIDERS = frozenset({"cursor", "codex", "antigravity", "gemini"})
+# A task parked in awaiting_<provider>_claim is an approved task waiting for its
+# runner, which is precisely what a headless spawn is for. Leaving it out made
+# every such task "not executable" while the admission layer called it eligible,
+# so the autopilot re-claimed and released it indefinitely.
 EXECUTABLE_STATUSES = frozenset({"claimed", "in_progress", "running"})
 MAX_AUTOMATIC_DISPATCHES = 3
+
+
+def _awaiting_provider_claim(status: str, provider: str) -> bool:
+    """True when the status is the provider-specific waiting state."""
+    st = (status or "").strip().lower()
+    prov = (provider or "").strip().lower()
+    if not st.startswith("awaiting_") or not st.endswith("_claim"):
+        return False
+    if not prov:
+        return True
+    return st == f"awaiting_{prov}_claim"
 
 
 def _payload(task: dict[str, Any]) -> dict[str, Any]:
@@ -35,7 +50,7 @@ def headless_denial(
     if expected not in PAID_HEADLESS_PROVIDERS:
         return "unsupported_paid_provider"
     status = str(task.get("status") or "").lower()
-    if status not in EXECUTABLE_STATUSES:
+    if status not in EXECUTABLE_STATUSES and not _awaiting_provider_claim(status, expected):
         return "task_not_executable"
     if task.get("superseded_by"):
         return "task_superseded"

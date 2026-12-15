@@ -81,16 +81,38 @@ def spawn_paid_headless(
         reserve_set["cursor_execution_host"] = host
         reserve_set["cursor_execution_role"] = node_role()
 
+    # A task waiting for its provider is exactly the task this reserve exists to
+    # pick up. Omitting that status made every approved task unreservable: the
+    # admission policy accepted it and the spawn filter then refused it, so the
+    # autopilot re-claimed and re-released it forever.
+    claimable_statuses = [
+        "in_progress",
+        "claimed",
+        "running",
+        f"awaiting_{prov}_claim",
+    ]
+    reserve_filter: dict[str, Any] = {
+        "task_id": tid,
+        "assignee": prov,
+        "status": {"$in": claimable_statuses},
+        "provider_execution_started_at": {"$exists": False},
+        "headless_execution_started_at": {"$exists": False},
+        "superseded_by": {"$in": [None, ""]},
+    }
+
+    # do_not_auto_dispatch is a default-deny that the owner can lift. Denying it
+    # unconditionally here contradicted headless_denial(), which already honours
+    # the unlock; a task the owner approved therefore looked spawnable to the
+    # policy and unspawnable to the filter.
+    from inneros_core_runtime import ops_deploy_execution_pause as _odep
+
+    if not _odep.owner_autonomous_dispatch_unlocked(task):
+        reserve_filter["do_not_auto_dispatch"] = {"$ne": True}
+        reserve_filter["payload.do_not_auto_dispatch"] = {"$ne": True}
+
     reserved = db[OPS_TASKS_COL].find_one_and_update(
         {
-            "task_id": tid,
-            "assignee": prov,
-            "status": {"$in": ["in_progress", "claimed", "running"]},
-            "provider_execution_started_at": {"$exists": False},
-            "headless_execution_started_at": {"$exists": False},
-            "do_not_auto_dispatch": {"$ne": True},
-            "payload.do_not_auto_dispatch": {"$ne": True},
-            "superseded_by": {"$in": [None, ""]},
+            **reserve_filter,
             "execution_stop": {"$exists": False},
             "claim_token": task["claim_token"],
             "owner_authorized_at": task["owner_authorized_at"],

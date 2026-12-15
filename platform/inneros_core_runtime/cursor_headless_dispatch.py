@@ -87,26 +87,33 @@ def spawn_headless_execute(task_id: str, *, force_retry: bool = False) -> dict[s
                 "$set": {"updated_at": _now()},
             },
         )
+    # Same defect as the paid dispatcher: a task parked in awaiting_<provider>_claim
+    # was invisible to this filter even though the policy admitted it.
+    from inneros_core_runtime import ops_deploy_execution_pause as _odep
+
+    cursor_filter: dict[str, Any] = {
+        "task_id": tid,
+        "status": {"$in": ["in_progress", "claimed", "running", "awaiting_cursor_claim"]},
+        "headless_execution_started_at": {"$exists": False},
+        "superseded_by": {"$in": [None, ""]},
+        "execution_stop": {"$exists": False},
+        "claim_token": task["claim_token"],
+        "owner_authorized_at": task["owner_authorized_at"],
+        "execution_lane": task.get("execution_lane"),
+        "payload.execution_lane": (task.get("payload") or {}).get("execution_lane"),
+        "headless_last_result.completion_submitted": {"$ne": True},
+        "$or": [
+            {"headless_dispatch_attempts": {"$exists": False}},
+            {"headless_dispatch_attempts": {"$lt": MAX_AUTOMATIC_DISPATCHES, "$gte": 0}},
+        ],
+        "execution_paused_for_deploy": {"$ne": True},
+    }
+    if not _odep.owner_autonomous_dispatch_unlocked(task):
+        cursor_filter["do_not_auto_dispatch"] = {"$ne": True}
+        cursor_filter["payload.do_not_auto_dispatch"] = {"$ne": True}
+
     reserved = db[OPS_TASKS_COL].find_one_and_update(
-        {
-            "task_id": tid,
-            "status": {"$in": ["in_progress", "claimed", "running"]},
-            "headless_execution_started_at": {"$exists": False},
-            "do_not_auto_dispatch": {"$ne": True},
-            "payload.do_not_auto_dispatch": {"$ne": True},
-            "superseded_by": {"$in": [None, ""]},
-            "execution_stop": {"$exists": False},
-            "claim_token": task["claim_token"],
-            "owner_authorized_at": task["owner_authorized_at"],
-            "execution_lane": task.get("execution_lane"),
-            "payload.execution_lane": (task.get("payload") or {}).get("execution_lane"),
-            "headless_last_result.completion_submitted": {"$ne": True},
-            "$or": [
-                {"headless_dispatch_attempts": {"$exists": False}},
-                {"headless_dispatch_attempts": {"$lt": MAX_AUTOMATIC_DISPATCHES, "$gte": 0}},
-            ],
-            "execution_paused_for_deploy": {"$ne": True},
-        },
+        cursor_filter,
         {
             "$set": {
                 "headless_execution_started_at": _now(),
