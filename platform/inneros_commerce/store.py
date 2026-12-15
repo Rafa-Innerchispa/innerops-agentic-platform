@@ -42,6 +42,17 @@ CREATE TABLE IF NOT EXISTS storefront_inquiries (
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS storefront_inquiry_notices (
+                request_id TEXT PRIMARY KEY REFERENCES storefront_inquiries(request_id) ON DELETE CASCADE,
+                recipient TEXT NOT NULL, status TEXT NOT NULL, created_at REAL NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at REAL NOT NULL,
+                lease_until REAL, claim_token TEXT, last_error TEXT,
+                smtp_message_id TEXT, sent_at REAL
+            );
+            CREATE TABLE IF NOT EXISTS storefront_notice_worker (
+                id INTEGER PRIMARY KEY CHECK(id=1), heartbeat REAL NOT NULL,
+                configured INTEGER NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS commercial_orders (
                 order_id TEXT PRIMARY KEY,
                 tenant_id TEXT NOT NULL,
