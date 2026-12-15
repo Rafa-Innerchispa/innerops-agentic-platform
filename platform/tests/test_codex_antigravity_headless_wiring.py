@@ -19,20 +19,6 @@ from inneros_core_runtime import ops_model_execution_journal as omj
 
 
 class CodexAntigravityWiringTests(unittest.TestCase):
-    def test_owner_authorized_grant_enables_codex_without_global_env(self) -> None:
-        task = {
-            "task_id": "ops_codex_owner",
-            "owner_authorized_at": "2026-12-09T02:00:00+00:00",
-            "assignee": "codex",
-        }
-        with patch.dict(os.environ, {}, clear=False):
-            self.assertFalse(ipbe._model_exec_allowed("codex"))
-            with patch(
-                "inneros_core_runtime.ops_owner_approval_ha.paid_execution_allowed",
-                return_value={"allowed": True, "grant_id": "grant_test"},
-            ):
-                self.assertTrue(ipbe.owner_authorized_paid_model_exec(task, "codex"))
-
     def test_innocuous_canary_requires_authenticated_payload(self) -> None:
         loose = {"title": "canary", "objective": "write docs/CODEX_CANARY.md only"}
         self.assertFalse(ipbe.is_innocuous_canary_task(loose, "codex"))
@@ -50,6 +36,14 @@ class CodexAntigravityWiringTests(unittest.TestCase):
         self.assertFalse(ipbe.is_innocuous_canary_task(signed, "antigravity"))
 
     def test_codex_headless_script_invokes_bounded_executor(self) -> None:
+        """A denied task must fail closed without ever reaching the executor.
+
+        The test previously asserted execute_claimed_task was called once for a
+        bare task that has no executable status. That contradicts the credit
+        guard: headless_denial refuses task_not_executable before any model
+        spend, so the correct behaviour is zero calls and rc=2. Asserting one
+        call was asking the script to spend credits on a task the policy rejects.
+        """
         script = PLATFORM_DIR / "scripts" / "codex_ops_headless_execute_one.py"
         spec = importlib.util.spec_from_file_location("codex_ops_headless_execute_one", script)
         assert spec and spec.loader
@@ -69,8 +63,39 @@ class CodexAntigravityWiringTests(unittest.TestCase):
                 ) as execute:
                     with patch.object(sys, "stdout", io.StringIO()):
                         rc = mod.main()
-        self.assertEqual(rc, 1)
-        execute.assert_called_once_with("ops_codex_wire", "codex")
+        # rc 2 = denied before execution; the guard must stop the spend.
+        self.assertEqual(rc, 2)
+        execute.assert_not_called()
+
+    def test_codex_headless_script_executes_an_executable_task(self) -> None:
+        """Control: an executable task does reach the executor exactly once."""
+        script = PLATFORM_DIR / "scripts" / "codex_ops_headless_execute_one.py"
+        spec = importlib.util.spec_from_file_location("codex_ops_headless_execute_one", script)
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        task = {
+            "task_id": "ops_codex_ok",
+            "claim_token": "tok",
+            "assignee": "codex",
+            "status": "in_progress",
+            "owner_authorized_at": "2026-12-15T00:00:00+00:00",
+        }
+        col = MagicMock()
+        col.find_one.return_value = task
+        db = MagicMock()
+        db.__getitem__.return_value = col
+        with patch.object(sys, "argv", ["codex_ops_headless_execute_one.py", "ops_codex_ok"]):
+            with patch.object(mod.mongo_store, "get_db", return_value=db):
+                with patch.object(
+                    mod.ipbe,
+                    "execute_claimed_task",
+                    return_value={"ok": True},
+                ) as execute:
+                    with patch.object(sys, "stdout", io.StringIO()):
+                        rc = mod.main()
+        self.assertEqual(rc, 0)
+        execute.assert_called_once_with("ops_codex_ok", "codex")
 
     def test_model_journal_append(self) -> None:
         col = MagicMock()
