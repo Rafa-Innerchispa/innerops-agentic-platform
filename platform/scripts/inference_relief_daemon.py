@@ -213,11 +213,11 @@ def loop() -> int:
                          " → relevo Intel al frente" if needs_relief else " → 30B disponible")
                 last_amd = amd
 
-            # Auto-recuperación: si el relevo hace falta y no está cargado, se
-            # vuelve a precargar (con backoff natural por POLL_SEC si Ollama
-            # está caído). Si el AMD vuelve a chat no se suelta: recargarlo
-            # cuesta más que dejarlo tibio y el Intel tiene 12 GB para un 7B.
-            if needs_relief and not relief_active:
+            # Auto-recuperación: el relevo debe estar caliente siempre, no solo
+            # cuando el AMD está en video. Si Ollama lo descargó (reinicio,
+            # keep_alive vencido, governor) se vuelve a precargar aquí mismo.
+            # El Intel tiene 12 GB para el 7B (4.7 GB) + visión sin pelear.
+            if not relief_active:
                 relief_active = preload_relief()
 
             publish({
