@@ -1,0 +1,56 @@
+services:
+  # vLLM sirviendo Qwen3-Coder-30B-A3B en la Radeon AI PRO R9700 (gfx1201, 34.2 GB).
+  #
+  # Corre en contenedor a propósito. La razón no es preferencia: el host tiene
+  # ROCm 7.2.1 y esta imagen trae su propio stack (ROCm SDK + PyTorch compilado
+  # para gfx1201). vLLM bare-metal obliga a que el wheel, el compilador HIP y el
+  # driver del host coincidan exactamente; cuando el host actualiza ROCm, vLLM
+  # deja de cargar y el nodo entero se queda sin el único modelo bueno que
+  # tenemos. El contenedor desacopla esas dos cosas: el host puede actualizar
+  # driver sin romper la inferencia, y volver atrás es cambiar una etiqueta.
+  #
+  # Además el modelo vive en un bind mount, así que reiniciar el contenedor no
+  # vuelve a descargar 18 GB.
+  vllm:
+    image: ${VLLM_IMAGE:-sha256:e0ea9a10b729573ea8598bdc073bda0ea382fe1037eec7c0761b6fa7f46baaf4}
+    container_name: inneros-vllm-qwen3-coder-30b-awq
+    restart: unless-stopped
+    ipc: host
+    # 16 GB de shm. Con el default de 64 MB, vLLM se queda sin espacio para
+    # tensores compartidos entre el API server y el EngineCore en cuanto hay
+    # más de una petición, y el síntoma es un cuelgue sin error claro.
+    shm_size: "16gb"
+    ports:
+      - "8000:8000"
+    volumes:
+      - /home/rlopez/inneros/inneros_core/var/local_models:/models
+    devices:
+      - /dev/kfd
+      - /dev/dri
+    security_opt:
+      - label=disable
+    environment:
+      PYTORCH_ROCM_ARCH: gfx1201
+      HSA_NO_SCRATCH_RECLAIM: "1"
+      TOKENIZERS_PARALLELISM: "false"
+      # Sin esto, ROCm reserva el pool de scratch de forma agresiva y el nodo
+      # empieza a tirar de swap (ya estaba usando 306 MB de swap en reposo).
+      HIP_FORCE_DEV_KERNARG: "1"
+    command: >
+      vllm serve /models/QuantTrio__Qwen3-Coder-30B-A3B-Instruct-AWQ
+      --host 0.0.0.0
+      --port 8000
+      --dtype float16
+      --served-model-name QuantTrio/Qwen3-Coder-30B-A3B-Instruct-AWQ
+      --enable-auto-tool-choice
+      --tool-call-parser qwen3_coder
+      --max-model-len 32768
+      --gpu-memory-utilization 0.92
+      --max-num-seqs 8
+      --enable-prefix-caching
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8000/v1/models >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 600s
