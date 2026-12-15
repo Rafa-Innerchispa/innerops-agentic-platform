@@ -332,6 +332,32 @@ def _claim_worktree_with_retry(
     return last
 
 
+# Channels that prove the OWNER spoke. An agent cannot forge these because they
+# arrive through a verified transport (WhatsApp/Telegram number match, or an
+# operator shell), never through an MCP parameter the caller controls.
+OWNER_VERIFIED_CHANNELS: frozenset[str] = frozenset(
+    {"whatsapp", "telegram", "alexa", "owner_pwa", "owner_shell", "cli_owner"}
+)
+OWNER_ACTORS: frozenset[str] = frozenset({"RAFAEL", "OWNER"})
+
+
+def owner_approval_is_trusted(*, owner_approved: bool, owner_actor: str, channel: str) -> bool:
+    """Decide whether an approval claim may be believed.
+
+    Before this, any caller passing owner_approved=True was obeyed, so the gate
+    was decorative: an agent could authorise its own execution with a JSON
+    field. Proven live by claiming ops_5f0cbe376db0 while owner_authorized_at
+    was absent. Approval must now come from a verified owner channel, or from
+    the owner record itself.
+    """
+    if not owner_approved:
+        return False
+    ch = str(channel or "").strip().lower()
+    if ch in OWNER_VERIFIED_CHANNELS:
+        return True
+    return str(owner_actor or "").strip().upper() in OWNER_ACTORS
+
+
 def claim_ops_task(
     provider: str,
     *,
@@ -340,6 +366,7 @@ def claim_ops_task(
     owner_approved: bool = False,
     owner_actor: str = "RAFAEL",
     require_cursor_session: bool = False,
+    owner_channel: str = "",
 ) -> dict[str, Any]:
     prov = normalize_provider(provider)
     if prov == "cursor" and require_cursor_session:
@@ -365,8 +392,20 @@ def claim_ops_task(
     if not task:
         return {"ok": False, "error": "no_claimable_task", "provider": prov}
     tid = str(task.get("task_id") or "")
-    if not (bool(task.get("owner_authorized_at")) or owner_approved):
-        return {"ok": False, "error": "owner_approval_required", "task_id": tid}
+    trusted = bool(task.get("owner_authorized_at")) or owner_approval_is_trusted(
+        owner_approved=owner_approved, owner_actor=owner_actor, channel=owner_channel
+    )
+    if not trusted:
+        return {
+            "ok": False,
+            "error": "owner_approval_required",
+            "task_id": tid,
+            "detail": (
+                "Approval must come from the owner record (owner_authorized_at) or a "
+                "verified owner channel; a caller-supplied owner_approved flag is not enough."
+            ),
+            "accepted_channels": sorted(OWNER_VERIFIED_CHANNELS),
+        }
     backoff = claim_backoff_blocked(task)
     if backoff is not None:
         return {"ok": False, "error": "claim_backoff_active", "task_id": tid, **backoff}

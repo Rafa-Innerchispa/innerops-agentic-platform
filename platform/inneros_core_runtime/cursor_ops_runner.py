@@ -429,6 +429,7 @@ def claim_ops_task(
     correlation_id: str | None = None,
     owner_approved: bool = False,
     owner_actor: str = "RAFAEL",
+    owner_channel: str = "",
 ) -> dict[str, Any]:
     """Exclusive claim for active Cursor session (Composer model pinned)."""
     # A task claim must never mint a fake IDE heartbeat. Only an actual
@@ -498,7 +499,11 @@ def claim_ops_task(
             "reason": route_reason,
             "task_id": tid,
         }
-    authorized = bool(task.get("owner_authorized_at")) or bool(owner_approved)
+    from inneros_core_runtime.interactive_ops_runner import owner_approval_is_trusted
+
+    authorized = bool(task.get("owner_authorized_at")) or owner_approval_is_trusted(
+        owner_approved=owner_approved, owner_actor=owner_actor, channel=owner_channel
+    )
     if not authorized:
         return {
             "ok": False,
@@ -506,8 +511,8 @@ def claim_ops_task(
             "task_id": tid,
             "title": task.get("title"),
             "hint": (
-                "Autoriza con cursor_authorize_ops_task o claim con owner_approved=true "
-                "(WhatsApp/voz cuando aplique)."
+                "Autoriza con cursor_authorize_ops_task (canal verificado del owner) "
+                "o claim con owner_approved=true desde WhatsApp/voz."
             ),
         }
     backoff = claim_backoff_blocked(task)
@@ -539,8 +544,11 @@ def claim_ops_task(
                 "effective_model": CURSOR_PINNED_MODEL,
                 "runner": "cursor_interactive",
                 "updated_at": now,
-                "owner_authorized_at": task.get("owner_authorized_at") or now,
-                "owner_authorized_by": task.get("owner_authorized_by") or owner_actor,
+                # Never mint durable authorization here. A claim is not a grant:
+                # writing owner_authorized_at from this path made a single forged
+                # claim permanently authorize the task, surviving the claim itself.
+                "owner_authorized_at": task.get("owner_authorized_at"),
+                "owner_authorized_by": task.get("owner_authorized_by"),
             },
             "$unset": {"consecutive_claim_failures": "", "claim_backoff_until": ""},
             "$inc": {"revision": 1},
