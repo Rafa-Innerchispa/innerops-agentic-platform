@@ -279,6 +279,7 @@ PEER_HOSTS_ENV = "DISK_PEER_HOSTS"  # e.g. "192.168.1.5" or "amd=192.168.1.5,int
 PEER_SSH_KEY = os.getenv("DISK_PEER_SSH_KEY", os.path.expanduser("~/.ssh/ralfia_peer_ops_ed25519"))
 PEER_SSH_USER = os.getenv("DISK_PEER_SSH_USER", "rlopez")
 PEER_TIMEOUT = int(os.getenv("DISK_PEER_TIMEOUT", "12"))
+PEER_HELPER = os.getenv("DISK_PEER_HELPER", "/home/rlopez/bin/ralfia-peer-node-helper")
 
 
 def _peer_targets() -> list[tuple[str, str]]:
@@ -300,7 +301,14 @@ def _peer_targets() -> list[tuple[str, str]]:
 
 
 def scan_peer_mounts(host: str, label: str = "") -> dict[str, Any]:
-    """Read df from a peer node over SSH. Read-only: never mutates the peer."""
+    """Read the peer's full mount inventory through the allowlisted peer-ops helper.
+
+    The peer SSH identity is a forced command (`ralfia-peer-ops`) with an
+    allowlist. Raw `df` is denied by design, so the scan goes through the
+    helper's read-only `disk_mounts` action. That action reports every real
+    mount, which is required because `df /home` resolves to the root LV and
+    hides separate mounts like /home/<user>/projects.
+    """
     cmd = [
         "ssh",
         "-i", PEER_SSH_KEY,
@@ -308,23 +316,36 @@ def scan_peer_mounts(host: str, label: str = "") -> dict[str, Any]:
         "-o", "StrictHostKeyChecking=no",
         "-o", f"ConnectTimeout={PEER_TIMEOUT}",
         f"{PEER_SSH_USER}@{host}",
-        "df -P -B1",
+        f"{PEER_HELPER} disk_mounts",
     ]
     try:
         out = subprocess.check_output(cmd, text=True, timeout=PEER_TIMEOUT + 5, stderr=subprocess.DEVNULL)
     except Exception as exc:
         return {"host": host, "label": label or host, "reachable": False, "error": str(exc), "mounts": []}
 
+    try:
+        payload = json.loads(out)
+    except Exception as exc:
+        return {"host": host, "label": label or host, "reachable": False, "error": f"bad_helper_json: {exc}", "mounts": []}
+    if not payload.get("ok"):
+        return {"host": host, "label": label or host, "reachable": False, "error": "helper_not_ok", "mounts": []}
+    df_out = (payload.get("df") or {}).get("stdout") or ""
+
     mounts: list[dict[str, Any]] = []
-    for line in out.strip().splitlines()[1:]:
+    for line in df_out.strip().splitlines()[1:]:
         parts = line.split()
         if len(parts) < 6:
             continue
         filesystem, blocks, used, avail, cap_pct, mountpoint = parts[0], parts[1], parts[2], parts[3], parts[4], parts[5]
-        if filesystem.startswith("tmpfs") or filesystem.startswith("overlay") or mountpoint.startswith("/snap"):
+        if filesystem.startswith("tmpfs") or filesystem.startswith("overlay") or filesystem.startswith("none") \
+                or filesystem.startswith("efivarfs") or mountpoint.startswith("/snap"):
             continue
-        total = int(blocks)
-        avail_b = int(avail)
+        try:
+            total = int(blocks)
+            avail_b = int(avail)
+            used_b = int(used)
+        except ValueError:
+            continue
         free_pct = round(100 * avail_b / max(total, 1), 1)
         use_pct = int(cap_pct.rstrip("%"))
         level = "ok"
@@ -337,7 +358,7 @@ def scan_peer_mounts(host: str, label: str = "") -> dict[str, Any]:
                 "filesystem": filesystem,
                 "mount": mountpoint,
                 "total_gb": round(total / 1024**3, 2),
-                "used_gb": round(int(used) / 1024**3, 2),
+                "used_gb": round(used_b / 1024**3, 2),
                 "free_gb": round(avail_b / 1024**3, 2),
                 "free_pct": free_pct,
                 "use_pct": use_pct,
