@@ -503,7 +503,10 @@ async def activity_validate_completion_gate(envelope_dict: Dict[str, Any], agent
         }
 
     # 1. Coding Tasks Validation Gate
-    if task_class == "coding":
+    # A delivery report carries no executable change, so it runs no tests. Demanding
+    # a test exit code would make completion unsatisfiable for it, exactly as the
+    # commit gate did before reports were recognised structurally.
+    if task_class == "coding" and not _ocp.is_delivery_report(envelope_dict):
         if test_exit_code is None:
             return {
                 "passed": False,
