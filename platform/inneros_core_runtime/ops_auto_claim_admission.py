@@ -66,6 +66,22 @@ def claim_admission(
     local_block = local_execution_denial(task, provider=target)
     if local_block:
         return denied(local_block)
+    # A task whose binding resolves to the interactive IDE handoff can only be
+    # executed inside a real Cursor/Antigravity/Codex session. The headless
+    # autopilot used to claim it anyway, the spawn failed with
+    # interactive_handoff_required, the zombie reconciler released the claim, and
+    # the cycle repeated forever: four tasks reached 1,969 to 17,764 revisions
+    # without executing once. Park only the ones already demonstrably stuck
+    # (a recorded claim_error), so a fresh IDE task still flows normally.
+    if str(task.get("claim_error") or "").strip():
+        try:
+            from inneros_core_runtime import execution_binding as _eb
+
+            binding = _eb.resolve_execution_binding(task)
+            if str(binding.get("runner") or "") == _eb.INTERACTIVE_IDE_RUNNER:
+                return denied("requires_ide_session_handoff")
+        except Exception:
+            pass
     if target in PAID_HEADLESS_PROVIDERS and status in ACTIVE:
         paid_block = headless_denial(task, provider=target, check_budget=True)
         if paid_block:
