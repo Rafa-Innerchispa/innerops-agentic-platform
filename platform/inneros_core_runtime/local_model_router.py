@@ -720,6 +720,18 @@ def _vllm_chat(
 ) -> dict[str, Any]:
     vllm_url = (endpoint or VLLM_URL).rstrip("/")
     json_mode = "json" in prompt.lower() or "json" in system_prompt.lower()
+    # El techo de salida por defecto era 3200 tokens, lo que truncaba módulos y
+    # respuestas largas aunque el modelo y la VRAM pudieran dar mucho más. El
+    # límite real es la ventana de contexto (32768) menos el prompt, no un número
+    # fijo: se calcula por petición y se puede sobreescribir con
+    # INNEROS_VLLM_MAX_OUTPUT_TOKENS.
+    max_out = int(max_tokens or os.getenv("INNEROS_VLLM_MAX_OUTPUT_TOKENS", "8192"))
+    try:
+        approx_prompt_tokens = (len(prompt) + len(system_prompt)) // 4
+        headroom = max(512, 32768 - approx_prompt_tokens - 256)
+        max_out = max(256, min(max_out, headroom))
+    except Exception:
+        pass
     payload: dict[str, Any] = {
         "model": model,
         "messages": [
@@ -728,7 +740,7 @@ def _vllm_chat(
         ],
         "stream": False,
         "temperature": temperature,
-        "max_tokens": int(max_tokens or 3200),
+        "max_tokens": max_out,
     }
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
