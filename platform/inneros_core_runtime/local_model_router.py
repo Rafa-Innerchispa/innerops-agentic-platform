@@ -1063,6 +1063,12 @@ def gpu_capacity_state() -> dict[str, Any]:
             state.update({k: data.get(k, v) for k, v in state.items()})
             state["relief_active"] = bool(data.get("relief_active"))
             state["routing_hint"] = data.get("routing_hint")
+            # El daemon publica el campo como `relief_model`; el router lo
+            # expone como `intel_relief_model`. Sin este mapeo el relevo se
+            # detectaba pero nunca se sabía QUÉ modelo usar, y el router caía
+            # al modelo por defecto en vez del 7B caliente del Intel.
+            if not state.get("intel_relief_model"):
+                state["intel_relief_model"] = data.get("relief_model") or None
             break
         except Exception:
             continue
