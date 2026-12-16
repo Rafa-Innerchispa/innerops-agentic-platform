@@ -702,7 +702,47 @@ def execute_claimed_task(task_id: str, provider: str) -> dict[str, Any]:
         test_exit_code=int(exit_code) if exit_code is not None else None,
     )
     if not built.get("ok"):
+        from inneros_core_runtime import ops_completion_policy as ocp
         from inneros_core_runtime import ops_phased_delivery as opd
+
+        # Non-commit lanes (verification canaries, operational/repo-optional work)
+        # never produce a git commit. When their tests pass, complete with the
+        # real test evidence instead of downgrading to partial for a missing commit.
+        if (
+            not ocp.requires_git_commit(task)
+            and exit_code is not None
+            and int(exit_code) == 0
+            and (test_results.get("ok") is True or exit_code == 0)
+        ):
+            evidence = {
+                "notes": f"{prov}_bounded_non_commit_completion",
+                "headless_primary": runner_result.get("primary"),
+                "execution_verification_class": EXECUTION_PROVIDER_REAL,
+                "execution_host": __import__("socket").gethostname(),
+                "configured_model": pinned,
+                "resolved_model": runner_result.get("resolved_model") or pinned,
+                "read_only_completion": True,
+                "completion_mode": "read_only_evidence",
+                "git_before_sha": before_sha,
+                "test_results": test_results,
+                "receipt_note": built.get("error"),
+            }
+            if runner_result.get("usage"):
+                evidence["model_usage"] = runner_result["usage"]
+            complete = ior.complete_ops_task(
+                prov,
+                tid,
+                claim_token=token,
+                status="completed",
+                evidence=evidence,
+            )
+            return {
+                "ok": bool(complete.get("ok")),
+                "task_id": tid,
+                "runner": runner_result,
+                "receipt": built,
+                "complete": complete,
+            }
 
         fail_evidence = {
             "git_before_sha": before_sha,

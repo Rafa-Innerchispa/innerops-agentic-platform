@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -63,6 +64,30 @@ _BINDING_BLOCK_MARKERS = (
     "lease_expired",
 )
 
+# Negated media keywords ("sin video", "no render", "without video") must not
+# invent a media delivery phase that can never pass for a non-media task.
+_NEGATED_MEDIA_BEFORE = re.compile(
+    r"\b(?:no|not|ni|sin|without|never|cero)\s+(?:[\w./-]+\s+){0,4}$",
+    re.IGNORECASE,
+)
+
+
+def _positive_media_keyword(text: str, keyword: str) -> bool:
+    """Match a media keyword unless immediately preceded by an explicit negation."""
+    if not keyword:
+        return False
+    start = 0
+    lower = text.lower()
+    needle = keyword.lower()
+    while True:
+        idx = lower.find(needle, start)
+        if idx < 0:
+            return False
+        prefix = text[max(0, idx - 40):idx]
+        if not _NEGATED_MEDIA_BEFORE.search(prefix):
+            return True
+        start = idx + len(needle)
+
 
 def _task_text(task: dict[str, Any]) -> str:
     parts = [
@@ -87,16 +112,22 @@ def infer_delivery_phases(task: dict[str, Any]) -> list[str]:
         return out or list(DEFAULT_PHASE_ORDER)
     text = _task_text(task)
     phases: list[str] = []
-    if any(k in text for k in _CODE_KEYWORDS) or str(task.get("task_class") or "").lower() in {
-        "coding",
-        "integration",
-        "implementation",
-        "repair",
-        "feature",
-    }:
+    tclass = str(task.get("task_class") or "").lower()
+    # Verification/read-only tasks never produce a code commit phase.
+    if tclass in {"verification", "read_only", "readonly", "operational"}:
+        code_phase = False
+    else:
+        code_phase = any(k in text for k in _CODE_KEYWORDS) or tclass in {
+            "coding",
+            "integration",
+            "implementation",
+            "repair",
+            "feature",
+        }
+    if code_phase:
         phases.append(PHASE_CODE)
     phases.append(PHASE_VERIFY)
-    if any(k in text for k in _MEDIA_KEYWORDS):
+    if any(_positive_media_keyword(text, k) for k in _MEDIA_KEYWORDS):
         phases.append(PHASE_MEDIA)
     if any(k in text for k in _PUBLISH_KEYWORDS):
         phases.append(PHASE_PUBLISH)

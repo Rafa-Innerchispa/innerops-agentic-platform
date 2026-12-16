@@ -31,6 +31,29 @@ class TestOpsPhasedDelivery(unittest.TestCase):
         report = opd.evaluate_delivery_phases(task, evidence)
         self.assertEqual(report["recommended_terminal"], "partial")
 
+    def test_negated_media_keyword_does_not_infer_media_phase(self) -> None:
+        task = {
+            "title": "Verificar cola OPS con canario Antigravity (sin video)",
+            "objective": "Ejecutar test real de la cola; no render, sin media.",
+            "task_class": "verification",
+        }
+        phases = opd.infer_delivery_phases(task)
+        self.assertNotIn(opd.PHASE_MEDIA, phases)
+        self.assertNotIn(opd.PHASE_CODE, phases)
+
+    def test_verification_canary_passing_tests_completes_without_commit(self) -> None:
+        task = {
+            "title": "Verificar cola OPS con canario Antigravity (sin video)",
+            "task_class": "verification",
+            "payload": {"repo_optional": True, "worktree_required": False},
+        }
+        evidence = {
+            "receipt_error": "git_baseline_or_head_missing",
+            "test_results": {"exit_code": 0, "ok": True},
+        }
+        report = opd.evaluate_delivery_phases(task, evidence)
+        self.assertEqual(report["recommended_terminal"], "completed")
+
     def test_recommend_failed_when_nothing_passes(self) -> None:
         task = {"title": "coding", "task_class": "coding"}
         evidence = {"receipt_error": "no_new_commit_for_task"}
