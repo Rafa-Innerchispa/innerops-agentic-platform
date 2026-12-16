@@ -55,6 +55,37 @@ def claim_admission(
     from inneros_core_runtime.ops_headless_execution_policy import PAID_HEADLESS_PROVIDERS, headless_denial
     from inneros_core_runtime.ops_local_execution_policy import local_execution_denial
 
+    # Park ONLY non-recoverable loop errors, before the manual_dispatch_only check,
+    # so a demonstrably stuck IDE task parks with an actionable reason instead of
+    # looping or being hidden behind a generic manual-only denial. Recoverable
+    # plumbing errors (e.g. worktree_create_failed / repo_not_allowlisted on a
+    # repo-optional operational task) must NOT permanently deny owner-approved
+    # auto-claim.
+    _park_claim_errors = frozenset(
+        {
+            "interactive_handoff_required",
+            "resource_execution_budget_exhausted",
+            "headless_dispatch_budget_exhausted",
+            "zombie:resource_execution_budget_exhausted",
+            "zombie:interactive_handoff_required",
+            "zombie:headless_dispatch_budget_exhausted",
+        }
+    )
+    claim_err = str(task.get("claim_error") or "").strip()
+    if claim_err:
+        err_norm = claim_err
+        while err_norm.startswith("queue_reconcile:"):
+            err_norm = err_norm[len("queue_reconcile:") :].strip()
+        if err_norm in _park_claim_errors or err_norm.startswith("zombie:"):
+            try:
+                from inneros_core_runtime import execution_binding as _eb
+
+                binding = _eb.resolve_execution_binding(task)
+                if str(binding.get("runner") or "") == _eb.INTERACTIVE_IDE_RUNNER:
+                    return denied("requires_ide_session_handoff")
+            except Exception:
+                pass
+
     manual_only = bool(task.get("do_not_auto_dispatch")) or bool(payload.get("do_not_auto_dispatch"))
     if manual_only and not odep.owner_autonomous_dispatch_unlocked(task):
         return denied("manual_dispatch_only")
@@ -66,22 +97,6 @@ def claim_admission(
     local_block = local_execution_denial(task, provider=target)
     if local_block:
         return denied(local_block)
-    # A task whose binding resolves to the interactive IDE handoff can only be
-    # executed inside a real Cursor/Antigravity/Codex session. The headless
-    # autopilot used to claim it anyway, the spawn failed with
-    # interactive_handoff_required, the zombie reconciler released the claim, and
-    # the cycle repeated forever: four tasks reached 1,969 to 17,764 revisions
-    # without executing once. Park only the ones already demonstrably stuck
-    # (a recorded claim_error), so a fresh IDE task still flows normally.
-    if str(task.get("claim_error") or "").strip():
-        try:
-            from inneros_core_runtime import execution_binding as _eb
-
-            binding = _eb.resolve_execution_binding(task)
-            if str(binding.get("runner") or "") == _eb.INTERACTIVE_IDE_RUNNER:
-                return denied("requires_ide_session_handoff")
-        except Exception:
-            pass
     if target in PAID_HEADLESS_PROVIDERS and status in ACTIVE:
         paid_block = headless_denial(task, provider=target, check_budget=True)
         if paid_block:

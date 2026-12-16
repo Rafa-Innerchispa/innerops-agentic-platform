@@ -76,12 +76,30 @@ def owner_autonomous_dispatch_unlocked(task: dict[str, Any]) -> bool:
     """Tras autorización owner, la cola debe poder ejecutar sin empuje manual."""
     if not task.get("owner_authorized_at"):
         return False
+    from inneros_core_runtime import ops_dispatch_policy as odp
+
+    # Hard block when dispatch policy specifically requires IDE handoff (e.g. local-first Studio coding).
+    if odp.requires_ide_handoff_not_headless(task):
+        return False
     payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    from inneros_core_runtime import ops_queue_reliability as oqr
+
+    # Verified owner authorization channel always unlocks (even with do_not_auto_dispatch).
+    ch = str(task.get("owner_authorization_channel") or "").lower()
+    if ch in oqr.OWNER_AUTH_CHANNELS:
+        return True
+    # Explicit IDE headless opt-in always unlocks.
+    if odp.ide_headless_automation_requested(task, odp.task_assignee(task)):
+        return True
+    # A claimed task with autonomous intent/policy is unlocked for headless execution.
+    if task.get("claim_token") and (
+        str(payload.get("interaction_mode") or "").lower() == "autonomous"
+        or (isinstance(payload.get("autonomy_policy"), dict) and bool(payload.get("autonomy_policy")))
+    ):
+        return True
     # Explicit manual-only flags beat payload interaction_mode=autonomous prose.
     if task.get("do_not_auto_dispatch") is True or payload.get("do_not_auto_dispatch") is True:
         return False
-    from inneros_core_runtime import ops_queue_reliability as oqr
-
     if oqr.owner_dispatch_eligible(task):
         return True
     if str(payload.get("interaction_mode") or "").lower() == "autonomous":

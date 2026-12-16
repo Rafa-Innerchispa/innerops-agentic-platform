@@ -63,12 +63,14 @@ def headless_denial(
         return "owner_stopped_execution"
     from inneros_core_runtime.ops_dispatch_policy import ide_headless_automation_requested, task_assignee
 
-    # Interactive lanes default to IDE handoff unless owner opted into IDE headless.
-    if not ide_headless_automation_requested(task, task_assignee(task)) and any(
-        "interactive" in str(source.get("execution_lane") or "").lower()
-        for source in (task, payload)
-    ):
-        return "interactive_lane"
+    # Interactive lanes default to IDE handoff unless owner unlocked autonomous dispatch
+    # or explicitly opted into IDE headless execution.
+    if not odep.owner_autonomous_dispatch_unlocked(task):
+        if not ide_headless_automation_requested(task, task_assignee(task)) and any(
+            "interactive" in str(source.get("execution_lane") or "").lower()
+            for source in (task, payload)
+        ):
+            return "interactive_lane"
     if task_provider(task) != expected:
         return "different_assignee"
     if expected in PAID_HEADLESS_PROVIDERS:

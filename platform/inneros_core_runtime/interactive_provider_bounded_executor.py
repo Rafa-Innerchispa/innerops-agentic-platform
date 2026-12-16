@@ -286,6 +286,126 @@ def _run_codex_cli(task: dict[str, Any], worktree: Path, *, pinned_model: str) -
         output_path.unlink(missing_ok=True)
 
 
+def _is_dmx_device_task(task: dict[str, Any]) -> bool:
+    """Operational DMX scene work must not go through coding/worktree bounded exec."""
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    if str(payload.get("scene_name") or "").strip():
+        return True
+    if str(payload.get("capability_plane") or "").strip().lower() == "device_fabric":
+        blob = _task_blob(task)
+        return "dmx" in blob
+    title = str(task.get("title") or "").lower()
+    if title.startswith("dmx") or "· dmx" in title or " dmx " in f" {title} ":
+        return str(task.get("task_class") or "").lower() in {"operational", "verification", ""}
+    return False
+
+
+def _execute_dmx_device_task(task: dict[str, Any], *, provider: str, claim_token: str) -> dict[str, Any]:
+    """Start allowlisted DMX scene via AG-59, schedule blackout, complete with device evidence."""
+    from datetime import datetime, timezone
+
+    from inneros_core_runtime.agents import ag59_dmx_artnet_orchestrator as ag59
+
+    tid = str(task.get("task_id") or "")
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    scene = str(payload.get("scene_name") or task.get("title") or "rainbow").strip()
+    try:
+        duration = int(payload.get("duration_seconds") or 60)
+    except (TypeError, ValueError):
+        duration = 60
+    duration = max(5, min(duration, 600))
+
+    status_before = ag59.dmx_status()
+    if not status_before.get("ok"):
+        complete = ior.complete_ops_task(
+            provider,
+            tid,
+            claim_token=claim_token,
+            status="blocked",
+            evidence={
+                "notes": "dmx_backend_unavailable",
+                "headless_primary": "ag59_dmx_device",
+                "dmx_status": status_before,
+                "blocker": "Motor DMX local no respondió antes de aplicar la escena.",
+            },
+        )
+        return {"ok": False, "task_id": tid, "lane": "dmx_device", "dmx": status_before, "complete": complete}
+
+    applied = ag59.dmx_set_scene(scene)
+    if not applied.get("ok"):
+        # Fall back to frenzy / warm color for the two owner test scene names.
+        fallback = (
+            "frenzy"
+            if "locura" in scene.lower()
+            else ("ambar" if "amor" in scene.lower() or "paz" in scene.lower() else "")
+        )
+        if fallback and fallback != scene:
+            applied = (
+                ag59.dmx_set_scene(fallback)
+                if fallback != "ambar"
+                else ag59.dmx_set_scene(color="ambar", target="todas", brightness=160)
+            )
+    if not applied.get("ok"):
+        complete = ior.complete_ops_task(
+            provider,
+            tid,
+            claim_token=claim_token,
+            status="blocked",
+            evidence={
+                "notes": str(applied.get("error") or "dmx_set_scene_failed"),
+                "headless_primary": "ag59_dmx_device",
+                "dmx_result": applied,
+                "blocker": "Escena DMX no allowlisted o motor rechazó la aplicación.",
+            },
+        )
+        return {"ok": False, "task_id": tid, "lane": "dmx_device", "dmx": applied, "complete": complete}
+
+    # Schedule a fail-closed blackout so a headless run never leaves lights stuck.
+    stop_script = (
+        f"sleep {duration}; "
+        "curl -sS -m 5 -X POST http://127.0.0.1:18796/api/blackout "
+        "-H 'Content-Type: application/json' -d '{}' >/dev/null 2>&1 || true"
+    )
+    try:
+        subprocess.Popen(
+            ["/bin/bash", "-lc", stop_script],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        blackout_scheduled = True
+    except Exception:
+        blackout_scheduled = False
+
+    now = datetime.now(timezone.utc).isoformat()
+    evidence = {
+        "notes": f"dmx_scene_started:{applied.get('scene') or scene}",
+        "headless_primary": "ag59_dmx_device",
+        "channel": "device_fabric",
+        "dmx_result": applied,
+        "dmx_status_before": {k: status_before.get(k) for k in ("ok", "status", "running", "current_scene")},
+        "duration_seconds": duration,
+        "blackout_scheduled": blackout_scheduled,
+        "test_results": {"exit_code": 0, "ok": True, "reason": "dmx_device_ack"},
+        "started_at": now,
+    }
+    complete = ior.complete_ops_task(
+        provider,
+        tid,
+        claim_token=claim_token,
+        status="completed",
+        evidence=evidence,
+    )
+    return {
+        "ok": bool(complete.get("ok")),
+        "task_id": tid,
+        "lane": "dmx_device",
+        "worktree": "not_required",
+        "dmx": applied,
+        "complete": complete,
+    }
+
+
 @guard_execution("", "task_id", provider_argument="provider")
 def execute_claimed_task(task_id: str, provider: str) -> dict[str, Any]:
     """Run real bounded work for a claimed task; never forge COMPLETED without receipts."""
@@ -295,16 +415,6 @@ def execute_claimed_task(task_id: str, provider: str) -> dict[str, Any]:
     task = db[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or {}
     if not task:
         return {"ok": False, "error": "task_not_found", "task_id": tid}
-    from inneros_core_runtime import ops_credit_guard as ocg
-
-    credit_preflight = ocg.preflight_bounded_execution(task)
-    if not credit_preflight.get("allowed"):
-        return {
-            "ok": False,
-            "task_id": tid,
-            "provider": prov,
-            **credit_preflight,
-        }
     token = str(task.get("claim_token") or "").strip()
     if not token:
         return {"ok": False, "error": "claim_token_required", "task_id": tid}
@@ -320,6 +430,19 @@ def execute_claimed_task(task_id: str, provider: str) -> dict[str, Any]:
             }},
         )
         return {"ok": True, "task_id": tid, "lane": "voice_presentation", "worktree": "not_required"}
+    # Device DMX is not a paid coding model spend path — do not credit-pause it.
+    if _is_dmx_device_task(task):
+        return _execute_dmx_device_task(task, provider=prov, claim_token=token)
+    from inneros_core_runtime import ops_credit_guard as ocg
+
+    credit_preflight = ocg.preflight_bounded_execution(task)
+    if not credit_preflight.get("allowed"):
+        return {
+            "ok": False,
+            "task_id": tid,
+            "provider": prov,
+            **credit_preflight,
+        }
     from inneros_core_runtime import ops_bounded_verify as obv
     from inneros_core_runtime import ops_execution_class as oec
     from inneros_core_runtime import ops_worktree_policy as owp

@@ -170,7 +170,9 @@ def claim_backoff_blocked(task: dict[str, Any] | None) -> dict[str, Any] | None:
         failures = int(task.get("consecutive_claim_failures") or 0)
     except (TypeError, ValueError):
         failures = 0
-    return {"retry_after_seconds": int(remaining) + 1, "consecutive_claim_failures": failures}
+    import math
+
+    return {"retry_after_seconds": max(1, math.ceil(remaining)), "consecutive_claim_failures": failures}
 
 
 def _release_claim(db, tid: str, *, reason: str, details: dict[str, Any] | None = None) -> None:
