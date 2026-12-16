@@ -155,6 +155,34 @@ class CompletionGateEvidenceKeysTests(unittest.TestCase):
         self.assertFalse(result.get("passed"), result)
         self.assertIn("required evidence missing", result.get("error", ""))
 
+    def test_dmx_spanish_prose_requirements_pass_with_verified_dmx_receipt(self) -> None:
+        envelope = {
+            "task_id": "ops_c9dee06652c0",
+            "task_class": "operational",
+            "execution_lane": "antigravity_interactive",
+            "evidence_required": [
+                "Host real y rol AMD, ID de autorización y claim",
+                "ID/nombre de escena persistida",
+                "Recibo DMX con tiempos reales, duración y estado final",
+                "Resultado PASS o bloqueo concreto",
+            ],
+        }
+        agent_result = {
+            "test_results": {"exit_code": 0, "ok": True, "reason": "dmx_device_ack"},
+            "dmx_result": {
+                "ok": True,
+                "agent_id": "AG-59",
+                "action": "set_scene",
+                "scene": "amor_y_paz",
+                "verified_backend_ack": True,
+            },
+            "duration_seconds": 300,
+            "started_at": "2026-12-16T11:19:35+00:00",
+            "completion_channel": "antigravity_interactive",
+        }
+        result = asyncio.run(ta.activity_validate_completion_gate(envelope, agent_result))
+        self.assertTrue(result.get("passed"), result)
+
     def test_single_token_machine_requirement_remains_fail_closed(self) -> None:
         envelope = {
             "task_id": "ops_token",
