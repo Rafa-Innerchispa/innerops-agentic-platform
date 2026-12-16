@@ -82,6 +82,48 @@ def test_scan_claimable_tasks_skips_seen_ids():
     assert col.find.called
 
 
+def test_interactive_lane_without_headless_opt_in_is_not_claimable():
+    from inneros_core_runtime.ops_auto_claim_admission import preclaim_headless_denial
+
+    task = _task(
+        status="awaiting_antigravity_claim",
+        assignee="antigravity",
+        execution_lane="antigravity_interactive",
+        owner_authorized_at=None,
+    )
+    assert preclaim_headless_denial(task, provider="antigravity") == "interactive_lane"
+    assert claim_admission(task, provider="antigravity", ready=True)["reason"] == "interactive_lane"
+
+
+def test_interactive_lane_with_explicit_headless_opt_in_is_claimable():
+    task = _task(
+        status="awaiting_antigravity_claim",
+        assignee="antigravity",
+        execution_lane="antigravity_interactive",
+        payload={"ide_headless_automation": True},
+    )
+    assert claim_admission(task, provider="antigravity", ready=True)["eligible"]
+
+
+def test_autopilot_trust_is_not_recorded_for_interactive_lane():
+    from unittest.mock import patch
+    from inneros_core_runtime import ops_auto_claim_admission as oaca
+
+    task = _task(
+        task_id="ops_trust_denied",
+        status="awaiting_antigravity_claim",
+        assignee="antigravity",
+        execution_lane="antigravity_interactive",
+        owner_authorized_at=None,
+    )
+    with patch.object(oaca, "_autopilot_owner_trust_enabled", return_value=True):
+        with patch("inneros_core_runtime.interactive_ops_runner.authorize_ops_task") as authorize:
+            out = oaca.maybe_record_autopilot_owner_auth(task, provider="antigravity")
+    authorize.assert_not_called()
+    assert out["ok"] is False
+    assert out["skipped"] == "interactive_lane"
+
+
 def test_autopilot_does_not_forge_ide_liveness():
     from unittest.mock import patch, MagicMock
     from scripts import cursor_ops_headless_autopilot as auto

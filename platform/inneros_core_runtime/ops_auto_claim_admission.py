@@ -101,6 +101,14 @@ def claim_admission(
         paid_block = headless_denial(task, provider=target, check_budget=True)
         if paid_block:
             return denied(paid_block)
+    if target in PAID_HEADLESS_PROVIDERS and status not in ACTIVE:
+        # Waiting tasks were previously admitted without checking whether the
+        # headless runner could ever spawn them; the claim then died with
+        # zombie:interactive_lane and looped. Deny structural headless blocks
+        # before claim_token/owner auth exist.
+        preclaim_block = preclaim_headless_denial(task, provider=target)
+        if preclaim_block:
+            return denied(preclaim_block)
     if status in ACTIVE:
         return denied("already_claimed" if task.get("claim_token") else "active_without_claim")
     if target in INTERNAL_ALIASES:
@@ -125,6 +133,38 @@ def _autopilot_owner_trust_enabled() -> bool:
     }
 
 
+def preclaim_headless_denial(task: dict[str, Any], *, provider: str) -> str:
+    """Block autopilot claim/trust for tasks that cannot run headless.
+
+    Unlike ``headless_denial`` this runs before claim_token/owner_authorized_at
+    exist, so it checks only the structural blockers: interactive lane without
+    an explicit IDE headless opt-in, or a binding that requires an IDE session.
+    Verified owner channels still unlock autonomous dispatch.
+    """
+    from inneros_core_runtime import ops_deploy_execution_pause as odep
+    from inneros_core_runtime.ops_headless_execution_policy import PAID_HEADLESS_PROVIDERS
+
+    target = (provider or "").strip().lower().replace("_", "-")
+    if target not in PAID_HEADLESS_PROVIDERS:
+        return ""
+    if odep.owner_autonomous_dispatch_unlocked(task):
+        return ""
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    try:
+        from inneros_core_runtime import ops_dispatch_policy as odp
+
+        if odp.ide_headless_automation_requested(task, target):
+            return ""
+    except Exception:
+        pass
+    if any(
+        "interactive" in str(source.get("execution_lane") or "").lower()
+        for source in (task, payload)
+    ):
+        return "interactive_lane"
+    return ""
+
+
 def maybe_record_autopilot_owner_auth(task: dict[str, Any], *, provider: str) -> dict[str, Any]:
     """Record owner_authorized_at for private-cluster autopilot (not a WhatsApp ACK).
 
@@ -137,6 +177,16 @@ def maybe_record_autopilot_owner_auth(task: dict[str, Any], *, provider: str) ->
         return {"ok": False, "skipped": "manual_dispatch_only"}
     if task.get("owner_authorized_at"):
         return {"ok": True, "skipped": "already_authorized", "task_id": str(task.get("task_id") or "")}
+    # Never mint autopilot_trust for a task the headless runner cannot spawn:
+    # interactive lanes without an explicit IDE headless opt-in were claimed,
+    # failed with zombie:interactive_lane, and looped forever.
+    preclaim_denial = preclaim_headless_denial(task, provider=provider)
+    if preclaim_denial:
+        return {
+            "ok": False,
+            "skipped": preclaim_denial,
+            "task_id": str(task.get("task_id") or ""),
+        }
     from inneros_core_runtime import interactive_ops_runner as ior
 
     tid = str(task.get("task_id") or "").strip()
