@@ -150,6 +150,45 @@ def maybe_record_autopilot_owner_auth(task: dict[str, Any], *, provider: str) ->
     )
 
 
+def scan_claimable_tasks(
+    *,
+    provider: str,
+    statuses: set[str] | frozenset[str] | list[str],
+    assignee_fields: tuple[str, ...],
+    seen: set[str] | None = None,
+    limit: int = 200,
+) -> list[dict[str, Any]]:
+    """Wide claimable scan to avoid starvation behind ineligible tasks.
+
+    ``list_claimable_ops_tasks`` returns only the most recent window; when that
+    window is full of manual-only / IDE-handoff tasks, an older eligible task
+    would never be inspected. This scans deeper without changing admission
+    policy (callers still run ``claim_admission`` on every candidate).
+    """
+    from inneros_core_runtime.coordination_live import OPS_TASKS_COL
+    from raphiia_openai import mongo_store
+
+    prov = (provider or "").strip().lower().replace("_", "-")
+    fields = [f for f in assignee_fields if f]
+    if not prov or not fields:
+        return []
+    status_list = sorted({str(s) for s in statuses if str(s)})
+    if not status_list:
+        return []
+    filt: dict[str, Any] = {
+        "$or": [{"status": {"$in": status_list}}],
+        "$and": [{"$or": [{field: prov} for field in fields]}],
+    }
+    rows = list(
+        mongo_store.get_db()[OPS_TASKS_COL]
+        .find(filt, {"_id": 0})
+        .sort("created_at", -1)
+        .limit(max(1, min(int(limit), 500)))
+    )
+    skip = seen or set()
+    return [r for r in rows if str(r.get("task_id") or "") not in skip]
+
+
 def pending_admission_summary(
     tasks: list[dict[str, Any]],
     *,

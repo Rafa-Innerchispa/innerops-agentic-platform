@@ -60,6 +60,28 @@ def test_aggregated_blocker_report():
     assert report["reasons"]["owner_authorization_not_recorded"] == 1
 
 
+def test_scan_claimable_tasks_skips_seen_ids():
+    from unittest.mock import MagicMock, patch
+    from inneros_core_runtime import ops_auto_claim_admission as oaca
+
+    col = MagicMock()
+    col.find.return_value.sort.return_value.limit.return_value = [
+        {"task_id": "ops_a", "status": "awaiting_antigravity_claim", "assignee": "antigravity"},
+        {"task_id": "ops_b", "status": "awaiting_antigravity_claim", "assignee": "antigravity"},
+    ]
+    db = MagicMock()
+    db.__getitem__.return_value = col
+    with patch("raphiia_openai.mongo_store.get_db", return_value=db):
+        rows = oaca.scan_claimable_tasks(
+            provider="antigravity",
+            statuses={"awaiting_antigravity_claim"},
+            assignee_fields=("assignee", "preferred_provider"),
+            seen={"ops_a"},
+        )
+    assert [r["task_id"] for r in rows] == ["ops_b"]
+    assert col.find.called
+
+
 def test_autopilot_does_not_forge_ide_liveness():
     from unittest.mock import patch, MagicMock
     from scripts import cursor_ops_headless_autopilot as auto
