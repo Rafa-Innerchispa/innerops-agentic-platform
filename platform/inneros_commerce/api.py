@@ -351,3 +351,7 @@ from inneros_commerce.catalog_admin import router as catalog_admin_router
 router.include_router(catalog_admin_router)
 from inneros_commerce.inquiries import router as inquiries_router
 router.include_router(inquiries_router)
+from inneros_commerce.second_brain import public_router as second_brain_public_router
+router.include_router(second_brain_public_router)
+from inneros_commerce.second_brain import admin_router as second_brain_admin_router
+router.include_router(second_brain_admin_router)

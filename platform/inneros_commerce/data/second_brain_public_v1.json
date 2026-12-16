@@ -1,0 +1,377 @@
+{
+  "policy_version": "second-brain-launch-2026-12-16-v1",
+  "approved_at": "2026-12-16",
+  "status": "approved_launch",
+  "title": "InnerOS Second Brain — Setup",
+  "title_en": "InnerOS Second Brain — Setup",
+  "currency": "USD",
+  "seller_entity": "ent_innerchispa",
+  "billing": "one_time",
+  "billing_label": "Pago único por implementación",
+  "billing_label_en": "One-time implementation payment",
+  "tiers": [
+    {
+      "id": "personal",
+      "label": "Personal",
+      "label_en": "Personal",
+      "plan": "Personal",
+      "min_users": 1,
+      "max_users": 1,
+      "setup_price": "149.00",
+      "price_mode": "fixed",
+      "sku": "SKU-SB-SETUP-1",
+      "requires_confirmation": false,
+      "includes": [
+        "Memoria en Notion para proyectos, conocimiento y tareas",
+        "Hasta 3 fuentes compatibles",
+        "Instrucciones y configuración base",
+        "45 minutos de capacitación",
+        "Guía de uso",
+        "7 días de corrección de configuración"
+      ],
+      "includes_en": [
+        "Notion memory for projects, knowledge and tasks",
+        "Up to 3 compatible sources",
+        "Instructions and base configuration",
+        "45 minutes of training",
+        "Usage guide",
+        "7 days of configuration corrections"
+      ],
+      "excludes": [
+        "Licencias de ChatGPT y Notion",
+        "Migración masiva",
+        "Hardware, desarrollo personalizado e integraciones no homologadas",
+        "Soporte continuo"
+      ],
+      "excludes_en": [
+        "ChatGPT and Notion subscriptions",
+        "Bulk migration",
+        "Hardware, custom development and non-homologated integrations",
+        "Ongoing support"
+      ]
+    },
+    {
+      "id": "connected_2_3",
+      "label": "Connected · 2 a 3 usuarios",
+      "label_en": "Connected · 2 to 3 users",
+      "plan": "Connected",
+      "min_users": 2,
+      "max_users": 3,
+      "setup_price": "249.00",
+      "price_mode": "fixed",
+      "sku": "SKU-SB-SETUP-2-3",
+      "requires_confirmation": false,
+      "includes": [
+        "Espacio compartido en Notion",
+        "Configuración de usuarios y roles",
+        "Separación de información privada y compartida",
+        "Hasta 3 tipos de fuentes estándar",
+        "Plantillas, pruebas y capacitación grupal",
+        "14 días de corrección de configuración"
+      ],
+      "includes_en": [
+        "Shared Notion workspace",
+        "User and role configuration",
+        "Separation of private and shared information",
+        "Up to 3 standard source types",
+        "Templates, testing and group training",
+        "14 days of configuration corrections"
+      ],
+      "excludes": [
+        "Licencias de ChatGPT y Notion",
+        "Migración masiva",
+        "Hardware, desarrollo personalizado e integraciones no homologadas",
+        "Soporte continuo"
+      ],
+      "excludes_en": [
+        "ChatGPT and Notion subscriptions",
+        "Bulk migration",
+        "Hardware, custom development and non-homologated integrations",
+        "Ongoing support"
+      ]
+    },
+    {
+      "id": "connected_4_5",
+      "label": "Connected · 4 a 5 usuarios",
+      "label_en": "Connected · 4 to 5 users",
+      "plan": "Connected",
+      "min_users": 4,
+      "max_users": 5,
+      "setup_price": "379.00",
+      "price_mode": "fixed",
+      "sku": "SKU-SB-SETUP-4-5",
+      "requires_confirmation": false,
+      "includes": [
+        "Espacio compartido en Notion",
+        "Configuración de usuarios y roles",
+        "Separación de información privada y compartida",
+        "Hasta 3 tipos de fuentes estándar",
+        "Plantillas, pruebas y capacitación grupal",
+        "14 días de corrección de configuración"
+      ],
+      "includes_en": [
+        "Shared Notion workspace",
+        "User and role configuration",
+        "Separation of private and shared information",
+        "Up to 3 standard source types",
+        "Templates, testing and group training",
+        "14 days of configuration corrections"
+      ],
+      "excludes": [
+        "Licencias de ChatGPT y Notion",
+        "Migración masiva",
+        "Hardware, desarrollo personalizado e integraciones no homologadas",
+        "Soporte continuo"
+      ],
+      "excludes_en": [
+        "ChatGPT and Notion subscriptions",
+        "Bulk migration",
+        "Hardware, custom development and non-homologated integrations",
+        "Ongoing support"
+      ]
+    },
+    {
+      "id": "intelligence_6_10",
+      "label": "Intelligence · 6 a 10 usuarios",
+      "label_en": "Intelligence · 6 to 10 users",
+      "plan": "Intelligence",
+      "min_users": 6,
+      "max_users": 10,
+      "setup_price": "699.00",
+      "price_mode": "fixed",
+      "sku": "SKU-SB-SETUP-6-10",
+      "requires_confirmation": false,
+      "includes": [
+        "Organización de Notion por área",
+        "Hasta 5 tipos de fuentes",
+        "Hasta 3 flujos estándar",
+        "Entrenamiento para administradores y operadores",
+        "Documentación de onboarding",
+        "30 días de corrección de configuración"
+      ],
+      "includes_en": [
+        "Notion organization by area",
+        "Up to 5 source types",
+        "Up to 3 standard workflows",
+        "Training for administrators and operators",
+        "Onboarding documentation",
+        "30 days of configuration corrections"
+      ],
+      "excludes": [
+        "Licencias de ChatGPT y Notion",
+        "Migración masiva",
+        "Hardware, desarrollo personalizado e integraciones no homologadas",
+        "Soporte continuo"
+      ],
+      "excludes_en": [
+        "ChatGPT and Notion subscriptions",
+        "Bulk migration",
+        "Hardware, custom development and non-homologated integrations",
+        "Ongoing support"
+      ]
+    },
+    {
+      "id": "enterprise_11_15",
+      "label": "Empresa · 11 a 15 usuarios",
+      "label_en": "Enterprise · 11 to 15 users",
+      "plan": "Enterprise",
+      "min_users": 11,
+      "max_users": 15,
+      "setup_price": "990.00",
+      "price_mode": "from",
+      "sku": "SKU-SB-SETUP-11-15",
+      "requires_confirmation": true,
+      "includes": [
+        "Definición de alcance, permisos, usuarios, capacitación y fuentes antes de confirmar",
+        "Implementación estándar para organización",
+        "Precio de lanzamiento desde USD 990 según alcance"
+      ],
+      "includes_en": [
+        "Scope, permissions, users, training and sources defined before confirmation",
+        "Standard organizational implementation",
+        "Launch price from USD 990 depending on scope"
+      ],
+      "excludes": [
+        "Licencias de ChatGPT y Notion",
+        "Migración masiva",
+        "Hardware, desarrollo personalizado e integraciones no homologadas",
+        "Soporte continuo"
+      ],
+      "excludes_en": [
+        "ChatGPT and Notion subscriptions",
+        "Bulk migration",
+        "Hardware, custom development and non-homologated integrations",
+        "Ongoing support"
+      ]
+    },
+    {
+      "id": "enterprise_16_plus",
+      "label": "Más de 15 usuarios · Cotización personalizada",
+      "label_en": "More than 15 users · Custom quote",
+      "plan": "Enterprise",
+      "min_users": 16,
+      "max_users": null,
+      "setup_price": null,
+      "price_mode": "quote",
+      "sku": "SKU-SB-SETUP-CUSTOM",
+      "requires_confirmation": true,
+      "includes": [
+        "Definición de alcance, permisos, usuarios, fuentes y capacitación",
+        "Cotización personalizada según alcance"
+      ],
+      "includes_en": [
+        "Scope, permissions, users, sources and training definition",
+        "Custom quote based on scope"
+      ],
+      "excludes": [
+        "Precio automático sin diagnóstico",
+        "Licencias de ChatGPT y Notion",
+        "Hardware, desarrollo personalizado e integraciones no homologadas"
+      ],
+      "excludes_en": [
+        "Automatic price without diagnosis",
+        "ChatGPT and Notion subscriptions",
+        "Hardware, custom development and non-homologated integrations"
+      ]
+    }
+  ],
+  "onsite": {
+    "half_day": {
+      "label": "Media jornada adicional (hasta 4 h)",
+      "label_en": "Additional half-day (up to 4 h)",
+      "from": "70.00"
+    },
+    "full_day": {
+      "label": "Jornada completa adicional (hasta 8 h)",
+      "label_en": "Additional full-day (up to 8 h)",
+      "from": "140.00"
+    },
+    "note": "Confirmar agenda, alcance y traslado antes de pagar. No sumar una visita completa si sustituye horas remotas incluidas.",
+    "note_en": "Confirm schedule, scope and travel before payment. Do not add a full visit when it replaces included remote hours.",
+    "travel": [
+      {"city": "Guayaquil", "min": "10.00", "max": "15.00"},
+      {"city": "Samborondón", "min": "15.00", "max": "25.00"},
+      {"city": "Daule / La Aurora", "min": "15.00", "max": "30.00"}
+    ],
+    "outside_city_note": "Fuera de zona: traslado por confirmar.",
+    "outside_city_note_en": "Outside service area: travel to be confirmed."
+  },
+  "extras": [
+    {
+      "id": "extra_user",
+      "label": "Usuario adicional",
+      "label_en": "Additional user",
+      "unit": "usuario",
+      "unit_en": "user",
+      "from": "65.00",
+      "to": "95.00",
+      "note": "Solo si no cambia el tramo de usuarios.",
+      "note_en": "Only when it does not change the user tier."
+    },
+    {
+      "id": "extra_source",
+      "label": "Fuente estándar adicional",
+      "label_en": "Additional standard source",
+      "unit": "fuente",
+      "unit_en": "source",
+      "from": "35.00",
+      "to": "60.00",
+      "note": "Sujeta a disponibilidad del conector y permisos.",
+      "note_en": "Subject to connector availability and permissions."
+    },
+    {
+      "id": "integration",
+      "label": "Integración adicional",
+      "label_en": "Additional integration",
+      "unit": "integración",
+      "unit_en": "integration",
+      "from": "150.00",
+      "to": null,
+      "note": "Desde USD 150; requiere confirmación técnica.",
+      "note_en": "From USD 150; technical confirmation required."
+    },
+    {
+      "id": "migration_hour",
+      "label": "Migración de información",
+      "label_en": "Information migration",
+      "unit": "hora",
+      "unit_en": "hour",
+      "from": "25.00",
+      "to": "40.00",
+      "note": "Por hora; alcance y volumen por confirmar.",
+      "note_en": "Per hour; scope and volume to confirm."
+    },
+    {
+      "id": "training_individual_hour",
+      "label": "Capacitación adicional individual",
+      "label_en": "Additional individual training",
+      "unit": "hora",
+      "unit_en": "hour",
+      "from": "30.00",
+      "to": "45.00",
+      "note": "Por hora.",
+      "note_en": "Per hour."
+    },
+    {
+      "id": "training_group_2h",
+      "label": "Capacitación adicional grupal remota (2 h)",
+      "label_en": "Additional remote group training (2 h)",
+      "unit": "sesión",
+      "unit_en": "session",
+      "from": "90.00",
+      "to": "150.00",
+      "note": "Grupo remoto de 2 horas.",
+      "note_en": "Remote 2-hour group session."
+    }
+  ],
+  "licenses": {
+    "Personal": {
+      "label": "ChatGPT Plus + Notion Plus",
+      "label_en": "ChatGPT Plus + Notion Plus",
+      "monthly_min_per_user": "30.00",
+      "monthly_max_per_user": "30.00",
+      "note": "Estimación orientativa: ChatGPT Plus USD 20/mes + Notion Plus desde USD 10/mes. El cliente paga directamente; no se suma al total del setup."
+    },
+    "Connected": {
+      "label": "ChatGPT Business Standard + Notion Plus",
+      "label_en": "ChatGPT Business Standard + Notion Plus",
+      "monthly_min_per_user": "30.00",
+      "monthly_max_per_user": "35.00",
+      "note": "Estimación orientativa por usuario: Business Standard USD 20 anualizado o USD 25 mensual + Notion Plus desde USD 10. Verificar mínimo de puestos y checkout; el cliente paga directamente."
+    },
+    "Intelligence": {
+      "label": "ChatGPT Business Standard + Notion Business",
+      "label_en": "ChatGPT Business Standard + Notion Business",
+      "monthly_min_per_user": "40.00",
+      "monthly_max_per_user": "45.00",
+      "note": "Estimación orientativa por usuario: Business Standard USD 20 anualizado o USD 25 mensual + Notion Business desde USD 20. Verificar puestos y checkout; el cliente paga directamente."
+    },
+    "Enterprise": {
+      "label": "ChatGPT Business + Notion Business",
+      "label_en": "ChatGPT Business + Notion Business",
+      "monthly_min_per_user": "40.00",
+      "monthly_max_per_user": "45.00",
+      "note": "Estimación orientativa; confirmar puestos, plan y checkout. El cliente paga directamente."
+    }
+  },
+  "tax": {
+    "default_rate": "0.00",
+    "note": "Precios antes de impuestos. La tasa aplicable se confirma según vendedor y operación; no se incluye en el setup ninguna licencia de terceros."
+  },
+  "conditions": [
+    "Precio de lanzamiento aprobado; no se aumenta automáticamente.",
+    "Pago único por implementación; sin mensualidad obligatoria de InnerChispa ni PC Doctor.",
+    "El cliente paga directamente sus licencias de ChatGPT y Notion; no se incluyen en el checkout.",
+    "Cada persona debe tener su propia cuenta o puesto; no se comparte un login para separar permisos.",
+    "Conectores sujetos a plan, disponibilidad y autorización; verificar permisos positivos y negativos antes de entregar.",
+    "Extras variables requieren confirmación antes del pago."
+  ],
+  "conditions_en": [
+    "Approved launch price; it does not increase automatically.",
+    "One-time implementation payment; no mandatory InnerChispa or PC Doctor monthly fee.",
+    "The client pays ChatGPT and Notion subscriptions directly; they are not included in checkout.",
+    "Each person needs their own account or seat; do not share one login to separate permissions.",
+    "Connectors depend on plan, availability and authorization; verify positive and negative permissions before delivery.",
+    "Variable extras require confirmation before payment."
+  ]
+}

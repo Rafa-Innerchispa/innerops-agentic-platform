@@ -373,7 +373,7 @@
     if (canonical)
       canonical.href =
         "https://innerchispa.us/commerce/" + (en ? "en/" : "") + storyUrl(id);
-    main.innerHTML = `<section class="wrap solution-page">${brandContext()}<a class="breadcrumb" href="catalog.html">← ${t("Todos los productos", "All products")}</a><div class="solution-hero"><div><p class="eyebrow">${icon(id)} ${esc(f[1])}</p><h1>${esc(d.headline)}</h1><p class="product-plain"><strong>${esc(plain[id].kind)}</strong></p><p class="solution-intro">${esc(d.intro)}</p><div class="hero-actions"><a class="button primary" href="#next-step">${t("Solicitar cotización","Request a quote")} ↓</a><a class="text-link" href="${d.source || "#benefits"}">${d.sourceLabel || t("Ver qué resuelve", "See what it solves")} ${d.source ? "↗" : "↓"}</a></div></div><div class="solution-visual"><img src="${assets + f[3]}" width="900" height="650" fetchpriority="high" alt="${esc(t("Ilustración conceptual de ", "Conceptual illustration for ") + f[1])}"><span>${esc(d.audience)}<small class="concept-note">${t("Ilustración conceptual del producto.", "Conceptual product illustration.")}</small></span></div></div></section><section class="wrap section" id="benefits"><p class="eyebrow">${t("LO QUE PUEDE APORTARTE", "WHAT IT CAN DO FOR YOU")}</p><div class="benefit-grid">${d.benefits.map(([title, text], n) => `<article><span class="benefit-number">0${n + 1}</span><h2>${esc(title)}</h2><p>${esc(text)}</p></article>`).join("")}</div><div class="use-case"><p class="eyebrow">${t("IMAGINA ESTE MOMENTO", "IMAGINE THIS MOMENT")}</p><p>${esc(d.example)}</p><small>${t("Ejemplo ilustrativo de uso.", "Illustrative use case.")}</small></div></section><section class="wrap section solution-next" id="next-step"><div><p class="eyebrow">${t("EL SIGUIENTE PASO", "THE NEXT STEP")}</p><h2>${esc(d.next)}</h2><p>${esc(d.scope)}</p></div><div class="next-panel"><h3>${t("Solicita una cotización de ","Request a quote for ")}${esc(f[1])}</h3><div data-inquiry-product="${id}"></div></div></section><div id="offer-options" data-offer-family="${esc(id)}">${productOptions(id)}</div><section class="wrap section related-products"><h2>${t("Sigue descubriendo.", "Keep discovering.")}</h2><div class="discovery-grid">${families
+    main.innerHTML = `<section class="wrap solution-page">${brandContext()}<a class="breadcrumb" href="catalog.html">← ${t("Todos los productos", "All products")}</a><div class="solution-hero"><div><p class="eyebrow">${icon(id)} ${esc(f[1])}</p><h1>${esc(d.headline)}</h1><p class="product-plain"><strong>${esc(plain[id].kind)}</strong></p><p class="solution-intro">${esc(d.intro)}</p><div class="hero-actions"><a class="button primary" href="#next-step">${t("Solicitar cotización","Request a quote")} ↓</a><a class="text-link" href="${d.source || "#benefits"}">${d.sourceLabel || t("Ver qué resuelve", "See what it solves")} ${d.source ? "↗" : "↓"}</a></div></div><div class="solution-visual"><img src="${assets + f[3]}" width="900" height="650" fetchpriority="high" alt="${esc(t("Ilustración conceptual de ", "Conceptual illustration for ") + f[1])}"><span>${esc(d.audience)}<small class="concept-note">${t("Ilustración conceptual del producto.", "Conceptual product illustration.")}</small></span></div></div></section><section class="wrap section" id="benefits"><p class="eyebrow">${t("LO QUE PUEDE APORTARTE", "WHAT IT CAN DO FOR YOU")}</p><div class="benefit-grid">${d.benefits.map(([title, text], n) => `<article><span class="benefit-number">0${n + 1}</span><h2>${esc(title)}</h2><p>${esc(text)}</p></article>`).join("")}</div><div class="use-case"><p class="eyebrow">${t("IMAGINA ESTE MOMENTO", "IMAGINE THIS MOMENT")}</p><p>${esc(d.example)}</p><small>${t("Ejemplo ilustrativo de uso.", "Illustrative use case.")}</small></div></section><section class="wrap section solution-next" id="next-step"><div><p class="eyebrow">${t("EL SIGUIENTE PASO", "THE NEXT STEP")}</p><h2>${esc(d.next)}</h2><p>${esc(d.scope)}</p></div><div class="next-panel"><h3>${t("Solicita una cotización de ","Request a quote for ")}${esc(f[1])}</h3><div data-inquiry-product="${id}"></div></div></section>${id === "brain" && !cfg.contactOnly ? `<section class="wrap section sb-configurator" id="second-brain-configurator"><p class="eyebrow">${t("CONFIGURADOR DE LANZAMIENTO", "LAUNCH CONFIGURATOR")}</p><h2>${t("Configura tu implementación de Second Brain", "Configure your Second Brain implementation")}</h2><p>${t("Elige usuarios y modalidad para ver una referencia del setup. Las licencias de ChatGPT y Notion las paga directamente el cliente y no se suman a este total.", "Choose users and delivery mode to see a setup reference. ChatGPT and Notion subscriptions are paid directly by the client and are not added to this total.")}</p><div id="sb-config-body"><p class="small muted">${t("Cargando configurador…", "Loading configurator…")}</p></div></section>` : ""}<div id="offer-options" data-offer-family="${esc(id)}">${productOptions(id)}</div><section class="wrap section related-products"><h2>${t("Sigue descubriendo.", "Keep discovering.")}</h2><div class="discovery-grid">${families
       .filter((x) => x[0] !== id)
       .slice(0, 3)
       .map((x) => discoveryCard(x))
@@ -386,6 +386,108 @@
     return !cfg.contactOnly && offers.length
       ? `<section class="wrap section"><h2>${t("Opciones de este producto", "Options for this product")}</h2><div class="product-grid">${offers.map(card).join("")}</div>${offers.some((i) => perm(i, "can_request_quote")) ? `<button class="button secondary" data-config="${id}">${t("Personalizar mi propuesta", "Customize my proposal")} ↗</button>` : ""}</section>`
       : "";
+  }
+  function sbMoney(value, currency) {
+    if (value == null) return "";
+    try {
+      return new Intl.NumberFormat(en ? "en-US" : "es-EC", {
+        style: "currency",
+        currency: currency || "USD",
+      }).format(Number(value));
+    } catch {
+      return (currency || "USD") + " " + value;
+    }
+  }
+  function sbAmount(item, currency) {
+    if (item.amount_from == null) return t("Por confirmar", "To be confirmed");
+    const a = sbMoney(item.amount_from, currency);
+    if (item.amount_to != null && Number(item.amount_to) !== Number(item.amount_from))
+      return t("Desde ", "From ") + a + " – " + sbMoney(item.amount_to, currency);
+    return (item.mode === "from" ? t("Desde ", "From ") : "") + a;
+  }
+  function sbResult(q) {
+    const lang = (es, eng) => (en ? eng : es);
+    const label = (row) => (en && row.label_en ? row.label_en : row.label);
+    const includes = (en && q.includes_en?.length ? q.includes_en : q.includes) || [];
+    const excludes = (en && q.excludes_en?.length ? q.excludes_en : q.excludes) || [];
+    const conditions = (en && q.conditions_en?.length ? q.conditions_en : q.conditions) || [];
+    const lic = q.licenses_estimate || {};
+    const total =
+      q.total_mode === "fixed"
+        ? sbMoney(q.total, q.currency)
+        : q.total_mode === "quote"
+          ? lang("Cotización personalizada", "Custom quote")
+          : lang("Desde ", "From ") +
+            sbMoney(q.total_from, q.currency) +
+            (q.total_to ? " – " + sbMoney(q.total_to, q.currency) : "");
+    return `<div class="sb-result-card"><p class="eyebrow">${esc(q.tier.label_en && en ? q.tier.label_en : q.tier.label)} · ${q.users} ${lang("usuario(s)", "user(s)")}</p><h3>${esc(total)}</h3>${q.requires_confirmation ? `<p class="notice">${lang("Este valor es una referencia desde; requiere confirmación de alcance y disponibilidad.", "This is a starting reference; scope and availability require confirmation.")}</p>` : ""}<ul class="sb-lines">${q.line_items.map((x) => `<li><span>${esc(label(x))}${x.quantity ? ` × ${x.quantity}` : ""}</span><strong>${esc(sbAmount(x, q.currency))}</strong></li>`).join("")}</ul><dl class="sb-totals"><dt>${lang("Subtotal antes de impuestos", "Subtotal before taxes")}</dt><dd>${q.subtotal_from == null ? lang("Por confirmar", "To be confirmed") : esc(sbMoney(q.subtotal_from, q.currency))}${q.subtotal_to && Number(q.subtotal_to) !== Number(q.subtotal_from) ? " – " + esc(sbMoney(q.subtotal_to, q.currency)) : ""}</dd><dt>${lang("Impuestos", "Taxes")}</dt><dd>${q.tax_from == null ? lang("Por confirmar", "To be confirmed") : esc(sbMoney(q.tax_from, q.currency))}${q.tax_configured ? "" : " · " + lang("por confirmar según operación", "to confirm by operation")}</dd><dt>${lang("Total del setup", "Setup total")}</dt><dd><strong>${esc(total)}</strong></dd></dl><p class="small muted">${lang("Licencias estimadas del cliente (se pagan directamente; no incluidas en el total): ", "Estimated client subscriptions (paid directly; not included in total): ")}${esc(sbMoney(lic.monthly_min, q.currency))}${lic.monthly_max && Number(lic.monthly_max) !== Number(lic.monthly_min) ? " – " + esc(sbMoney(lic.monthly_max, q.currency)) : ""}${lang(" / mes · ", " / month · ")}${esc(en && lic.label_en ? lic.label_en : lic.label)}.</p><p class="small muted">${esc(q.tax_note || "")}</p>${q.onsite_note ? `<p class="small muted">${esc(en && q.onsite_note_en ? q.onsite_note_en : q.onsite_note)}</p>` : ""}<div class="sb-scope"><div><strong>${lang("Incluye", "Includes")}</strong><ul>${includes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div><div><strong>${lang("No incluye", "Does not include")}</strong><ul>${excludes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div></div><details class="sb-conditions"><summary>${lang("Condiciones de lanzamiento", "Launch conditions")}</summary><ul>${conditions.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details></div>`;
+  }
+  function mountSecondBrainConfigurator() {
+    const box = $("#sb-config-body");
+    if (!box) return;
+    api("/second-brain/policy")
+      .then((policy) => {
+        const extras = policy.extras || [];
+        box.innerHTML = `<form id="sb-config-form" class="sb-form"><div class="sb-grid"><label>${t("Usuarios", "Users")}<input name="users" type="number" min="1" max="100000" value="1" required></label><label>${t("Modalidad", "Delivery")}<select name="delivery_mode"><option value="remote">${t("Remoto / online", "Remote / online")}</option><option value="onsite">${t("Presencial", "On-site")}</option></select></label><label id="sb-shift-wrap" hidden>${t("Duración presencial", "On-site shift")}<select name="onsite_shift"><option value="half_day">${t("Media jornada (hasta 4 h)", "Half-day (up to 4 h)")}</option><option value="full_day">${t("Jornada completa (hasta 8 h)", "Full-day (up to 8 h)")}</option></select></label><label id="sb-city-wrap" hidden>${t("Ciudad", "City")}<select name="city"><option value="Guayaquil">Guayaquil</option><option value="Samborondón">Samborondón</option><option value="Daule / La Aurora">Daule / La Aurora</option><option value="">${t("Otra ciudad / fuera de zona", "Other city / outside area")}</option></select></label></div><fieldset class="sb-extras"><legend>${t("Extras opcionales (requieren confirmación)", "Optional extras (confirmation required)")}</legend>${extras.map((x) => `<label class="sb-extra"><input type="checkbox" name="extra_${esc(x.id)}"><span>${esc(en && x.label_en ? x.label_en : x.label)} · ${esc(sbMoney(x.from, policy.currency))}${x.to ? "–" + esc(sbMoney(x.to, policy.currency)) : "+"}</span><input name="qty_${esc(x.id)}" type="number" min="1" max="999" value="1" aria-label="${t("Cantidad", "Quantity")}"></label>`).join("")}</fieldset><div id="sb-quote-result" role="status" aria-live="polite"></div><button id="sb-add-quote" type="button" class="button primary" disabled>${t("Añadir esta configuración para cotizar", "Add this configuration to request a quote")} ↗</button></form>`;
+        const form = $("#sb-config-form");
+        let latest = null,
+          timer = null;
+        const refresh = () => {
+          const mode = form.elements.delivery_mode.value;
+          $("#sb-shift-wrap").hidden = mode !== "onsite";
+          $("#sb-city-wrap").hidden = mode !== "onsite";
+          const body = {
+            users: Math.max(1, Number(form.elements.users.value || 1)),
+            delivery_mode: mode,
+            onsite_shift: mode === "onsite" ? form.elements.onsite_shift.value : null,
+            city: mode === "onsite" ? form.elements.city.value || null : null,
+            extras: extras
+              .filter((x) => form.elements["extra_" + x.id]?.checked)
+              .map((x) => ({ id: x.id, quantity: Math.max(1, Number(form.elements["qty_" + x.id]?.value || 1)) })),
+          };
+          api("/second-brain/quote", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          })
+            .then((q) => {
+              latest = q;
+              $("#sb-quote-result").innerHTML = sbResult(q);
+              $("#sb-add-quote").disabled = !q.tier?.sku;
+            })
+            .catch(() => {
+              latest = null;
+              $("#sb-quote-result").innerHTML = `<p class="notice">${t("No pudimos calcular la referencia. Contáctanos para preparar tu propuesta.", "We could not calculate the reference. Contact us to prepare your proposal.")}</p>`;
+              $("#sb-add-quote").disabled = true;
+            });
+        };
+        form.addEventListener("input", () => {
+          clearTimeout(timer);
+          timer = setTimeout(refresh, 180);
+        });
+        form.addEventListener("change", refresh);
+        $("#sb-add-quote").addEventListener("click", () => {
+          if (!latest?.tier?.sku) return;
+          const target = item(latest.tier.sku);
+          if (!target) {
+            toast(t("La oferta se está cargando. Intenta de nuevo en un momento.", "The offer is loading. Please try again shortly."));
+            return;
+          }
+          const configuration = {
+            Usuarios: latest.users,
+            Modalidad: latest.delivery_mode === "onsite" ? "Presencial" : "Remoto / online",
+            ...(latest.onsite_shift ? { "Jornada presencial": latest.onsite_shift } : {}),
+            ...(latest.city ? { Ciudad: latest.city } : {}),
+            ...(latest.selected_extras?.length ? { Extras: JSON.stringify(latest.selected_extras) } : {}),
+            Referencia: latest.total_mode === "fixed" ? latest.total : latest.total_from || "por confirmar",
+          };
+          add(latest.tier.sku, "quote", configuration);
+        });
+        refresh();
+      })
+      .catch(() => {
+        box.innerHTML = `<p class="notice">${t("El configurador no está disponible en este momento. Puedes escribirnos desde contacto.", "The configurator is not available right now. You can contact us from the contact page.")}</p>`;
+      });
   }
   function catalog() {
     if (params.get("mode") === "offers" && !cfg.contactOnly)
@@ -1088,6 +1190,8 @@
       const options = $("#offer-options");
       if (options)
         options.innerHTML = productOptions(options.dataset.offerFamily);
+      if (view === "solution" && $("#second-brain-configurator"))
+        mountSecondBrainConfigurator();
     });
   } else
     load().finally(() =>

@@ -1,0 +1,109 @@
+{
+  "policy_version": "second-brain-launch-2026-12-16-v1",
+  "currency": "USD",
+  "status": "approved_launch",
+  "approved_by": "Rafael",
+  "approved_at": "2026-12-16",
+  "target_margin": "0.30",
+  "defaults": {
+    "labor_rate_per_hour": "16.00",
+    "overhead_per_project": "0.00",
+    "commission_rate": "0.00",
+    "payment_fee_rate": "0.00",
+    "payment_fee_fixed": "0.00",
+    "onsite_cost": "0.00",
+    "travel_cost": "0.00"
+  },
+  "tiers": [
+    {
+      "id": "personal",
+      "min_users": 1,
+      "max_users": 1,
+      "launch_price": "149.00",
+      "regular_min": "199.00",
+      "regular_max": "249.00",
+      "special_min": "299.00",
+      "special_max": "450.00",
+      "hours": "5",
+      "extras_cost": "10.00",
+      "direct_cost_default": "90.00",
+      "min_price_30": "129.00"
+    },
+    {
+      "id": "connected_2_3",
+      "min_users": 2,
+      "max_users": 3,
+      "launch_price": "249.00",
+      "regular_min": "349.00",
+      "regular_max": "449.00",
+      "special_min": "500.00",
+      "special_max": "700.00",
+      "hours": "9",
+      "extras_cost": "15.00",
+      "direct_cost_default": "159.00",
+      "min_price_30": "228.00"
+    },
+    {
+      "id": "connected_4_5",
+      "min_users": 4,
+      "max_users": 5,
+      "launch_price": "379.00",
+      "regular_min": "549.00",
+      "regular_max": "699.00",
+      "special_min": "800.00",
+      "special_max": "1100.00",
+      "hours": "14",
+      "extras_cost": "20.00",
+      "direct_cost_default": "244.00",
+      "min_price_30": "349.00"
+    },
+    {
+      "id": "intelligence_6_10",
+      "min_users": 6,
+      "max_users": 10,
+      "launch_price": "699.00",
+      "regular_min": "990.00",
+      "regular_max": "1250.00",
+      "special_min": "1400.00",
+      "special_max": "2000.00",
+      "hours": "24",
+      "extras_cost": "30.00",
+      "direct_cost_default": "414.00",
+      "min_price_30": "592.00"
+    },
+    {
+      "id": "enterprise_11_15",
+      "min_users": 11,
+      "max_users": 15,
+      "launch_price": "990.00",
+      "regular_min": "1390.00",
+      "regular_max": "1790.00",
+      "special_min": "2000.00",
+      "special_max": "3000.00",
+      "hours": "34",
+      "extras_cost": "45.00",
+      "direct_cost_default": "589.00",
+      "min_price_30": "842.00"
+    },
+    {
+      "id": "enterprise_16_plus",
+      "min_users": 16,
+      "max_users": null,
+      "launch_price": null,
+      "regular_min": null,
+      "regular_max": null,
+      "special_min": null,
+      "special_max": null,
+      "hours": null,
+      "extras_cost": null,
+      "direct_cost_default": null,
+      "min_price_30": null
+    }
+  ],
+  "notes": [
+    "INTERNO / NO PUBLICAR. Tarifa cargada provisional USD 16/h y extras por proyecto son supuestos piloto; pueden subestimar el costo.",
+    "Costos directos de referencia: 90/159/244/414/589. No equivalen a utilidad neta.",
+    "Precios regulares y altos son referencias futuras; no son aumentos automáticos autorizados.",
+    "Renta real, horas facturables, nómina, comisión, pasarela, garantía y gastos por zona deben completarse con datos reales. 0 significa no incorporado aún."
+  ]
+}

@@ -68,6 +68,8 @@ class CommerceService:
         self.catalog = catalog or CatalogService()
         from inneros_commerce.catalog_admin import initialize
         initialize(self.store)
+        from inneros_commerce.second_brain import initialize as initialize_second_brain
+        initialize_second_brain(self.store)
         self.catalog.offer_store = self.store
         self.pricing = PricingEngine(self.catalog)
         if broker is not None:

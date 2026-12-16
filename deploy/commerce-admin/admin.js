@@ -270,6 +270,76 @@
       status(e.message);
     }
   };
+  function sbInputs() {
+    const f = $("#sb-calc-form").elements,
+      out = { users: Number(f.users.value || 1) };
+    for (const k of [
+      "price",
+      "hours",
+      "labor_rate_per_hour",
+      "overhead_per_project",
+      "extras_cost",
+      "commission_rate",
+      "payment_fee_rate",
+      "payment_fee_fixed",
+      "target_margin",
+      "onsite_cost",
+      "travel_cost",
+    ]) {
+      if (f[k].value !== "") out[k] = f[k].value;
+    }
+    return out;
+  }
+  async function runCalculator() {
+    try {
+      const result = await api("/second-brain/calculator", sbInputs());
+      $("#sb-calc-result").textContent = JSON.stringify(result, null, 2);
+      return result;
+    } catch (e) {
+      $("#sb-calc-result").textContent = e.message;
+      return null;
+    }
+  }
+  $("#calculator-button").onclick = async () => {
+    const section = $("#sb-calculator");
+    section.hidden = false;
+    await runCalculator();
+  };
+  $("#sb-calc-form").onsubmit = async (e) => {
+    e.preventDefault();
+    await runCalculator();
+  };
+  $("#sb-save-snapshot").onclick = async () => {
+    const reason = $("#sb-calc-form").elements.reason.value.trim();
+    if (reason.length < 5) {
+      status("Escribe un motivo de al menos 5 caracteres para guardar el escenario.");
+      return;
+    }
+    try {
+      const data = await api("/second-brain/calculator/snapshots", {
+        inputs: sbInputs(),
+        reason,
+      });
+      $("#sb-calc-result").textContent = JSON.stringify(data.calculation, null, 2);
+      status(`Escenario guardado en historial interno con ID ${data.snapshot_id}.`);
+    } catch (e) {
+      status(e.message);
+    }
+  };
+  $("#sb-history-button").onclick = async () => {
+    try {
+      const data = await api("/second-brain/calculator/history");
+      $("#sb-calc-history").textContent =
+        data.items
+          .map(
+            (r) =>
+              `#${r.id} · ${r.created_at} · ${r.actor} · ${r.reason}\n${r.result_json}`,
+          )
+          .join("\n\n") || "Aún no hay escenarios guardados.";
+    } catch (e) {
+      status(e.message);
+    }
+  };
   $("#login").onsubmit = async (e) => {
     e.preventDefault();
     const key = e.target.elements.key;

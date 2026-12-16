@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from decimal import Decimal
+from pathlib import Path
 
 from inneros_commerce.catalog_loader import load_catalog_file
 from inneros_commerce.commercial_permissions import buyer_catalog_payload, storefront_visible
@@ -48,12 +49,25 @@ LAB_DEMO_CATALOG: dict[str, CatalogItem] = {
 # Back-compat alias for tests that import DEFAULT_CATALOG
 DEFAULT_CATALOG = LAB_DEMO_CATALOG
 
+_SECOND_BRAIN_LAUNCH_PATH = Path(__file__).resolve().parent / "data" / "second_brain_launch_catalog.json"
+
+
+def _merge_launch_catalog(items: dict[str, CatalogItem], meta: dict) -> tuple[dict[str, CatalogItem], dict]:
+    """Attach approved launch SKUs without rewriting the historical 238-row catalog."""
+    if _SECOND_BRAIN_LAUNCH_PATH.is_file():
+        extra, _ = load_catalog_file(_SECOND_BRAIN_LAUNCH_PATH)
+        items.update(extra)
+        meta = dict(meta)
+        meta["launch_policy_version"] = "second-brain-launch-2026-12-16-v1"
+    return items, meta
+
 
 def _load_production_items() -> tuple[dict[str, CatalogItem], dict]:
     if os.environ.get("INNEROS_COMMERCE_LAB_DEMO", "").lower() in ("1", "true", "yes"):
         return dict(LAB_DEMO_CATALOG), {"catalog_version": "lab-demo"}
     try:
-        return load_catalog_file()
+        items, meta = load_catalog_file()
+        return _merge_launch_catalog(items, meta)
     except (FileNotFoundError, OSError, ValueError):
         return {}, {}
 
@@ -72,6 +86,7 @@ class CatalogService:
 
     def reload_from_file(self) -> int:
         loaded, meta = load_catalog_file()
+        loaded, meta = _merge_launch_catalog(loaded, meta)
         self._items = loaded
         self._meta = meta
         return len(self._items)

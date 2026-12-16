@@ -54,7 +54,8 @@ def test_no_silent_demo_fallback_without_lab_flag(monkeypatch) -> None:
     monkeypatch.delenv("INNEROS_COMMERCE_CATALOG_JSON", raising=False)
     svc = CatalogService()
     assert "SKU-WEB-LAUNCH" not in svc._items  # lab demo alias only
-    assert len(svc._items) == 238
+    assert len(svc._items) == 244
+    assert svc.get("SKU-SB-SETUP-1") is not None
 
 
 def test_lab_demo_explicit(monkeypatch) -> None:

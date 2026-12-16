@@ -7,7 +7,7 @@
     <meta name="referrer" content="no-referrer" />
     <title>Administrar productos · InnerChispa</title>
     <link rel="stylesheet" href="admin.css?v=1" />
-    <script defer src="admin.js?v=1"></script>
+    <script defer src="admin.js?v=2"></script>
   </head>
   <body>
     <header>
@@ -43,8 +43,39 @@
         <p>
           <button id="payments-toggle">Revisar permiso de pagos</button>
           <button id="requests-button">Ver solicitudes recibidas</button>
+          <button id="calculator-button">Calculadora Second Brain</button>
         </p>
         <section id="requests" hidden></section>
+        <section id="sb-calculator" hidden>
+          <h2>Calculadora interna · Second Brain</h2>
+          <p class="muted">
+            Datos internos: horas, costo directo, comisiones, pasarela y margen.
+            Nunca se muestran en la tienda pública. Los ceros significan que el
+            concepto aún no está incorporado.
+          </p>
+          <form id="sb-calc-form">
+            <div class="fields">
+              <label>Usuarios<input name="users" type="number" min="1" max="100000" value="1" required></label>
+              <label>Precio de venta (USD)<input name="price" type="number" min="0" step="0.01" placeholder="Automático según tramo"></label>
+              <label>Horas<input name="hours" type="number" min="0" step="0.25" placeholder="Según tramo"></label>
+              <label>Tarifa cargada / hora (USD)<input name="labor_rate_per_hour" type="number" min="0" step="0.01" value="16"></label>
+              <label>Costo extra por proyecto (USD)<input name="extras_cost" type="number" min="0" step="0.01" placeholder="Según tramo"></label>
+              <label>Overhead / renta por proyecto (USD)<input name="overhead_per_project" type="number" min="0" step="0.01" value="0"></label>
+              <label>Comisión (fracción, ej. 0.10)<input name="commission_rate" type="number" min="0" max="1" step="0.01" value="0"></label>
+              <label>Pasarela % (fracción)<input name="payment_fee_rate" type="number" min="0" max="1" step="0.001" value="0"></label>
+              <label>Pasarela fijo (USD)<input name="payment_fee_fixed" type="number" min="0" step="0.01" value="0"></label>
+              <label>Margen objetivo (fracción)<input name="target_margin" type="number" min="0" max="1" step="0.01" value="0.30"></label>
+              <label>Costo presencial (USD)<input name="onsite_cost" type="number" min="0" step="0.01" value="0"></label>
+              <label>Traslado (USD)<input name="travel_cost" type="number" min="0" step="0.01" value="0"></label>
+            </div>
+            <button type="submit">Calcular rentabilidad</button>
+            <label>Motivo para guardar escenario<input name="reason" minlength="5" maxlength="500" placeholder="Ejemplo: escenario con 10% de comisión"></label>
+            <button id="sb-save-snapshot" type="button">Guardar escenario en historial</button>
+          </form>
+          <pre id="sb-calc-result" style="white-space: pre-wrap"></pre>
+          <button id="sb-history-button" type="button">Ver historial de cálculos</button>
+          <div id="sb-calc-history" role="status"></div>
+        </section>
         <div class="toolbar">
           <label
             >Buscar un producto<input
