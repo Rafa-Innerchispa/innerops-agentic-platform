@@ -21,8 +21,3 @@ __all__ = getattr(_canonical, "__all__", [])
 for _key, _value in vars(_canonical).items():
     if _key not in {"__name__", "__package__", "__spec__", "__path__"}:
         globals()[_key] = _value
-
-# One implementation, two import names — avoids duplicate module objects for
-# inneros_core_runtime.local_model_router vs raphiia_openai.local_model_router.
-_router_mod = importlib.import_module("inneros_core_runtime.local_model_router")
-sys.modules[f"{__name__}.local_model_router"] = _router_mod
