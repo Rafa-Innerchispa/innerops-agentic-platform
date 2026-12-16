@@ -78,6 +78,16 @@ def _haystack(task: dict[str, Any]) -> str:
     return " ".join(parts).lower()
 
 
+def cursor_headless_automation_requested(task: dict[str, Any]) -> bool:
+    """Owner explicitly opted into Cursor SDK headless (Composer billing), not IDE handoff."""
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    if payload.get("cursor_headless_automation") is True:
+        return True
+    if str(payload.get("execution_mode") or "").strip().lower() in {"cursor_headless", "headless_cursor"}:
+        return True
+    return False
+
+
 def _payload_bool(task: dict[str, Any], key: str) -> bool | None:
     payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
     if key not in payload and key not in task:
@@ -192,6 +202,8 @@ def studio_autonomous_after_owner_auth(task: dict[str, Any]) -> bool:
 
     provider = str(task.get("assignee") or task.get("preferred_provider") or "").strip().lower()
     lane = str(task.get("execution_lane") or "").lower()
+    if cursor_headless_automation_requested(task):
+        return oqr.owner_dispatch_eligible(task)
     if provider == "cursor" and task_forbids_paid_cloud(task):
         return False
     if provider == "cursor" and "interactive" in lane:
@@ -263,7 +275,16 @@ def apply_dispatch_policy(task: dict[str, Any]) -> dict[str, Any]:
         lane = str(doc.get("execution_lane") or "").lower()
         if tclass in {"coding", "implementation", "development"} and provider in {"antigravity", "cursor", "codex"}:
             if is_studio_product_coding_task(doc):
-                if provider == "cursor" or "interactive" in lane:
+                if cursor_headless_automation_requested(doc):
+                    payload["interaction_mode"] = "autonomous"
+                    payload.setdefault(
+                        "autonomy_policy",
+                        {"headless_after_owner_auth": True, "verify": "bounded_executor"},
+                    )
+                    doc["do_not_auto_dispatch"] = False
+                    payload["do_not_auto_dispatch"] = False
+                    payload.pop("interactive_handoff_only", None)
+                elif provider == "cursor" or "interactive" in lane:
                     payload["interaction_mode"] = "ide_handoff"
                     payload["interactive_handoff_only"] = True
                     doc["do_not_auto_dispatch"] = True
