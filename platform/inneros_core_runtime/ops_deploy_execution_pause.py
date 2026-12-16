@@ -88,9 +88,15 @@ def owner_autonomous_dispatch_unlocked(task: dict[str, Any]) -> bool:
     ch = str(task.get("owner_authorization_channel") or "").lower()
     if ch in oqr.OWNER_AUTH_CHANNELS:
         return True
-    # Explicit IDE headless opt-in always unlocks.
-    if odp.ide_headless_automation_requested(task, odp.task_assignee(task)):
-        return True
+    # Explicit IDE headless opt-in always unlocks (tolerant to older dispatch_policy builds).
+    _ide_headless = getattr(odp, "ide_headless_automation_requested", None)
+    _assignee_fn = getattr(odp, "task_assignee", None)
+    if callable(_ide_headless):
+        assignee = _assignee_fn(task) if callable(_assignee_fn) else str(
+            task.get("assignee") or task.get("assigned_to") or task.get("preferred_provider") or ""
+        ).strip().lower()
+        if _ide_headless(task, assignee):
+            return True
     # A claimed task with autonomous intent/policy is unlocked for headless execution.
     if task.get("claim_token") and (
         str(payload.get("interaction_mode") or "").lower() == "autonomous"
