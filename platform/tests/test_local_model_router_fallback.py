@@ -55,11 +55,8 @@ class LocalModelRouterFallbackTests(unittest.TestCase):
             )
 
         self.assertTrue(out.get("ok"))
+        self.assertEqual(out.get("fallback_reason"), "amd_vllm_unreachable")
         mock_failover.assert_called_once()
-        self.assertEqual(
-            mock_failover.call_args.kwargs["fallback_reason"],
-            "amd_vllm_unreachable",
-        )
 
     def test_03_vllm_generation_failure_uses_intel_ollama(self):
         failover_result = {
