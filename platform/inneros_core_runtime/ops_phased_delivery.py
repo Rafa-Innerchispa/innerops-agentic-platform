@@ -73,20 +73,18 @@ _NEGATED_MEDIA_BEFORE = re.compile(
 
 
 def _positive_media_keyword(text: str, keyword: str) -> bool:
-    """Match a media keyword unless immediately preceded by an explicit negation."""
+    """Match a media keyword as a whole word unless explicitly negated.
+
+    Word boundaries prevent false positives like "media" inside "mediante".
+    """
     if not keyword:
         return False
-    start = 0
-    lower = text.lower()
-    needle = keyword.lower()
-    while True:
-        idx = lower.find(needle, start)
-        if idx < 0:
-            return False
-        prefix = text[max(0, idx - 40):idx]
+    pattern = re.compile(rf"(?<![\w]){re.escape(keyword)}(?![\w])", re.IGNORECASE)
+    for match in pattern.finditer(text):
+        prefix = text[max(0, match.start() - 40):match.start()]
         if not _NEGATED_MEDIA_BEFORE.search(prefix):
             return True
-        start = idx + len(needle)
+    return False
 
 
 def _task_text(task: dict[str, Any]) -> str:

@@ -41,6 +41,15 @@ class TestOpsPhasedDelivery(unittest.TestCase):
         self.assertNotIn(opd.PHASE_MEDIA, phases)
         self.assertNotIn(opd.PHASE_CODE, phases)
 
+    def test_media_substring_inside_word_does_not_infer_media_phase(self) -> None:
+        task = {
+            "title": "Verificar cola OPS",
+            "objective": "Esperar autorización mediante ntfy / InnerOS Push y cerrar con evidencia.",
+            "task_class": "verification",
+        }
+        phases = opd.infer_delivery_phases(task)
+        self.assertNotIn(opd.PHASE_MEDIA, phases)
+
     def test_verification_canary_passing_tests_completes_without_commit(self) -> None:
         task = {
             "title": "Verificar cola OPS con canario Antigravity (sin video)",
