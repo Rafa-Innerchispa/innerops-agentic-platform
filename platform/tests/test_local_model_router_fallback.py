@@ -25,13 +25,6 @@ class LocalModelRouterFallbackTests(unittest.TestCase):
         self.assertTrue(callable(getattr(lmr, "_safe_local_failover", None)))
 
     def test_amd_vllm_unreachable_uses_ollama_fallback(self):
-        classify = {
-            "task_type": "coding",
-            "recommended_model": "QuantTrio/Qwen3-Coder-30B-A3B-Instruct-AWQ",
-            "recommended_provider": "local-amd-5",
-            "recommended_backend": "vllm",
-            "reason": "test",
-        }
         failover_result = {
             "ok": True,
             "runtime": "local_model",
@@ -43,7 +36,6 @@ class LocalModelRouterFallbackTests(unittest.TestCase):
         with patch.dict(
             router.__dict__,
             {
-                "classify_task_runtime": MagicMock(return_value=classify),
                 "_http_ok": MagicMock(
                     side_effect=lambda url: {"ok": "/v1/models" not in url}
                 ),
@@ -51,7 +43,11 @@ class LocalModelRouterFallbackTests(unittest.TestCase):
                 "_safe_local_failover": mock_failover,
             },
         ):
-            out = router.run_local_model(task_type="coding", prompt="ping")
+            out = router.run_local_model(
+                task_type="coding",
+                prompt="ping",
+                preferred_node="amd",
+            )
 
         self.assertTrue(out.get("ok"))
         mock_failover.assert_called_once()
@@ -61,13 +57,6 @@ class LocalModelRouterFallbackTests(unittest.TestCase):
         )
 
     def test_vllm_generation_failure_uses_intel_ollama(self):
-        classify = {
-            "task_type": "coding",
-            "recommended_model": "amd-qwen",
-            "recommended_provider": "local-amd-5",
-            "recommended_backend": "vllm",
-            "reason": "test",
-        }
         failover_result = {
             "ok": True,
             "runtime": "local_model",
@@ -80,14 +69,17 @@ class LocalModelRouterFallbackTests(unittest.TestCase):
         with patch.dict(
             router.__dict__,
             {
-                "classify_task_runtime": MagicMock(return_value=classify),
                 "_http_ok": MagicMock(return_value={"ok": True}),
                 "local_model_health": MagicMock(return_value={"ok": True}),
                 "_vllm_chat": MagicMock(return_value={"ok": False, "error": "vllm_unavailable"}),
                 "_safe_local_failover": mock_failover,
             },
         ):
-            result = router.run_local_model(task_type="coding", prompt="test")
+            result = router.run_local_model(
+                task_type="coding",
+                prompt="test",
+                preferred_node="amd",
+            )
 
         self.assertTrue(result["ok"])
         self.assertEqual(result["selected_node"], "intel")
@@ -97,13 +89,6 @@ class LocalModelRouterFallbackTests(unittest.TestCase):
         )
 
     def test_failed_fallback_remains_fail_closed(self):
-        classify = {
-            "task_type": "coding",
-            "recommended_model": "amd-qwen",
-            "recommended_provider": "local-amd-5",
-            "recommended_backend": "vllm",
-            "reason": "test",
-        }
         failover_result = {
             "ok": False,
             "error": "intel_ollama_no_models",
@@ -114,7 +99,6 @@ class LocalModelRouterFallbackTests(unittest.TestCase):
         with patch.dict(
             router.__dict__,
             {
-                "classify_task_runtime": MagicMock(return_value=classify),
                 "_http_ok": MagicMock(
                     side_effect=lambda url: {"ok": "/v1/models" not in url}
                 ),
@@ -122,7 +106,11 @@ class LocalModelRouterFallbackTests(unittest.TestCase):
                 "_safe_local_failover": mock_failover,
             },
         ):
-            result = router.run_local_model(task_type="coding", prompt="test")
+            result = router.run_local_model(
+                task_type="coding",
+                prompt="test",
+                preferred_node="amd",
+            )
 
         self.assertFalse(result["ok"])
         self.assertEqual(result["error"], "intel_ollama_no_models")
