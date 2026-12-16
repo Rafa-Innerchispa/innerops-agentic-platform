@@ -28,6 +28,7 @@ class LocalModelRouterFallbackTests(unittest.TestCase):
         from inneros_core_runtime import dev_swarm_scheduler as scheduler
 
         self.assertIs(scheduler.local_model_router, shim_lmr)
+        self.assertIs(lmr, shim_lmr)
         self.assertEqual(Path(shim_lmr.__file__).parent.name, "inneros_core_runtime")
         self.assertTrue(callable(getattr(lmr, "_safe_local_failover", None)))
 

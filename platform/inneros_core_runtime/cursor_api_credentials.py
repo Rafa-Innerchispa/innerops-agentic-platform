@@ -40,7 +40,7 @@ def resolve_cursor_api_key() -> dict[str, Any]:
         "ok": True,
         "present": False,
         "source": "none",
-        "hint": "Mint User API key at https://cursor.com/dashboard → API Keys; store via scripts/inneros_store_cursor_api_key.py",
+        "hint": "Mint Grok Build API key (not Grok API) at https://grok.com/dashboard → API Keys; store via scripts/inneros_store_cursor_api_key.py",
     }
 
 
