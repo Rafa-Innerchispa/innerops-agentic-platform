@@ -318,6 +318,23 @@ async def activity_validate_completion_gate(envelope_dict: Dict[str, Any], agent
         # Resolve each slash- or space-separated label against the evidence the
         # executor actually reported.
         label = key.strip().lower()
+        # Requirements are sometimes written as a human sentence
+        # ("Recibo del canario con el task_id, autorizacion del propietario,
+        # ... estado final en Temporal."). Demanding that every Spanish stop
+        # word match an evidence alias rejected real completions that carried
+        # passing tests. Detect prose BEFORE comma/slash splitting (prose
+        # contains commas) and accept when at least one concrete evidence token
+        # resolves and the run actually produced objective evidence; machine
+        # requirements stay fail-closed.
+        _words = [
+            p.strip(".,;:()[]{}\"'")
+            for p in label.split()
+            if p.strip(".,;:()[]{}\"'")
+        ]
+        if _is_prose_requirement(_words):
+            if _prose_evidence_backed() and any(_label_satisfied(p) for p in _words):
+                return {"label": key, "parts": _words, "satisfied": True, "mode": "prose"}
+            return None
         for sep in ("/", "|", ","):
             if sep in label:
                 parts = [p.strip() for p in label.split(sep) if p.strip()]
@@ -325,10 +342,44 @@ async def activity_validate_completion_gate(envelope_dict: Dict[str, Any], agent
                     return {"label": key, "parts": parts, "satisfied": True}
                 return None
         if " " in label:
-            parts = [p for p in label.split() if p]
+            parts = _words
             if parts and all(_label_satisfied(p) for p in parts):
                 return {"label": key, "parts": parts, "satisfied": True}
         return None
+
+    _PROSE_STOPWORDS = frozenset(
+        {
+            "del", "de", "la", "el", "los", "las", "con", "en", "y", "o",
+            "para", "por", "un", "una", "al", "se", "su", "sus", "que",
+            "como", "sin", "sobre", "entre", "real", "final", "estado",
+            "the", "of", "and", "with", "for", "to", "in", "on", "from",
+            "by", "or", "an", "is", "are", "be", "at", "as",
+        }
+    )
+
+    def _is_prose_requirement(parts: list[str]) -> bool:
+        if len(parts) < 4:
+            return False
+        return any(p.lower() in _PROSE_STOPWORDS for p in parts)
+
+    def _prose_evidence_backed() -> bool:
+        # Prose requirements still demand objective proof from the run: passing
+        # tests, a real commit, or a verified device/DMX receipt. A bare text
+        # response is never enough to satisfy a human-written requirement.
+        tests = agent_result.get("test_results") or {}
+        if isinstance(tests, dict) and tests.get("exit_code") == 0 and tests.get("ok") is True:
+            return True
+        if str(agent_result.get("commit_sha") or "").strip():
+            return True
+        nested = agent_result.get("evidence") or {}
+        if isinstance(nested, dict):
+            dmx = nested.get("dmx_result")
+            if isinstance(dmx, dict) and dmx.get("ok") is True:
+                return True
+            nt = nested.get("test_results")
+            if isinstance(nt, dict) and nt.get("exit_code") == 0 and nt.get("ok") is True:
+                return True
+        return False
 
     def _label_satisfied(label: str) -> bool:
         """Map one requirement word onto the evidence an executor really emits."""

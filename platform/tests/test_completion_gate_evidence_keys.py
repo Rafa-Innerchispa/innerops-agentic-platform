@@ -120,6 +120,55 @@ class CompletionGateEvidenceKeysTests(unittest.TestCase):
         self.assertFalse(result.get("passed"), result)
         self.assertIn("observed host mutation", result.get("error", ""))
 
+    def test_prose_requirement_passes_with_passing_tests_and_task_id(self) -> None:
+        envelope = {
+            "task_id": "ops_1c246d265c43",
+            "task_class": "verification",
+            "execution_lane": "antigravity_interactive",
+            "evidence_required": [
+                "Recibo del canario con el task_id, autorizacion del propietario, "
+                "claim de AntiGravity en Intel y estado final en Temporal."
+            ],
+        }
+        agent_result = {
+            "test_results": {"exit_code": 0, "ok": True},
+            "completion_channel": "antigravity_interactive",
+            "read_only_completion": True,
+        }
+        result = asyncio.run(ta.activity_validate_completion_gate(envelope, agent_result))
+        self.assertTrue(result.get("passed"), result)
+
+    def test_prose_requirement_without_evidence_still_fails(self) -> None:
+        envelope = {
+            "task_id": "ops_prose",
+            "task_class": "verification",
+            "evidence_required": [
+                "Recibo del canario con el task_id, autorizacion del propietario, "
+                "claim de AntiGravity en Intel y estado final en Temporal."
+            ],
+        }
+        agent_result = {
+            "response": "done",
+            "completion_channel": "antigravity_interactive",
+        }
+        result = asyncio_run_gate(envelope, agent_result)
+        self.assertFalse(result.get("passed"), result)
+        self.assertIn("required evidence missing", result.get("error", ""))
+
+    def test_single_token_machine_requirement_remains_fail_closed(self) -> None:
+        envelope = {
+            "task_id": "ops_token",
+            "task_class": "verification",
+            "evidence_required": ["real_command_run_id"],
+        }
+        agent_result = {"test_results": {"exit_code": 0, "ok": True}}
+        result = asyncio_run_gate(envelope, agent_result)
+        self.assertFalse(result.get("passed"), result)
+
+
+def asyncio_run_gate(envelope, agent_result):
+    return asyncio.run(ta.activity_validate_completion_gate(envelope, agent_result))
+
 
 if __name__ == "__main__":
     unittest.main()

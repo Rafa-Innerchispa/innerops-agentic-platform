@@ -33,6 +33,14 @@ def test_manual_tasks_are_never_auto_claimed():
     assert claim_admission(_task(do_not_auto_dispatch=True), provider="cursor", ready=True)["reason"] == "manual_dispatch_only"
 
 
+def test_task_level_manual_beats_payload_autonomous():
+    row = _task(
+        do_not_auto_dispatch=True,
+        payload={"interaction_mode": "autonomous", "do_not_auto_dispatch": False},
+    )
+    assert claim_admission(row, provider="cursor", ready=True)["reason"] == "manual_dispatch_only"
+
+
 def test_internal_dev_swarm_proposed_only():
     row = {"task_id": "x", "assignee": "dev_swarm", "status": "proposed"}
     assert claim_admission(row, provider="dev_swarm", ready=True)["eligible"]
@@ -50,6 +58,70 @@ def test_aggregated_blocker_report():
     report = pending_admission_summary(rows, provider="cursor", ready=False, not_ready_reason="cursor_api_key_missing")
     assert report["reasons"]["cursor_api_key_missing"] == 1
     assert report["reasons"]["owner_authorization_not_recorded"] == 1
+
+
+def test_scan_claimable_tasks_skips_seen_ids():
+    from unittest.mock import MagicMock, patch
+    from inneros_core_runtime import ops_auto_claim_admission as oaca
+
+    col = MagicMock()
+    col.find.return_value.sort.return_value.limit.return_value = [
+        {"task_id": "ops_a", "status": "awaiting_antigravity_claim", "assignee": "antigravity"},
+        {"task_id": "ops_b", "status": "awaiting_antigravity_claim", "assignee": "antigravity"},
+    ]
+    db = MagicMock()
+    db.__getitem__.return_value = col
+    with patch("raphiia_openai.mongo_store.get_db", return_value=db):
+        rows = oaca.scan_claimable_tasks(
+            provider="antigravity",
+            statuses={"awaiting_antigravity_claim"},
+            assignee_fields=("assignee", "preferred_provider"),
+            seen={"ops_a"},
+        )
+    assert [r["task_id"] for r in rows] == ["ops_b"]
+    assert col.find.called
+
+
+def test_interactive_lane_without_headless_opt_in_is_not_claimable():
+    from inneros_core_runtime.ops_auto_claim_admission import preclaim_headless_denial
+
+    task = _task(
+        status="awaiting_antigravity_claim",
+        assignee="antigravity",
+        execution_lane="antigravity_interactive",
+        owner_authorized_at=None,
+    )
+    assert preclaim_headless_denial(task, provider="antigravity") == "interactive_lane"
+    assert claim_admission(task, provider="antigravity", ready=True)["reason"] == "interactive_lane"
+
+
+def test_interactive_lane_with_explicit_headless_opt_in_is_claimable():
+    task = _task(
+        status="awaiting_antigravity_claim",
+        assignee="antigravity",
+        execution_lane="antigravity_interactive",
+        payload={"ide_headless_automation": True},
+    )
+    assert claim_admission(task, provider="antigravity", ready=True)["eligible"]
+
+
+def test_autopilot_trust_is_not_recorded_for_interactive_lane():
+    from unittest.mock import patch
+    from inneros_core_runtime import ops_auto_claim_admission as oaca
+
+    task = _task(
+        task_id="ops_trust_denied",
+        status="awaiting_antigravity_claim",
+        assignee="antigravity",
+        execution_lane="antigravity_interactive",
+        owner_authorized_at=None,
+    )
+    with patch.object(oaca, "_autopilot_owner_trust_enabled", return_value=True):
+        with patch("inneros_core_runtime.interactive_ops_runner.authorize_ops_task") as authorize:
+            out = oaca.maybe_record_autopilot_owner_auth(task, provider="antigravity")
+    authorize.assert_not_called()
+    assert out["ok"] is False
+    assert out["skipped"] == "interactive_lane"
 
 
 def test_autopilot_does_not_forge_ide_liveness():

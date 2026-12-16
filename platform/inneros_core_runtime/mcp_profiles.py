@@ -54,6 +54,7 @@ PROFILES: dict[str, dict[str, Any]] = {
             "mcp_version",
             "diagnose_mcp_session",
             "list_ops_tasks",
+            "ops_assignee_execution_panorama",
             "get_coordination_live",
             "get_project_handoff",
             "agent_context_bootstrap",

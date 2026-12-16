@@ -30,6 +30,8 @@ _SCENE_ALIASES = {
     "arco iris": "rainbow",
     "frenzy": "frenzy",
     "fiesta": "frenzy",
+    "locura total": "frenzy",
+    "locura_total": "frenzy",
     "morado uv": "morado_uv",
     "morado ultraviolet": "morado_uv",
     "purple uv": "morado_uv",
@@ -38,9 +40,12 @@ _SCENE_ALIASES = {
     "rojo sangre": "rojo_sangre",
     "blood red": "rojo_sangre",
     "rojo_sangre": "rojo_sangre",
+    # Soft contemplative scenes → warm static color (engine has no named chill scene yet).
+    "amor y paz": "amor_y_paz",
+    "amor_y_paz": "amor_y_paz",
 }
 
-SAFE_SCENES = ("rainbow", "frenzy", "morado_uv", "rojo_sangre")
+SAFE_SCENES = ("rainbow", "frenzy", "morado_uv", "rojo_sangre", "amor_y_paz")
 SAFE_COLORS = (
     "rojo",
     "verde",
@@ -265,7 +270,14 @@ def dmx_set_scene(
             "allowed_targets": list(SAFE_TARGETS),
         }
 
-    if canonical not in {None, "morado_uv", "rojo_sangre"}:
+    if canonical == "amor_y_paz":
+        # Contemplative warm wash (ámbar/dorado suave) — no strobe effects.
+        raw = _request_json(
+            "POST",
+            "/api/color",
+            {"color": "ambar", "target": "todas", "brightness": 160},
+        )
+    elif canonical not in {None, "morado_uv", "rojo_sangre"}:
         raw = _request_json("POST", "/api/scene", {"mode": canonical, "speed": float(speed or 1.0)})
     elif canonical == "morado_uv":
         raw = _request_json("POST", "/api/color", {"color": "morado", "target": "todas", "brightness": 220})
