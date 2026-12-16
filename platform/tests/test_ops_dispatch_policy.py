@@ -76,6 +76,40 @@ class OpsDispatchPolicyTests(unittest.TestCase):
         self.assertTrue(blocks)
         self.assertEqual(blocks[0]["code"], "local_first_conflicts_with_paid_model")
 
+    def test_local_first_codex_same_coherence_rule(self) -> None:
+        task = {
+            "assignee": "codex",
+            "execution_policy": "local_first",
+            "preferred_model": "gpt-5.6-sol",
+            "payload": {"no_external_spend": True},
+        }
+        blocks = odp.assignee_model_coherence_blockers(task)
+        self.assertEqual(blocks[0]["code"], "local_first_conflicts_with_paid_model")
+
+    def test_ide_headless_opt_in_any_agent(self) -> None:
+        task = {
+            "assignee": "antigravity",
+            "execution_policy": "local_first",
+            "preferred_model": "gemini-2.5-pro",
+            "payload": {"antigravity_headless_automation": True},
+        }
+        self.assertTrue(odp.ide_headless_automation_requested(task, "antigravity"))
+        self.assertEqual(odp.assignee_model_coherence_blockers(task), [])
+
+    def test_assignee_panorama_assignee_authoritative(self) -> None:
+        pano = odp.assignee_execution_panorama(
+            {
+                "assignee": "codex",
+                "execution_lane": "codex_interactive",
+                "execution_policy": "local_first",
+                "preferred_model": "local-first-handoff",
+                "payload": {"interaction_mode": "ide_handoff"},
+            }
+        )
+        self.assertTrue(pano["assignee_authoritative"])
+        self.assertEqual(pano["assignee"], "codex")
+        self.assertTrue(pano["requires_ide_handoff_not_headless"])
+
     def test_interactive_local_alert_not_external_spend(self) -> None:
         env = {
             "task_id": "ops_x",

@@ -78,14 +78,48 @@ def _haystack(task: dict[str, Any]) -> str:
     return " ".join(parts).lower()
 
 
-def cursor_headless_automation_requested(task: dict[str, Any]) -> bool:
-    """Owner explicitly opted into Cursor SDK headless (Composer billing), not IDE handoff."""
+def task_assignee(task: dict[str, Any]) -> str:
+    return str(
+        task.get("assignee") or task.get("assigned_to") or task.get("preferred_provider") or ""
+    ).strip().lower()
+
+
+def ide_headless_automation_requested(task: dict[str, Any], provider: str | None = None) -> bool:
+    """Owner opted into paid IDE headless for the authoritative assignee (any registered IDE agent)."""
+    prov = (provider or task_assignee(task)).strip().lower()
     payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
-    if payload.get("cursor_headless_automation") is True:
+    if payload.get("ide_headless_automation") is True or payload.get("headless_automation") is True:
         return True
-    if str(payload.get("execution_mode") or "").strip().lower() in {"cursor_headless", "headless_cursor"}:
+    if prov and payload.get(f"{prov}_headless_automation") is True:
         return True
+    mode = str(payload.get("execution_mode") or "").strip().lower()
+    if prov and mode in {f"{prov}_headless", f"headless_{prov}"}:
+        return True
+    # Legacy Cursor-only flags
+    if prov == "cursor":
+        if payload.get("cursor_headless_automation") is True:
+            return True
+        if mode in {"cursor_headless", "headless_cursor"}:
+            return True
     return False
+
+
+def cursor_headless_automation_requested(task: dict[str, Any]) -> bool:
+    return ide_headless_automation_requested(task, "cursor")
+
+
+def assignee_allows_paid_ide_spend(task: dict[str, Any]) -> bool:
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    if payload.get("allow_paid_external") is True:
+        return True
+    if payload.get("allow_cloud_inference") is True:
+        return True
+    prov = task_assignee(task)
+    if prov and payload.get(f"allow_{prov}_cloud_spend") is True:
+        return True
+    if prov == "cursor" and payload.get("allow_cursor_composer_spend") is True:
+        return True
+    return ide_headless_automation_requested(task, prov)
 
 
 def _payload_bool(task: dict[str, Any], key: str) -> bool | None:
@@ -200,13 +234,16 @@ def studio_autonomous_after_owner_auth(task: dict[str, Any]) -> bool:
     """Studio factory OPS: owner auth enables headless bounded completion (not chat-only)."""
     from inneros_core_runtime import ops_queue_reliability as oqr
 
-    provider = str(task.get("assignee") or task.get("preferred_provider") or "").strip().lower()
+    from inneros_core_runtime import agent_provider_registry as apr
+    from inneros_core_runtime.ops_headless_execution_policy import PAID_HEADLESS_PROVIDERS
+
+    provider = task_assignee(task)
     lane = str(task.get("execution_lane") or "").lower()
-    if cursor_headless_automation_requested(task):
+    if ide_headless_automation_requested(task, provider):
         return oqr.owner_dispatch_eligible(task)
-    if provider == "cursor" and task_forbids_paid_cloud(task):
+    if provider in PAID_HEADLESS_PROVIDERS and task_forbids_paid_cloud(task):
         return False
-    if provider == "cursor" and "interactive" in lane:
+    if provider in apr.interactive_providers() and "interactive" in lane and task_forbids_paid_cloud(task):
         return False
 
     if not oqr.owner_dispatch_eligible(task):
@@ -273,9 +310,13 @@ def apply_dispatch_policy(task: dict[str, Any]) -> dict[str, Any]:
         doc["effective_model"] = model
         tclass = str(doc.get("task_class") or "").lower()
         lane = str(doc.get("execution_lane") or "").lower()
-        if tclass in {"coding", "implementation", "development"} and provider in {"antigravity", "cursor", "codex"}:
+        from inneros_core_runtime import agent_provider_registry as apr
+        from inneros_core_runtime.ops_headless_execution_policy import PAID_HEADLESS_PROVIDERS
+
+        _ide_agents = apr.interactive_providers() & PAID_HEADLESS_PROVIDERS
+        if tclass in {"coding", "implementation", "development"} and provider in _ide_agents:
             if is_studio_product_coding_task(doc):
-                if cursor_headless_automation_requested(doc):
+                if ide_headless_automation_requested(doc, provider):
                     payload["interaction_mode"] = "autonomous"
                     payload.setdefault(
                         "autonomy_policy",
@@ -284,7 +325,7 @@ def apply_dispatch_policy(task: dict[str, Any]) -> dict[str, Any]:
                     doc["do_not_auto_dispatch"] = False
                     payload["do_not_auto_dispatch"] = False
                     payload.pop("interactive_handoff_only", None)
-                elif provider == "cursor" or "interactive" in lane:
+                elif provider in _ide_agents and "interactive" in lane:
                     payload["interaction_mode"] = "ide_handoff"
                     payload["interactive_handoff_only"] = True
                     doc["do_not_auto_dispatch"] = True
@@ -328,7 +369,7 @@ def apply_dispatch_policy(task: dict[str, Any]) -> dict[str, Any]:
             doc["execution_node"] = node
 
     doc["payload"] = payload
-    doc["dispatch_policy_revision"] = "20261207-v2"
+    doc["dispatch_policy_revision"] = "20261216-assignee-v1"
     return doc
 
 
@@ -338,17 +379,17 @@ def _payload_dict(task: dict[str, Any]) -> dict[str, Any]:
 
 
 def assignee_model_coherence_blockers(task: dict[str, Any]) -> list[dict[str, str]]:
-    """assignee is authoritative; local_first must not silently pair with paid IDE models."""
-    assignee = str(task.get("assignee") or task.get("preferred_provider") or "").strip().lower()
-    if assignee not in {"cursor", "codex", "antigravity"}:
+    """Assignee is authoritative for every IDE agent; local_first cannot hide paid model pins."""
+    from inneros_core_runtime import agent_provider_registry as apr
+
+    assignee = task_assignee(task)
+    if assignee not in apr.interactive_providers():
         return []
     if not task_forbids_paid_cloud(task):
         return []
-    if cursor_headless_automation_requested(task):
+    if assignee_allows_paid_ide_spend(task):
         return []
     payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
-    if payload.get("allow_cursor_composer_spend") is True or payload.get("allow_paid_external") is True:
-        return []
     model = str(task.get("preferred_model") or task.get("effective_model") or "").strip()
     if model and _looks_like_paid_cloud_model(model):
         return [
@@ -356,22 +397,52 @@ def assignee_model_coherence_blockers(task: dict[str, Any]) -> list[dict[str, st
                 "code": "local_first_conflicts_with_paid_model",
                 "detail": (
                     f"assignee={assignee} with local_first/no_external_spend cannot pin {model}; "
-                    "use local-first-handoff, set cursor_headless_automation=true with fresh API key, "
-                    "or allow_cursor_composer_spend in payload."
+                    "use local-first-handoff, set ide_headless_automation or "
+                    f"{assignee}_headless_automation=true (explicit paid IDE spend), or "
+                    f"allow_{assignee}_cloud_spend / allow_paid_external in payload."
                 ),
             }
         ]
-    if str(payload.get("interaction_mode") or "").lower() == "autonomous" and assignee == "cursor":
+    if str(payload.get("interaction_mode") or "").lower() == "autonomous":
         return [
             {
-                "code": "local_first_conflicts_with_autonomous_cursor",
+                "code": "local_first_conflicts_with_autonomous_ide",
                 "detail": (
-                    "local_first tasks assigned to cursor cannot use interaction_mode=autonomous "
-                    "without payload.cursor_headless_automation=true (explicit Composer spend)."
+                    f"local_first task assigned to {assignee} cannot use interaction_mode=autonomous "
+                    "without ide_headless_automation or "
+                    f"{assignee}_headless_automation=true."
                 ),
             }
         ]
     return []
+
+
+def assignee_execution_panorama(task: dict[str, Any]) -> dict[str, Any]:
+    """Read-only contract summary so coordinators see how a task should complete (any IDE agent)."""
+    from inneros_core_runtime import agent_provider_registry as apr
+    from inneros_core_runtime.ops_headless_execution_policy import PAID_HEADLESS_PROVIDERS
+
+    assignee = task_assignee(task)
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    local_first = task_forbids_paid_cloud(task)
+    headless = ide_headless_automation_requested(task, assignee)
+    blockers = assignee_model_coherence_blockers(task)
+    return {
+        "assignee": assignee,
+        "assignee_authoritative": True,
+        "registered_ide": assignee in apr.interactive_providers(),
+        "paid_headless_capable": assignee in PAID_HEADLESS_PROVIDERS,
+        "local_first": local_first,
+        "ide_headless_automation": headless,
+        "allows_paid_ide_spend": assignee_allows_paid_ide_spend(task),
+        "requires_ide_handoff_not_headless": requires_ide_handoff_not_headless(task),
+        "do_not_auto_dispatch": bool(task.get("do_not_auto_dispatch") or payload.get("do_not_auto_dispatch")),
+        "interaction_mode": payload.get("interaction_mode"),
+        "execution_lane": task.get("execution_lane"),
+        "preferred_model": task.get("preferred_model"),
+        "admission_blockers": blockers,
+        "dispatch_policy_revision": task.get("dispatch_policy_revision"),
+    }
 
 
 def dispatch_repair_eligible(task: dict[str, Any]) -> bool:

@@ -61,10 +61,10 @@ def headless_denial(
         return "execution_paused_for_deploy"
     if task.get("execution_stop"):
         return "owner_stopped_execution"
-    from inneros_core_runtime.ops_dispatch_policy import cursor_headless_automation_requested
+    from inneros_core_runtime.ops_dispatch_policy import ide_headless_automation_requested, task_assignee
 
-    # Interactive lanes default to IDE handoff unless owner opted into Cursor headless.
-    if not cursor_headless_automation_requested(task) and any(
+    # Interactive lanes default to IDE handoff unless owner opted into IDE headless.
+    if not ide_headless_automation_requested(task, task_assignee(task)) and any(
         "interactive" in str(source.get("execution_lane") or "").lower()
         for source in (task, payload)
     ):
