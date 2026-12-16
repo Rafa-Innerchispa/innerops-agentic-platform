@@ -424,6 +424,29 @@ def ops_owner_approval_push(task_id: str, notes: str = "") -> dict[str, Any]:
 
 
 @mcp.tool
+def ops_assignee_execution_panorama(task_id: str) -> dict[str, Any]:
+    """Read-only: assignee contract (local_first, IDE handoff vs headless) for any IDE agent."""
+    from inneros_core_runtime import ops_dispatch_policy as odp
+    from inneros_core_runtime.coordination_live import OPS_TASKS_COL
+    from raphiia_openai import mongo_store
+
+    tid = (task_id or "").strip()
+    if not tid:
+        return {"ok": False, "error": "task_id_required"}
+    task = mongo_store.get_db()[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0})
+    if not task:
+        return {"ok": False, "error": "task_not_found", "task_id": tid}
+    pano = odp.assignee_execution_panorama(task)
+    return {
+        "ok": True,
+        "task_id": tid,
+        "status": task.get("status"),
+        "panorama": pano,
+        "admission_executable": not pano.get("admission_blockers"),
+    }
+
+
+@mcp.tool
 def cursor_claim_ops_task(
     task_id: str = "",
     correlation_id: str = "",
