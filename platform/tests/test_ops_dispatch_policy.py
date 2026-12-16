@@ -65,6 +65,17 @@ class OpsDispatchPolicyTests(unittest.TestCase):
         self.assertEqual((out.get("payload") or {}).get("interaction_mode"), "ide_handoff")
         self.assertFalse(odp.studio_autonomous_after_owner_auth({**out, "owner_authorized_at": "2026-12-16T00:00:00Z"}))
 
+    def test_local_first_blocks_paid_model_without_headless_opt_in(self) -> None:
+        task = {
+            "assignee": "cursor",
+            "execution_policy": "local_first",
+            "preferred_model": "composer-2.5-fast",
+            "payload": {"no_external_spend": True},
+        }
+        blocks = odp.assignee_model_coherence_blockers(task)
+        self.assertTrue(blocks)
+        self.assertEqual(blocks[0]["code"], "local_first_conflicts_with_paid_model")
+
     def test_interactive_local_alert_not_external_spend(self) -> None:
         env = {
             "task_id": "ops_x",

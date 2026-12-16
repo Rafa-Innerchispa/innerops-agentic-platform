@@ -337,6 +337,43 @@ def _payload_dict(task: dict[str, Any]) -> dict[str, Any]:
     return dict(raw) if isinstance(raw, dict) else {}
 
 
+def assignee_model_coherence_blockers(task: dict[str, Any]) -> list[dict[str, str]]:
+    """assignee is authoritative; local_first must not silently pair with paid IDE models."""
+    assignee = str(task.get("assignee") or task.get("preferred_provider") or "").strip().lower()
+    if assignee not in {"cursor", "codex", "antigravity"}:
+        return []
+    if not task_forbids_paid_cloud(task):
+        return []
+    if cursor_headless_automation_requested(task):
+        return []
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    if payload.get("allow_cursor_composer_spend") is True or payload.get("allow_paid_external") is True:
+        return []
+    model = str(task.get("preferred_model") or task.get("effective_model") or "").strip()
+    if model and _looks_like_paid_cloud_model(model):
+        return [
+            {
+                "code": "local_first_conflicts_with_paid_model",
+                "detail": (
+                    f"assignee={assignee} with local_first/no_external_spend cannot pin {model}; "
+                    "use local-first-handoff, set cursor_headless_automation=true with fresh API key, "
+                    "or allow_cursor_composer_spend in payload."
+                ),
+            }
+        ]
+    if str(payload.get("interaction_mode") or "").lower() == "autonomous" and assignee == "cursor":
+        return [
+            {
+                "code": "local_first_conflicts_with_autonomous_cursor",
+                "detail": (
+                    "local_first tasks assigned to cursor cannot use interaction_mode=autonomous "
+                    "without payload.cursor_headless_automation=true (explicit Composer spend)."
+                ),
+            }
+        ]
+    return []
+
+
 def dispatch_repair_eligible(task: dict[str, Any]) -> bool:
     """Only repair live misroutes — never noop revision stamps on generic tasks."""
     model = str(task.get("preferred_model") or task.get("effective_model") or "")
