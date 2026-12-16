@@ -332,7 +332,13 @@ async def activity_validate_completion_gate(envelope_dict: Dict[str, Any], agent
             if p.strip(".,;:()[]{}\"'")
         ]
         if _is_prose_requirement(_words):
-            if _prose_evidence_backed() and any(_label_satisfied(p) for p in _words):
+            _flat = [
+                tok.strip(".,;:()[]{}\"'")
+                for word in _words
+                for tok in word.replace("/", " ").replace("|", " ").split()
+                if tok.strip(".,;:()[]{}\"'")
+            ]
+            if _prose_evidence_backed() and any(_label_satisfied(p) for p in _flat):
                 return {"label": key, "parts": _words, "satisfied": True, "mode": "prose"}
             return None
         for sep in ("/", "|", ","):
@@ -371,6 +377,9 @@ async def activity_validate_completion_gate(envelope_dict: Dict[str, Any], agent
             return True
         if str(agent_result.get("commit_sha") or "").strip():
             return True
+        dmx_top = agent_result.get("dmx_result")
+        if isinstance(dmx_top, dict) and dmx_top.get("ok") is True:
+            return True
         nested = agent_result.get("evidence") or {}
         if isinstance(nested, dict):
             dmx = nested.get("dmx_result")
@@ -399,6 +408,21 @@ async def activity_validate_completion_gate(envelope_dict: Dict[str, Any], agent
             "diff": ("code_diff", "diff"),
             "files": ("files_count", "files_touched"),
             "review": ("review", "human_review", "approval"),
+            # Spanish prose requirements (human-written evidence_required).
+            "recibo": ("dmx_result", "test_results", "receipt", "evidence"),
+            "dmx": ("dmx_result",),
+            "escena": ("scene", "dmx_result"),
+            "duracion": ("duration_seconds", "duration", "dmx_result"),
+            "inicio": ("started_at", "dmx_status_before"),
+            "fin": ("dmx_result", "completed_at", "test_results"),
+            "resultado": ("test_results", "dmx_result", "ok"),
+            "pass": ("test_results", "dmx_result", "ok"),
+            "bloqueo": ("blocker", "dmx_result"),
+            "estado": ("status", "dmx_result", "test_results"),
+            "final": ("status", "dmx_result", "test_results"),
+            "host": ("execution_host", "host", "execution_node"),
+            "autorizacion": ("owner_authorized_at", "owner_authorized_by"),
+            "claim": ("claim_token", "claimed_at", "claimed_by"),
         }
         candidates = aliases.get(word, (word,))
         for cand in candidates:
