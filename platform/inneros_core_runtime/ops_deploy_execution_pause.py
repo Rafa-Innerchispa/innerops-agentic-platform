@@ -76,11 +76,14 @@ def owner_autonomous_dispatch_unlocked(task: dict[str, Any]) -> bool:
     """Tras autorización owner, la cola debe poder ejecutar sin empuje manual."""
     if not task.get("owner_authorized_at"):
         return False
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    # Explicit manual-only flags beat payload interaction_mode=autonomous prose.
+    if task.get("do_not_auto_dispatch") is True or payload.get("do_not_auto_dispatch") is True:
+        return False
     from inneros_core_runtime import ops_queue_reliability as oqr
 
     if oqr.owner_dispatch_eligible(task):
         return True
-    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
     if str(payload.get("interaction_mode") or "").lower() == "autonomous":
         return True
     if isinstance(payload.get("autonomy_policy"), dict) and payload.get("autonomy_policy"):

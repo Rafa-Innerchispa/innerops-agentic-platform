@@ -49,6 +49,22 @@ class OpsDispatchPolicyTests(unittest.TestCase):
         self.assertEqual(out.get("preferred_model"), "local-first-handoff")
         self.assertTrue((out.get("payload") or {}).get("skip_antigravity_subscription_bounded"))
 
+    def test_cursor_studio_local_first_is_ide_handoff_not_headless(self) -> None:
+        task = {
+            "assignee": "cursor",
+            "execution_lane": "cursor_interactive",
+            "execution_policy": "local_first",
+            "repo": "Rafa-Innerchispa/inneros-local-studio",
+            "task_class": "development",
+            "objective": "Qwen MCP integración sin créditos externos",
+            "preferred_model": "composer-2.5-fast",
+        }
+        out = odp.apply_dispatch_policy(task)
+        self.assertTrue(odp.requires_ide_handoff_not_headless(out))
+        self.assertTrue(out.get("do_not_auto_dispatch"))
+        self.assertEqual((out.get("payload") or {}).get("interaction_mode"), "ide_handoff")
+        self.assertFalse(odp.studio_autonomous_after_owner_auth({**out, "owner_authorized_at": "2026-12-16T00:00:00Z"}))
+
     def test_interactive_local_alert_not_external_spend(self) -> None:
         env = {
             "task_id": "ops_x",

@@ -33,6 +33,14 @@ def test_manual_tasks_are_never_auto_claimed():
     assert claim_admission(_task(do_not_auto_dispatch=True), provider="cursor", ready=True)["reason"] == "manual_dispatch_only"
 
 
+def test_task_level_manual_beats_payload_autonomous():
+    row = _task(
+        do_not_auto_dispatch=True,
+        payload={"interaction_mode": "autonomous", "do_not_auto_dispatch": False},
+    )
+    assert claim_admission(row, provider="cursor", ready=True)["reason"] == "manual_dispatch_only"
+
+
 def test_internal_dev_swarm_proposed_only():
     row = {"task_id": "x", "assignee": "dev_swarm", "status": "proposed"}
     assert claim_admission(row, provider="dev_swarm", ready=True)["eligible"]

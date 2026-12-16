@@ -331,11 +331,16 @@ def run(*, auto_claim: bool | None = None, execute: bool | None = None, limit: i
 
     status = lanes.lane_status()
     key_status = cac.cursor_api_key_status()
+    key_auth = cac.probe_cursor_api_key_auth() if key_status.get("present") else {"authenticated": False}
     out: dict[str, Any] = {
         "ok": True,
         "lanes": status,
         "reaped_lanes": reaped_lanes,
-        "api_key": {"present": key_status.get("present"), "source": key_status.get("source")},
+        "api_key": {
+            "present": key_status.get("present"),
+            "authenticated": key_auth.get("authenticated"),
+            "source": key_status.get("source"),
+        },
         "auto_claim": auto_claim,
         "execute": execute,
         "pinned_model": cor.CURSOR_PINNED_MODEL,
@@ -348,6 +353,10 @@ def run(*, auto_claim: bool | None = None, execute: bool | None = None, limit: i
         execute = False
         out["execute"] = False
         out["execution_blocker"] = "cursor_api_key_missing"
+    elif execute and key_status.get("present") and not key_auth.get("authenticated"):
+        out["execution_blocker"] = "cursor_api_key_invalid"
+        execute = False
+        out["execute"] = False
 
     slots = status.get("available_slots") or 0
     if execute and slots > 0:

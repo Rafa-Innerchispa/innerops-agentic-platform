@@ -190,6 +190,13 @@ def studio_autonomous_after_owner_auth(task: dict[str, Any]) -> bool:
     """Studio factory OPS: owner auth enables headless bounded completion (not chat-only)."""
     from inneros_core_runtime import ops_queue_reliability as oqr
 
+    provider = str(task.get("assignee") or task.get("preferred_provider") or "").strip().lower()
+    lane = str(task.get("execution_lane") or "").lower()
+    if provider == "cursor" and task_forbids_paid_cloud(task):
+        return False
+    if provider == "cursor" and "interactive" in lane:
+        return False
+
     if not oqr.owner_dispatch_eligible(task):
         return False
     repo = str(task.get("repo") or "").lower()
@@ -253,13 +260,21 @@ def apply_dispatch_policy(task: dict[str, Any]) -> dict[str, Any]:
         doc["preferred_model"] = model
         doc["effective_model"] = model
         tclass = str(doc.get("task_class") or "").lower()
-        if tclass in {"coding", "implementation"} and provider in {"antigravity", "cursor", "codex"}:
+        lane = str(doc.get("execution_lane") or "").lower()
+        if tclass in {"coding", "implementation", "development"} and provider in {"antigravity", "cursor", "codex"}:
             if is_studio_product_coding_task(doc):
-                payload.setdefault("interaction_mode", "autonomous")
-                payload.setdefault(
-                    "autonomy_policy",
-                    {"headless_after_owner_auth": True, "verify": "bounded_executor"},
-                )
+                if provider == "cursor" or "interactive" in lane:
+                    payload["interaction_mode"] = "ide_handoff"
+                    payload["interactive_handoff_only"] = True
+                    doc["do_not_auto_dispatch"] = True
+                    payload["do_not_auto_dispatch"] = True
+                    payload.pop("autonomy_policy", None)
+                else:
+                    payload.setdefault("interaction_mode", "autonomous")
+                    payload.setdefault(
+                        "autonomy_policy",
+                        {"headless_after_owner_auth": True, "verify": "bounded_executor"},
+                    )
             else:
                 payload.setdefault("interactive_handoff_only", True)
                 payload.setdefault("skip_antigravity_subscription_bounded", True)
