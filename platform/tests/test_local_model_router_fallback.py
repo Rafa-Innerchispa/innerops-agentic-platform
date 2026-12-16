@@ -11,16 +11,17 @@ from raphiia_openai import local_model_router as shim_lmr
 
 
 def _router_modules():
+    # After the router alias, both import paths are the same module object.
+    if lmr is shim_lmr:
+        return (lmr,)
     return (lmr, shim_lmr)
 
 
 def _patch_router(stack: ExitStack, name: str, **patch_kwargs):
-    first = None
+    mock = None
     for mod in _router_modules():
         mock = stack.enter_context(patch.object(mod, name, **patch_kwargs))
-        if first is None:
-            first = mock
-    return first
+    return mock
 
 
 class LocalModelRouterFallbackTests(unittest.TestCase):
