@@ -1778,6 +1778,7 @@ def get_model_policy_status() -> dict[str, Any]:
 # unless we alias it here (after guard imports are fully initialized).
 import sys as _sys
 
-_me = _sys.modules[__name__]
-_sys.modules["raphiia_openai.local_model_router"] = _me
-_sys.modules["inneros_core_runtime.local_model_router"] = _me
+if __name__ in {"inneros_core_runtime.local_model_router", "raphiia_openai.local_model_router"}:
+    _me = _sys.modules[__name__]
+    _sys.modules["raphiia_openai.local_model_router"] = _me
+    _sys.modules["inneros_core_runtime.local_model_router"] = _me
