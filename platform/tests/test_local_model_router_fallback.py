@@ -1,29 +1,41 @@
 """Transport fallback: AMD vLLM unreachable → Intel Ollama (canonical router)."""
 from __future__ import annotations
 
+import importlib
 import inspect
 import sys
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import inneros_core_runtime.local_model_router as lmr
-from raphiia_openai import local_model_router as shim_lmr
 
-_ROUTER = "inneros_core_runtime.local_model_router"
+def _router():
+    """Resolve the live router module object (pytest collection can alias modules)."""
+    return importlib.import_module("inneros_core_runtime.local_model_router")
+
+
+def _sync_router_aliases() -> object:
+    router = _router()
+    sys.modules["inneros_core_runtime.local_model_router"] = router
+    sys.modules["raphiia_openai.local_model_router"] = router
+    return router
 
 
 class LocalModelRouterFallbackTests(unittest.TestCase):
-    def test_scheduler_uses_active_canonical_router_from_shim(self):
+    def setUp(self) -> None:
+        self.router = _sync_router_aliases()
+
+    def test_01_scheduler_uses_active_canonical_router_from_shim(self):
         from inneros_core_runtime import dev_swarm_scheduler as scheduler
 
-        self.assertIs(scheduler.local_model_router, shim_lmr)
-        self.assertIs(lmr, shim_lmr)
-        self.assertEqual(Path(shim_lmr.__file__).parent.name, "inneros_core_runtime")
-        self.assertTrue(callable(getattr(lmr, "_safe_local_failover", None)))
-        self.assertIn("preferred_node", inspect.signature(lmr.run_local_model).parameters)
+        shim = importlib.import_module("raphiia_openai.local_model_router")
+        self.assertIs(scheduler.local_model_router, shim)
+        self.assertIs(self.router, shim)
+        self.assertEqual(Path(shim.__file__).parent.name, "inneros_core_runtime")
+        self.assertTrue(callable(getattr(self.router, "_safe_local_failover", None)))
+        self.assertIn("preferred_node", inspect.signature(self.router.run_local_model).parameters)
 
-    def test_amd_vllm_unreachable_uses_ollama_fallback(self):
+    def test_02_amd_vllm_unreachable_uses_ollama_fallback(self):
         failover_result = {
             "ok": True,
             "runtime": "local_model",
@@ -32,11 +44,11 @@ class LocalModelRouterFallbackTests(unittest.TestCase):
         }
         mock_failover = MagicMock(return_value=failover_result)
         with (
-            patch(f"{_ROUTER}._http_ok", side_effect=lambda url: {"ok": "/v1/models" not in url}),
-            patch(f"{_ROUTER}.local_model_health", return_value={"ok": True}),
-            patch(f"{_ROUTER}._safe_local_failover", mock_failover),
+            patch.object(self.router, "_http_ok", side_effect=lambda url: {"ok": "/v1/models" not in url}),
+            patch.object(self.router, "local_model_health", return_value={"ok": True}),
+            patch.object(self.router, "_safe_local_failover", mock_failover),
         ):
-            out = lmr.run_local_model(
+            out = self.router.run_local_model(
                 task_type="coding",
                 prompt="ping",
                 preferred_node="amd",
@@ -49,7 +61,7 @@ class LocalModelRouterFallbackTests(unittest.TestCase):
             "amd_vllm_unreachable",
         )
 
-    def test_vllm_generation_failure_uses_intel_ollama(self):
+    def test_03_vllm_generation_failure_uses_intel_ollama(self):
         failover_result = {
             "ok": True,
             "runtime": "local_model",
@@ -59,12 +71,12 @@ class LocalModelRouterFallbackTests(unittest.TestCase):
         }
         mock_failover = MagicMock(return_value=failover_result)
         with (
-            patch(f"{_ROUTER}._http_ok", return_value={"ok": True}),
-            patch(f"{_ROUTER}.local_model_health", return_value={"ok": True}),
-            patch(f"{_ROUTER}._vllm_chat", return_value={"ok": False, "error": "vllm_unavailable"}),
-            patch(f"{_ROUTER}._safe_local_failover", mock_failover),
+            patch.object(self.router, "_http_ok", return_value={"ok": True}),
+            patch.object(self.router, "local_model_health", return_value={"ok": True}),
+            patch.object(self.router, "_vllm_chat", return_value={"ok": False, "error": "vllm_unavailable"}),
+            patch.object(self.router, "_safe_local_failover", mock_failover),
         ):
-            result = lmr.run_local_model(
+            result = self.router.run_local_model(
                 task_type="coding",
                 prompt="test",
                 preferred_node="amd",
@@ -77,7 +89,7 @@ class LocalModelRouterFallbackTests(unittest.TestCase):
             "amd_vllm_generation_failed",
         )
 
-    def test_failed_fallback_remains_fail_closed(self):
+    def test_04_failed_fallback_remains_fail_closed(self):
         failover_result = {
             "ok": False,
             "error": "intel_ollama_no_models",
@@ -85,11 +97,11 @@ class LocalModelRouterFallbackTests(unittest.TestCase):
         }
         mock_failover = MagicMock(return_value=failover_result)
         with (
-            patch(f"{_ROUTER}._http_ok", side_effect=lambda url: {"ok": "/v1/models" not in url}),
-            patch(f"{_ROUTER}.local_model_health", return_value={"ok": True}),
-            patch(f"{_ROUTER}._safe_local_failover", mock_failover),
+            patch.object(self.router, "_http_ok", side_effect=lambda url: {"ok": "/v1/models" not in url}),
+            patch.object(self.router, "local_model_health", return_value={"ok": True}),
+            patch.object(self.router, "_safe_local_failover", mock_failover),
         ):
-            result = lmr.run_local_model(
+            result = self.router.run_local_model(
                 task_type="coding",
                 prompt="test",
                 preferred_node="amd",
