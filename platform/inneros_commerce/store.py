@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 import threading
@@ -175,6 +176,42 @@ CREATE TABLE IF NOT EXISTS storefront_inquiries (
                 created_at TEXT NOT NULL,
                 sent_at TEXT
             );
+            CREATE TABLE IF NOT EXISTS commercial_subscriptions (
+                subscription_id TEXT PRIMARY KEY,
+                order_id TEXT NOT NULL REFERENCES commercial_orders(order_id),
+                payment_id TEXT NOT NULL,
+                tenant_id TEXT NOT NULL,
+                seller_entity TEXT NOT NULL,
+                environment TEXT NOT NULL,
+                status TEXT NOT NULL,
+                interval TEXT NOT NULL,
+                amount TEXT NOT NULL,
+                currency TEXT NOT NULL,
+                customer_id TEXT,
+                current_period_start TEXT,
+                current_period_end TEXT,
+                cancel_at_period_end INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS commerce_transactions (
+                transaction_id TEXT PRIMARY KEY,
+                provider TEXT NOT NULL,
+                environment TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                provider_ref TEXT NOT NULL,
+                event_id TEXT,
+                order_id TEXT,
+                payment_id TEXT,
+                subscription_id TEXT,
+                amount TEXT,
+                currency TEXT,
+                status TEXT NOT NULL,
+                metadata_json TEXT NOT NULL,
+                occurred_at TEXT,
+                created_at TEXT NOT NULL,
+                UNIQUE(provider, environment, kind, provider_ref)
+            );
             """
         )
         cur = self._conn.execute("SELECT value FROM commerce_settings WHERE key='payments_enabled'")
@@ -322,6 +359,248 @@ CREATE TABLE IF NOT EXISTS storefront_inquiries (
             return True
         except sqlite3.IntegrityError:
             return False
+
+    def claim_webhook_event(
+        self,
+        conn: sqlite3.Connection,
+        event_id: str,
+        provider: str,
+        payload_hash: str,
+        *,
+        lease_seconds: int = 300,
+    ) -> str:
+        """Atomically claim a webhook event for processing.
+
+        Returns one of: claimed, duplicate, in_progress, payload_conflict.
+        Transient failures are recorded as ``retryable`` so the next delivery
+        can reclaim the same event instead of being dropped as a duplicate.
+        """
+        row = conn.execute(
+            "SELECT provider, payload_hash, processed_at, outcome FROM webhook_events WHERE event_id=?",
+            (event_id,),
+        ).fetchone()
+        now_dt = datetime.now(timezone.utc)
+        now = now_dt.isoformat()
+        if row is None:
+            conn.execute(
+                """
+                INSERT INTO webhook_events (event_id, provider, payload_hash, processed_at, outcome)
+                VALUES (?,?,?,?,?)
+                """,
+                (event_id, provider, payload_hash, now, "processing"),
+            )
+            return "claimed"
+        if str(row["provider"]) != provider or str(row["payload_hash"]) != payload_hash:
+            return "payload_conflict"
+        outcome = str(row["outcome"] or "")
+        if outcome in ("retryable", "received"):
+            conn.execute(
+                "UPDATE webhook_events SET processed_at=?, outcome='processing' WHERE event_id=?",
+                (now, event_id),
+            )
+            return "claimed"
+        if outcome == "processing":
+            try:
+                claimed_at = datetime.fromisoformat(str(row["processed_at"]))
+                if claimed_at.tzinfo is None:
+                    claimed_at = claimed_at.replace(tzinfo=timezone.utc)
+            except ValueError:
+                claimed_at = datetime.min.replace(tzinfo=timezone.utc)
+            if (now_dt - claimed_at).total_seconds() >= lease_seconds:
+                conn.execute(
+                    "UPDATE webhook_events SET processed_at=?, outcome='processing' WHERE event_id=?",
+                    (now, event_id),
+                )
+                return "claimed"
+            return "in_progress"
+        return "duplicate"
+
+    def finish_webhook_event(self, conn: sqlite3.Connection, event_id: str, outcome: str) -> None:
+        conn.execute(
+            "UPDATE webhook_events SET processed_at=?, outcome=? WHERE event_id=?",
+            (_now(), outcome, event_id),
+        )
+
+    def get_webhook_event(self, event_id: str) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            "SELECT * FROM webhook_events WHERE event_id=?", (event_id,)
+        ).fetchone()
+        return dict(row) if row else None
+
+    def create_subscription(self, conn: sqlite3.Connection, row: dict[str, Any]) -> bool:
+        try:
+            conn.execute(
+                """
+                INSERT INTO commercial_subscriptions (
+                    subscription_id, order_id, payment_id, tenant_id, seller_entity,
+                    environment, status, interval, amount, currency, customer_id,
+                    current_period_start, current_period_end, cancel_at_period_end,
+                    created_at, updated_at
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                """,
+                (
+                    row["subscription_id"],
+                    row["order_id"],
+                    row["payment_id"],
+                    row["tenant_id"],
+                    row["seller_entity"],
+                    row["environment"],
+                    row["status"],
+                    row["interval"],
+                    row["amount"],
+                    row["currency"],
+                    row.get("customer_id"),
+                    row.get("current_period_start"),
+                    row.get("current_period_end"),
+                    int(bool(row.get("cancel_at_period_end"))),
+                    row["created_at"],
+                    row["updated_at"],
+                ),
+            )
+            return True
+        except sqlite3.IntegrityError:
+            return False
+
+    def get_subscription(self, subscription_id: str) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            "SELECT * FROM commercial_subscriptions WHERE subscription_id=?",
+            (subscription_id,),
+        ).fetchone()
+        if not row:
+            return None
+        data = dict(row)
+        data["cancel_at_period_end"] = bool(data.get("cancel_at_period_end"))
+        return data
+
+    def get_subscription_by_order(self, order_id: str) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            "SELECT * FROM commercial_subscriptions WHERE order_id=? ORDER BY created_at DESC LIMIT 1",
+            (order_id,),
+        ).fetchone()
+        if not row:
+            return None
+        data = dict(row)
+        data["cancel_at_period_end"] = bool(data.get("cancel_at_period_end"))
+        return data
+
+    def update_subscription(
+        self,
+        conn: sqlite3.Connection,
+        subscription_id: str,
+        *,
+        status: str | None = None,
+        customer_id: str | None = None,
+        current_period_start: str | None = None,
+        current_period_end: str | None = None,
+        cancel_at_period_end: bool | None = None,
+    ) -> None:
+        conn.execute(
+            """
+            UPDATE commercial_subscriptions
+            SET status=COALESCE(?, status),
+                customer_id=COALESCE(?, customer_id),
+                current_period_start=COALESCE(?, current_period_start),
+                current_period_end=COALESCE(?, current_period_end),
+                cancel_at_period_end=COALESCE(?, cancel_at_period_end),
+                updated_at=?
+            WHERE subscription_id=?
+            """,
+            (
+                status,
+                customer_id,
+                current_period_start,
+                current_period_end,
+                None if cancel_at_period_end is None else int(cancel_at_period_end),
+                _now(),
+                subscription_id,
+            ),
+        )
+
+    def list_subscriptions(self, *, limit: int = 100) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            "SELECT * FROM commercial_subscriptions ORDER BY created_at DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        out = []
+        for row in rows:
+            item = dict(row)
+            item["cancel_at_period_end"] = bool(item.get("cancel_at_period_end"))
+            out.append(item)
+        return out
+
+    def update_entitlement_status_by_order(
+        self, conn: sqlite3.Connection, order_id: str, status: str
+    ) -> None:
+        conn.execute(
+            "UPDATE commerce_entitlements SET status=? WHERE order_id=?",
+            (status, order_id),
+        )
+
+    def record_transaction(self, conn: sqlite3.Connection, row: dict[str, Any]) -> bool:
+        provider = str(row.get("provider") or "stripe")
+        environment = str(row.get("environment") or "test")
+        kind = str(row["kind"])
+        provider_ref = str(row["provider_ref"])
+        transaction_id = str(row.get("transaction_id") or "")
+        if not transaction_id:
+            digest = hashlib.sha256(
+                f"{provider}|{environment}|{kind}|{provider_ref}".encode()
+            ).hexdigest()[:24]
+            transaction_id = f"txn_{digest}"
+        metadata = row.get("metadata") or {}
+        try:
+            conn.execute(
+                """
+                INSERT INTO commerce_transactions (
+                    transaction_id, provider, environment, kind, provider_ref,
+                    event_id, order_id, payment_id, subscription_id, amount,
+                    currency, status, metadata_json, occurred_at, created_at
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                """,
+                (
+                    transaction_id,
+                    provider,
+                    environment,
+                    kind,
+                    provider_ref,
+                    row.get("event_id"),
+                    row.get("order_id"),
+                    row.get("payment_id"),
+                    row.get("subscription_id"),
+                    row.get("amount"),
+                    row.get("currency"),
+                    str(row.get("status") or "recorded"),
+                    json.dumps(metadata),
+                    row.get("occurred_at"),
+                    row.get("created_at") or _now(),
+                ),
+            )
+            return True
+        except sqlite3.IntegrityError:
+            return False
+
+    def list_transactions(
+        self, *, limit: int = 200, order_id: str | None = None
+    ) -> list[dict[str, Any]]:
+        if order_id:
+            rows = self._conn.execute(
+                "SELECT * FROM commerce_transactions WHERE order_id=? ORDER BY created_at DESC LIMIT ?",
+                (order_id, limit),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                "SELECT * FROM commerce_transactions ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        out = []
+        for row in rows:
+            item = dict(row)
+            try:
+                item["metadata"] = json.loads(item.pop("metadata_json") or "{}")
+            except (TypeError, ValueError):
+                item["metadata"] = {}
+            out.append(item)
+        return out
 
     def fulfillment_exists(self, order_id: str) -> bool:
         row = self._conn.execute("SELECT 1 FROM fulfillments WHERE order_id=?", (order_id,)).fetchone()

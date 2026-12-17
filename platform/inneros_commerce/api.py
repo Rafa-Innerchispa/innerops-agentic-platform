@@ -87,6 +87,14 @@ def _require_order_access(request: Request, order_id: str, tenant_id: str) -> di
     return order
 
 
+def _stripe_error_status(result: dict[str, Any]) -> int:
+    if result.get("retryable"):
+        return 503
+    if result.get("error") == "idempotency_key_conflict":
+        return 409
+    return 400
+
+
 @router.get("/health")
 def commerce_health() -> dict[str, Any]:
     import os
@@ -220,7 +228,7 @@ def stripe_checkout(body: StripeCheckoutBody, request: Request) -> dict[str, Any
         client_ip=request.client.host if request.client else "unknown",
     )
     if not result.get("ok"):
-        raise HTTPException(status_code=400, detail=result)
+        raise HTTPException(status_code=_stripe_error_status(result), detail=result)
     return result
 
 
@@ -238,7 +246,7 @@ def stripe_payment_link(body: StripePaymentLinkBody, request: Request) -> dict[s
         queue_notification=body.queue_notification,
     )
     if not result.get("ok"):
-        raise HTTPException(status_code=400, detail=result)
+        raise HTTPException(status_code=_stripe_error_status(result), detail=result)
     return result
 
 
@@ -246,6 +254,24 @@ def stripe_payment_link(body: StripePaymentLinkBody, request: Request) -> dict[s
 def pending_payment_deliveries(request: Request, limit: int = 50) -> dict[str, Any]:
     require_ops(request)
     return {"items": get_service().list_pending_payment_deliveries(limit=limit)}
+
+
+@router.get("/admin/transactions")
+def admin_transactions(
+    request: Request, limit: int = 200, order_id: str | None = None
+) -> dict[str, Any]:
+    require_admin(request)
+    svc = get_service()
+    return {
+        "items": svc.list_transactions(limit=limit, order_id=order_id),
+        "summary": svc.transaction_summary(),
+    }
+
+
+@router.get("/admin/subscriptions")
+def admin_subscriptions(request: Request, limit: int = 100) -> dict[str, Any]:
+    require_admin(request)
+    return {"items": get_service().list_subscriptions(limit=limit)}
 
 
 @router.post("/admin/email-outbox/process")
@@ -288,8 +314,11 @@ async def stripe_webhook(
         payload=payload,
         signature_header=stripe_signature,
     )
+    if result.get("pending"):
+        return result
     if not result.get("ok"):
-        raise HTTPException(status_code=400, detail=result)
+        status_code = 503 if result.get("retryable") else 400
+        raise HTTPException(status_code=status_code, detail=result)
     return result
 
 

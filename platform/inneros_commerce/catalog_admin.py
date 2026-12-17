@@ -95,9 +95,6 @@ def validate_offer(item, data):
         raise HTTPException(422, "order_requires_price_and_scope")
     if (data.stripe_test or data.stripe_live) and (not data.order or item.seller_entity != SellerEntity.INNERCHISPA_LLC):
         raise HTTPException(422, "stripe_requires_llc_order")
-    # The current payment engine charges an order once. Never label that a subscription.
-    if (data.stripe_test or data.stripe_live) and data.billing_kind != "one_time":
-        raise HTTPException(422, "recurring_billing_not_yet_supported_use_quote")
     if data.stripe_live and not data.stripe_test:
         raise HTTPException(422, "validate_stripe_test_first")
 

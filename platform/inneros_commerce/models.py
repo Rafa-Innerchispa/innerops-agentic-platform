@@ -101,6 +101,8 @@ class PricedLine:
     unit_price: Decimal
     line_total: Decimal
     title: str
+    billing_kind: str = "one_time"
+    subscription_interval: str | None = None
 
 
 @dataclass

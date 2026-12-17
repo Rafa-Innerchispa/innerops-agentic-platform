@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import inspect
 import json
 import time
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol
 
 import stripe
 
@@ -24,6 +25,9 @@ class CheckoutSessionRequest:
     success_url: str
     cancel_url: str
     metadata: dict[str, str]
+    idempotency_key: str = ""
+    mode: str = "payment"
+    recurring_interval: str | None = None
 
 
 @dataclass
@@ -35,6 +39,9 @@ class VerifiedCheckout:
     order_id: str
     payment_id: str
     seller_entity: str
+    mode: str = "payment"
+    subscription_id: str = ""
+    customer_id: str = ""
 
 
 class StripeTransport(Protocol):
@@ -46,29 +53,96 @@ class StripeTransport(Protocol):
         self, creds: StripeCredentials, session_id: str
     ) -> dict[str, Any]: ...
 
+    def retrieve_payment_intent(
+        self, creds: StripeCredentials, payment_intent_id: str
+    ) -> dict[str, Any]: ...
+
 
 class RealStripeTransport:
-    def create_checkout_session(self, creds: StripeCredentials, params: dict[str, Any]) -> dict[str, Any]:
-        stripe.api_key = creds.secret_key
-        session = stripe.checkout.Session.create(**params)
-        return session if isinstance(session, dict) else session.to_dict()
+    def __init__(self, client_factory: Callable[..., Any] | None = None) -> None:
+        self._client_factory = client_factory
 
-    def create_payment_link(self, creds: StripeCredentials, params: dict[str, Any]) -> dict[str, Any]:
-        stripe.api_key = creds.secret_key
-        link = stripe.PaymentLink.create(**params)
-        return link if isinstance(link, dict) else link.to_dict()
+    def _client(self, creds: StripeCredentials) -> Any:
+        factory = self._client_factory or stripe.StripeClient
+        return factory(api_key=creds.secret_key)
+
+    @staticmethod
+    def _as_dict(obj: Any) -> dict[str, Any]:
+        return obj if isinstance(obj, dict) else obj.to_dict()
+
+    def create_checkout_session(
+        self,
+        creds: StripeCredentials,
+        params: dict[str, Any],
+        *,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        sessions = self._client(creds).checkout.sessions
+        if idempotency_key:
+            session = sessions.create(params, options={"idempotency_key": idempotency_key})
+        else:
+            session = sessions.create(params)
+        return self._as_dict(session)
+
+    def create_payment_link(
+        self,
+        creds: StripeCredentials,
+        params: dict[str, Any],
+        *,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        payment_links = self._client(creds).payment_links
+        if idempotency_key:
+            link = payment_links.create(params, options={"idempotency_key": idempotency_key})
+        else:
+            link = payment_links.create(params)
+        return self._as_dict(link)
 
     def retrieve_checkout_session(
         self, creds: StripeCredentials, session_id: str
     ) -> dict[str, Any]:
-        stripe.api_key = creds.secret_key
-        session = stripe.checkout.Session.retrieve(session_id)
-        return session if isinstance(session, dict) else session.to_dict()
+        session = self._client(creds).checkout.sessions.retrieve(session_id)
+        return self._as_dict(session)
+
+    def retrieve_payment_intent(
+        self, creds: StripeCredentials, payment_intent_id: str
+    ) -> dict[str, Any]:
+        intent = self._client(creds).payment_intents.retrieve(payment_intent_id)
+        return self._as_dict(intent)
+
+
+def _invoke_create(
+    method: Callable[..., dict[str, Any]],
+    creds: StripeCredentials,
+    params: dict[str, Any],
+    idempotency_key: str,
+) -> dict[str, Any]:
+    """Pass idempotency through when supported, keeping older test transports compatible."""
+    if not idempotency_key:
+        return method(creds, params)
+    try:
+        signature = inspect.signature(method)
+    except (TypeError, ValueError):
+        return method(creds, params)
+    accepts_keyword = "idempotency_key" in signature.parameters or any(
+        p.kind == inspect.Parameter.VAR_KEYWORD for p in signature.parameters.values()
+    )
+    if accepts_keyword:
+        return method(creds, params, idempotency_key=idempotency_key)
+    return method(creds, params)
 
 
 class StripeCheckoutProvider:
     def __init__(self, transport: StripeTransport | None = None) -> None:
         self.transport = transport or RealStripeTransport()
+
+    def retrieve_session(self, creds: StripeCredentials, session_id: str) -> dict[str, Any]:
+        return self.transport.retrieve_checkout_session(creds, session_id)
+
+    def retrieve_payment_intent(
+        self, creds: StripeCredentials, payment_intent_id: str
+    ) -> dict[str, Any]:
+        return self.transport.retrieve_payment_intent(creds, payment_intent_id)
 
     def create_session(
         self, creds: StripeCredentials, req: CheckoutSessionRequest
@@ -79,8 +153,18 @@ class StripeCheckoutProvider:
             "payment_id": req.payment_id,
             **req.metadata,
         }
+        mode = "subscription" if req.mode == "subscription" else "payment"
+        price_data: dict[str, Any] = {
+            "currency": req.currency.lower(),
+            "unit_amount": amount_minor,
+            "product_data": {"name": f"Order {req.order_id}"},
+        }
+        if mode == "subscription":
+            if req.recurring_interval not in ("month", "year"):
+                raise ValueError("invalid_recurring_interval")
+            price_data["recurring"] = {"interval": req.recurring_interval}
         params: dict[str, Any] = {
-            "mode": "payment",
+            "mode": mode,
             "customer_email": req.buyer_email,
             "success_url": req.success_url,
             "cancel_url": req.cancel_url,
@@ -88,16 +172,21 @@ class StripeCheckoutProvider:
             "metadata": meta,
             "line_items": [
                 {
-                    "price_data": {
-                        "currency": req.currency.lower(),
-                        "unit_amount": amount_minor,
-                        "product_data": {"name": f"Order {req.order_id}"},
-                    },
+                    "price_data": price_data,
                     "quantity": 1,
                 }
             ],
         }
-        return self.transport.create_checkout_session(creds, params)
+        if mode == "subscription":
+            params["subscription_data"] = {"metadata": meta}
+        else:
+            params["payment_intent_data"] = {"metadata": meta}
+        return _invoke_create(
+            self.transport.create_checkout_session,
+            creds,
+            params,
+            req.idempotency_key,
+        )
 
     def create_payment_link(
         self, creds: StripeCredentials, req: CheckoutSessionRequest
@@ -108,25 +197,42 @@ class StripeCheckoutProvider:
             "payment_id": req.payment_id,
             **req.metadata,
         }
+        mode = "subscription" if req.mode == "subscription" else "payment"
+        price_data: dict[str, Any] = {
+            "currency": req.currency.lower(),
+            "unit_amount": amount_minor,
+            "product_data": {"name": f"Order {req.order_id}"},
+        }
+        if mode == "subscription":
+            if req.recurring_interval not in ("month", "year"):
+                raise ValueError("invalid_recurring_interval")
+            price_data["recurring"] = {"interval": req.recurring_interval}
         params: dict[str, Any] = {
             "metadata": meta,
             "line_items": [
                 {
-                    "price_data": {
-                        "currency": req.currency.lower(),
-                        "unit_amount": amount_minor,
-                        "product_data": {"name": f"Order {req.order_id}"},
-                    },
+                    "price_data": price_data,
                     "quantity": 1,
                 }
             ],
             "after_completion": {"type": "hosted_confirmation"},
         }
-        return self.transport.create_payment_link(creds, params)
+        if mode == "subscription":
+            params["subscription_data"] = {"metadata": meta}
+        else:
+            params["payment_intent_data"] = {"metadata": meta}
+        return _invoke_create(
+            self.transport.create_payment_link,
+            creds,
+            params,
+            req.idempotency_key,
+        )
 
     def verify_webhook(
         self, creds: StripeCredentials, payload: bytes, signature_header: str
     ) -> dict[str, Any]:
+        if not creds.webhook_secret:
+            raise ValueError("webhook_secret_missing")
         event = stripe.Webhook.construct_event(payload, signature_header, creds.webhook_secret)
         return event if isinstance(event, dict) else event.to_dict()
 
@@ -159,6 +265,9 @@ class StripeCheckoutProvider:
             order_id=order_id,
             payment_id=payment_id,
             seller_entity=str(meta.get("seller_entity", "")),
+            mode=str(session.get("mode") or "payment"),
+            subscription_id=str(session.get("subscription") or ""),
+            customer_id=str(session.get("customer") or ""),
         )
 
 

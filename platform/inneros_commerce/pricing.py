@@ -52,6 +52,8 @@ class PricingEngine:
                     unit_price=unit,
                     line_total=total,
                     title=item.title,
+                    billing_kind=item.billing_kind,
+                    subscription_interval=item.subscription_interval,
                 )
             )
         subtotal = quantize_money(sum((p.line_total for p in priced), start=d("0")), currency or "USD")

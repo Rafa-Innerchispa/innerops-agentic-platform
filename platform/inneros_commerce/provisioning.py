@@ -31,6 +31,11 @@ def provision_from_order(
     """Post-payment entitlement handoff to Product Modules registry (no duplicate tenant factory)."""
     seller = str(order.get("seller_entity", ""))
     tenant_id = str(order.get("tenant_id") or TENANT_BY_SELLER.get(seller, ""))
+    # Public storefront buyers are not a product tenant. InnerChispa LLC Stripe
+    # sales settle into the InnerChispa tenant; the buyer's own tenant/profile
+    # is created later by onboarding, never by trusting a browser tenant value.
+    if tenant_id in ("storefront", "buyer_self_service"):
+        tenant_id = TENANT_BY_SELLER.get(seller, tenant_id)
     lines = order.get("lines") or []
     skus = [str(line.get("sku") or line) for line in lines]
     module_ids: list[str] = []
