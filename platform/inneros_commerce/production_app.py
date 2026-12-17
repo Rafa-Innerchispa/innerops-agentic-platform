@@ -22,7 +22,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 _STOREFRONT_DIR = _REPO_ROOT / "deploy" / "commerce-storefront"
 
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
-_READONLY_EXEMPT_POST_PATHS = frozenset({"/api/commerce/finance/quote"})
+_READONLY_EXEMPT_POST_PATHS = frozenset({"/api/commerce/finance/quote", "/api/commerce/stripe/receipt"})
 _STRICT_RATELIMIT_PATHS = (
     "/api/commerce/admin/session",
     "/api/commerce/orders",

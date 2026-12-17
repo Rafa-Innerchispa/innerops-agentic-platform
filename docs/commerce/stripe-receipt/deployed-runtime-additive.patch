@@ -1,0 +1,29 @@
+--- platform/inneros_commerce/api.py
++++ platform/inneros_commerce/api.py
+@@ -223,7 +223,7 @@
+         tenant_id=body.tenant_id,
+         environment=body.environment,
+         idempotency_key=body.idempotency_key,
+-        success_url=body.success_url,
++        success_url=checkout_return_url(body.success_url),
+         cancel_url=body.cancel_url,
+         client_ip=request.client.host if request.client else "unknown",
+     )
+@@ -380,3 +380,6 @@
+ router.include_router(catalog_admin_router)
+ from inneros_commerce.inquiries import router as inquiries_router
+ router.include_router(inquiries_router)
++
++from inneros_commerce.stripe_receipts import router as stripe_receipts_router, checkout_return_url
++router.include_router(stripe_receipts_router)
+--- platform/inneros_commerce/production_app.py
++++ platform/inneros_commerce/production_app.py
+@@ -22,7 +22,7 @@
+ _STOREFRONT_DIR = _REPO_ROOT / "deploy" / "commerce-storefront"
+ 
+ _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+-_READONLY_EXEMPT_POST_PATHS = frozenset({"/api/commerce/finance/quote"})
++_READONLY_EXEMPT_POST_PATHS = frozenset({"/api/commerce/finance/quote", "/api/commerce/stripe/receipt"})
+ _STRICT_RATELIMIT_PATHS = (
+     "/api/commerce/admin/session",
+     "/api/commerce/orders",

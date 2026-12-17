@@ -215,7 +215,7 @@ def stripe_checkout(body: StripeCheckoutBody, request: Request) -> dict[str, Any
         tenant_id=body.tenant_id,
         environment=body.environment,
         idempotency_key=body.idempotency_key,
-        success_url=body.success_url,
+        success_url=checkout_return_url(body.success_url),
         cancel_url=body.cancel_url,
         client_ip=request.client.host if request.client else "unknown",
     )
@@ -355,3 +355,5 @@ from inneros_commerce.second_brain import public_router as second_brain_public_r
 router.include_router(second_brain_public_router)
 from inneros_commerce.second_brain import admin_router as second_brain_admin_router
 router.include_router(second_brain_admin_router)
+from inneros_commerce.stripe_receipts import router as stripe_receipts_router, checkout_return_url
+router.include_router(stripe_receipts_router)
