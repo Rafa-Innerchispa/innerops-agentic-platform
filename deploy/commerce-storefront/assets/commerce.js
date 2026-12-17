@@ -425,7 +425,7 @@
   function mountSecondBrainConfigurator() {
     const box = $("#sb-config-body");
     if (!box) return;
-    api("/second-brain/policy")
+    api("/api/commerce/second-brain/policy")
       .then((policy) => {
         const extras = policy.extras || [];
         box.innerHTML = `<form id="sb-config-form" class="sb-form"><div class="sb-grid"><label>${t("Usuarios", "Users")}<input name="users" type="number" min="1" max="100000" value="1" required></label><label>${t("Modalidad", "Delivery")}<select name="delivery_mode"><option value="remote">${t("Remoto / online", "Remote / online")}</option><option value="onsite">${t("Presencial", "On-site")}</option></select></label><label id="sb-shift-wrap" hidden>${t("Duración presencial", "On-site shift")}<select name="onsite_shift"><option value="half_day">${t("Media jornada (hasta 4 h)", "Half-day (up to 4 h)")}</option><option value="full_day">${t("Jornada completa (hasta 8 h)", "Full-day (up to 8 h)")}</option></select></label><label id="sb-city-wrap" hidden>${t("Ciudad", "City")}<select name="city"><option value="Guayaquil">Guayaquil</option><option value="Samborondón">Samborondón</option><option value="Daule / La Aurora">Daule / La Aurora</option><option value="">${t("Otra ciudad / fuera de zona", "Other city / outside area")}</option></select></label></div><fieldset class="sb-extras"><legend>${t("Extras opcionales (requieren confirmación)", "Optional extras (confirmation required)")}</legend>${extras.map((x) => `<label class="sb-extra"><input type="checkbox" name="extra_${esc(x.id)}"><span>${esc(en && x.label_en ? x.label_en : x.label)} · ${esc(sbMoney(x.from, policy.currency))}${x.to ? "–" + esc(sbMoney(x.to, policy.currency)) : "+"}</span><input name="qty_${esc(x.id)}" type="number" min="1" max="999" value="1" aria-label="${t("Cantidad", "Quantity")}"></label>`).join("")}</fieldset><div id="sb-quote-result" role="status" aria-live="polite"></div><button id="sb-add-quote" type="button" class="button primary" disabled>${t("Añadir esta configuración para cotizar", "Add this configuration to request a quote")} ↗</button></form>`;
@@ -445,7 +445,7 @@
               .filter((x) => form.elements["extra_" + x.id]?.checked)
               .map((x) => ({ id: x.id, quantity: Math.max(1, Number(form.elements["qty_" + x.id]?.value || 1)) })),
           };
-          api("/second-brain/quote", {
+          api("/api/commerce/second-brain/quote", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
