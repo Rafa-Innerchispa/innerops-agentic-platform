@@ -1,0 +1,53 @@
+<svg viewBox="0 0 720 420" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg"><style><![CDATA[
+.ic-scene-float{transform-box:fill-box;transform-origin:center;animation:ic-family-float 7s ease-in-out infinite}
+.ic-scene-float-alt{transform-box:fill-box;transform-origin:center;animation:ic-family-float-alt 8s ease-in-out infinite;animation-delay:-2.6s}
+.ic-scene-flow{animation:ic-family-flow 10s linear infinite}
+@keyframes ic-family-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}
+@keyframes ic-family-float-alt{0%,100%{transform:translateY(3px)}50%{transform:translateY(-5px)}}
+@keyframes ic-family-flow{to{stroke-dashoffset:-180}}
+@media (prefers-reduced-motion:reduce){.ic-scene-float,.ic-scene-float-alt,.ic-scene-flow{animation:none!important}}
+]]></style>
+    <defs>
+      <linearGradient id="family-cloud-glass" x1="0" y1="0" x2="1" y2="1">
+        <stop stop-color="#ffffff" stop-opacity=".52"/><stop offset=".18" stop-color="#2bc9ff" stop-opacity=".86"/><stop offset=".45" stop-color="#2bc9ff" stop-opacity=".42"/><stop offset=".68" stop-color="#8f72ff" stop-opacity=".78"/><stop offset=".88" stop-color="#ff5edb" stop-opacity=".58"/><stop offset="1" stop-color="#ffffff" stop-opacity=".32"/>
+      </linearGradient>
+      <linearGradient id="family-cloud-metal" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#8da6db"/><stop offset=".2" stop-color="#8f72ff" stop-opacity=".92"/><stop offset=".48" stop-color="#253965"/><stop offset=".74" stop-color="#2bc9ff" stop-opacity=".72"/><stop offset="1" stop-color="#121b3e"/></linearGradient>
+      <radialGradient id="family-cloud-bright"><stop stop-color="#ffffff" stop-opacity=".99"/><stop offset=".2" stop-color="#2bc9ff" stop-opacity=".98"/><stop offset=".46" stop-color="#ff5edb" stop-opacity=".78"/><stop offset=".72" stop-color="#8f72ff" stop-opacity=".46"/><stop offset="1" stop-color="#8f72ff" stop-opacity="0"/></radialGradient>
+      <radialGradient id="family-cloud-bath"><stop stop-color="#2bc9ff" stop-opacity=".48"/><stop offset=".34" stop-color="#8f72ff" stop-opacity=".34"/><stop offset=".62" stop-color="#ff5edb" stop-opacity=".2"/><stop offset=".88" stop-color="#4bffe1" stop-opacity=".08"/><stop offset="1" stop-color="#0c101e" stop-opacity="0"/></radialGradient>
+      <radialGradient id="family-cloud-floor"><stop stop-color="#2bc9ff" stop-opacity=".7"/><stop offset=".46" stop-color="#8f72ff" stop-opacity=".48"/><stop offset="1" stop-color="#8f72ff" stop-opacity="0"/></radialGradient>
+      <filter id="family-cloud-glow" x="-150%" y="-150%" width="400%" height="400%"><feGaussianBlur stdDeviation="4.2" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      <filter id="family-cloud-bloom" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.2" result="soft"/><feColorMatrix in="soft" type="saturate" values="1.45" result="vivid"/><feMerge><feMergeNode in="vivid"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    </defs>
+    <rect width="720" height="420" fill="#080b18"/>
+    <ellipse cx="360" cy="235" rx="290" ry="180" fill="url(#family-cloud-bath)"/>
+    <ellipse cx="250" cy="205" rx="190" ry="150" fill="#ff5edb" opacity=".1" filter="url(#family-cloud-glow)"/>
+    <ellipse cx="510" cy="248" rx="175" ry="140" fill="#8f72ff" opacity=".12" filter="url(#family-cloud-glow)"/>
+    <circle cx="94" cy="96" r="2.3" fill="#2bc9ff" opacity="1" filter="url(#family-cloud-glow)"/><circle cx="165" cy="51" r="1.6" fill="#ff5edb" opacity="0.8" filter="url(#family-cloud-glow)"/><circle cx="598" cy="58" r="2.1" fill="#8f72ff" opacity="1" filter="url(#family-cloud-glow)"/><circle cx="640" cy="120" r="1.6" fill="#4bffe1" opacity="0.8" filter="url(#family-cloud-glow)"/><circle cx="86" cy="246" r="1.7" fill="#8f72ff" opacity="1" filter="url(#family-cloud-glow)"/><circle cx="617" cy="302" r="2.1" fill="#2bc9ff" opacity="0.8" filter="url(#family-cloud-glow)"/><circle cx="140" cy="341" r="1.8" fill="#ff5edb" opacity="1" filter="url(#family-cloud-glow)"/><circle cx="540" cy="367" r="1.5" fill="#4bffe1" opacity="0.8" filter="url(#family-cloud-glow)"/><circle cx="257" cy="72" r="1.5" fill="#8f72ff" opacity="1" filter="url(#family-cloud-glow)"/><circle cx="473" cy="74" r="1.8" fill="#2bc9ff" opacity="0.8" filter="url(#family-cloud-glow)"/>
+    <ellipse cx="360" cy="347" rx="238" ry="42" fill="url(#family-cloud-floor)" opacity=".55"/>
+    <ellipse cx="360" cy="347" rx="184" ry="25" fill="#01030a" opacity=".84"/>
+    <path d="m133 326 226-89 228 89-228 72Z" fill="#151f40" stroke="#2bc9ff" stroke-opacity=".48" stroke-width="1.5"/>
+    <path d="m133 326 226 72 228-72v9l-228 72-226-72Z" fill="#080d20" stroke="#8f72ff" stroke-opacity=".52" stroke-width="1.5"/>
+    <g filter="url(#family-cloud-bloom)">
+      <g class="ic-scene-float">
+        <path d="M266 167c-43-2-54-57-19-76 8-43 69-51 90-17 34-21 77-1 78 32 44-5 63 52 21 69H275Z" fill="url(#family-cloud-glass)" stroke="#2bc9ff" stroke-opacity=".98" stroke-width="2.7"/>
+        <path d="M284 150h111" stroke="#2bc9ff" stroke-opacity=".3" stroke-width="2"/>
+      </g>
+      <g class="ic-scene-flow" fill="none" stroke="#2bc9ff" stroke-width="2" stroke-dasharray="5 10">
+        <path d="M319 181v35l-82 47M392 181v35l82 47M355 182v110"/>
+      </g>
+      <g>
+        <path d="m205 220 74-28 49 24-72 30Z" fill="url(#family-cloud-bright)" stroke="#2bc9ff" stroke-opacity=".98" stroke-width="2.7"/>
+        <path d="m205 220 51 26v97l-51-29Z" fill="#182c48" stroke="#2bc9ff" stroke-opacity=".98" stroke-width="2.7"/>
+        <path d="m256 246 72-30v97l-72 30Z" fill="url(#family-cloud-metal)" stroke="#2bc9ff" stroke-opacity=".98" stroke-width="2.7"/>
+        <path d="m405 220 74-28 49 24-72 30Z" fill="url(#family-cloud-bright)" stroke="#2bc9ff" stroke-opacity=".98" stroke-width="2.7"/>
+        <path d="m405 220 51 26v97l-51-29Z" fill="#182c48" stroke="#2bc9ff" stroke-opacity=".98" stroke-width="2.7"/>
+        <path d="m456 246 72-30v97l-72 30Z" fill="url(#family-cloud-metal)" stroke="#2bc9ff" stroke-opacity=".98" stroke-width="2.7"/>
+        <g stroke="#2bc9ff" stroke-width="2" opacity=".7"><path d="m269 267 43-17m-43 37 43-17m-43 37 43-17M469 267l43-17m-43 37 43-17m-43 37 43-17"/></g>
+        <circle cx="274" cy="271" r="6.6000000000000005" fill="#2bc9ff" opacity=".38" filter="url(#family-cloud-glow)"/><circle cx="274" cy="271" r="3" fill="#2bc9ff" filter="url(#family-cloud-glow)"/><circle cx="274" cy="271" r="1" fill="#fff"/><circle cx="274" cy="291" r="6.6000000000000005" fill="#8f72ff" opacity=".38" filter="url(#family-cloud-glow)"/><circle cx="274" cy="291" r="3" fill="#8f72ff" filter="url(#family-cloud-glow)"/><circle cx="274" cy="291" r="1" fill="#fff"/><circle cx="474" cy="271" r="6.6000000000000005" fill="#2bc9ff" opacity=".38" filter="url(#family-cloud-glow)"/><circle cx="474" cy="271" r="3" fill="#2bc9ff" filter="url(#family-cloud-glow)"/><circle cx="474" cy="271" r="1" fill="#fff"/><circle cx="474" cy="291" r="6.6000000000000005" fill="#8f72ff" opacity=".38" filter="url(#family-cloud-glow)"/><circle cx="474" cy="291" r="3" fill="#8f72ff" filter="url(#family-cloud-glow)"/><circle cx="474" cy="291" r="1" fill="#fff"/>
+      </g>
+      <ellipse cx="355" cy="305" rx="28" ry="11" fill="url(#family-cloud-bright)" stroke="#2bc9ff"/>
+      <path d="m352 299 7 6-7 6" fill="none" stroke="#fff" stroke-width="2"/>
+      <path d="M252 108c10-29 46-41 70-23 17-19 47-14 57 8" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="4" stroke-linecap="round"/>
+      <path d="M276 154c22-8 71-8 112 0" fill="none" stroke="#ff5edb" stroke-opacity=".9" stroke-width="3.5" stroke-linecap="round"/>
+      <path d="m263 274 43-18m164 18 44-18" stroke="#ff5edb" stroke-width="4" stroke-linecap="round" opacity=".95"/></g>
+  </svg>

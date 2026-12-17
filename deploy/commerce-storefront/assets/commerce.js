@@ -48,49 +48,49 @@
       "connect",
       "InnerOS Connect",
       t("Tus herramientas. Un mismo flujo.", "Your tools. One connected flow."),
-      "spark.webp",
+      "family-connect.svg?v=20261217-motion",
     ],
     [
       "cloud",
       "Mini Cloud",
       t("Espacio para lo que crece.", "Room for what grows next."),
-      "private-ai.webp",
+      "family-cloud.svg?v=20261217-motion",
     ],
     [
       "creator",
       "CreatorCore",
       t("De la idea a una aplicación.", "From idea to application."),
-      "applications.webp",
+      "family-creator.svg?v=20261217-motion",
     ],
     [
       "web",
       "Web Factory",
       t("Una web que trabaja contigo.", "A website that works with you."),
-      "applications.webp",
+      "family-web.svg?v=20261217-motion",
     ],
     [
       "localai",
       "Local AI",
       t("IA cerca de tus datos.", "AI close to your data."),
-      "private-ai.webp",
+      "family-localai.svg?v=20261217-motion",
     ],
     [
       "academy",
       "AI Business Academy",
       t("Aprende. Aplica. Avanza.", "Learn. Apply. Move forward."),
-      "spark.webp",
+      "family-academy.svg?v=20261217-motion",
     ],
     [
       "equipment",
       t("PC Doctor · Equipos y servicios", "PC Doctor · Equipment & services"),
       t("La base de tu operación.", "The foundation of your operation."),
-      "ecosystem.webp",
+      "family-equipment.svg?v=20261217-motion",
     ],
     [
       "hosting",
       t("Hosting y servicios administrados", "Hosting & managed services"),
       t("Tu presencia, bien acompañada.", "Your presence, well supported."),
-      "private-ai.webp",
+      "family-hosting.svg?v=20261217-motion",
     ],
   ];
   const family = (id) => families.find((f) => f[0] === id) || families[8],
@@ -323,12 +323,9 @@
       .map((f) => discoveryCard(f))
       .join(
         "",
-      )}</div></section><section class="wrap section complementary"><p class="eyebrow">${t("LA BASE TAMBIÉN IMPORTA", "THE FOUNDATION MATTERS TOO")}</p><h2>${t("Servicios que completan tu proyecto.", "Services to complete your project.")}</h2><div class="family-minis">${families
-      .slice(8)
-      .map(
-        (f) =>
-          `<a href="${storyUrl(f[0])}">${icon(f[0])}<strong>${esc(f[1])}</strong><small>${esc(f[2])}</small><b>↗</b></a>`,
-      )
+      )}</div></section><section class="wrap section complementary"><p class="eyebrow">${t("LA BASE TAMBIÉN IMPORTA", "THE FOUNDATION MATTERS TOO")}</p><h2>${t("Servicios que completan tu proyecto.", "Services to complete your project.")}</h2><div class="discovery-grid">${families
+      .slice(8, 10)
+      .map((f) => discoveryCard(f))
       .join("")}</div></section>`;
   }
   function showcase() {
@@ -419,10 +416,6 @@
           (to != null && Number(to) !== Number(from)
             ? " – " + esc(sbMoney(to, q.currency))
             : "");
-    const taxPct = q.tax_rate_percent != null ? String(Number(q.tax_rate_percent)) : "";
-    const totals = q.tax_included
-      ? `<dt>${lang("Total del setup (precio final)", "Setup total (final price)")}</dt><dd><strong>${esc(total)}</strong></dd><dt>${lang("IVA incluido", "VAT included")} (${esc(taxPct)}%)</dt><dd>${range(q.tax_from, q.tax_to)}</dd><dt>${lang("Base sin IVA", "Base before VAT")}</dt><dd>${range(q.subtotal_from, q.subtotal_to)}</dd>`
-      : `<dt>${lang("Subtotal antes de impuestos", "Subtotal before taxes")}</dt><dd>${range(q.subtotal_from, q.subtotal_to)}</dd><dt>${lang("Impuestos", "Taxes")}</dt><dd>${range(q.tax_from, q.tax_to)}${q.tax_configured ? "" : " · " + lang("por confirmar según operación", "to confirm by operation")}</dd><dt>${lang("Total del setup", "Setup total")}</dt><dd><strong>${esc(total)}</strong></dd>`;
     const total =
       q.total_mode === "fixed"
         ? sbMoney(q.total, q.currency)
@@ -431,6 +424,10 @@
           : lang("Desde ", "From ") +
             sbMoney(q.total_from, q.currency) +
             (q.total_to ? " – " + sbMoney(q.total_to, q.currency) : "");
+    const taxPct = q.tax_rate_percent != null ? String(Number(q.tax_rate_percent)) : "";
+    const totals = q.tax_included
+      ? `<dt>${lang("Total del setup (precio final)", "Setup total (final price)")}</dt><dd><strong>${esc(total)}</strong></dd><dt>${lang("IVA incluido", "VAT included")} (${esc(taxPct)}%)</dt><dd>${range(q.tax_from, q.tax_to)}</dd><dt>${lang("Base sin IVA", "Base before VAT")}</dt><dd>${range(q.subtotal_from, q.subtotal_to)}</dd>`
+      : `<dt>${lang("Subtotal antes de impuestos", "Subtotal before taxes")}</dt><dd>${range(q.subtotal_from, q.subtotal_to)}</dd><dt>${lang("Impuestos", "Taxes")}</dt><dd>${range(q.tax_from, q.tax_to)}${q.tax_configured ? "" : " · " + lang("por confirmar según operación", "to confirm by operation")}</dd><dt>${lang("Total del setup", "Setup total")}</dt><dd><strong>${esc(total)}</strong></dd>`;
     return `<div class="sb-result-card"><p class="eyebrow">${esc(q.tier.label_en && en ? q.tier.label_en : q.tier.label)} · ${q.users} ${lang("usuario(s)", "user(s)")}</p><h3>${esc(total)}</h3>${q.requires_confirmation ? `<p class="notice">${lang("Este valor es una referencia desde; requiere confirmación de alcance y disponibilidad.", "This is a starting reference; scope and availability require confirmation.")}</p>` : ""}<ul class="sb-lines">${q.line_items.map((x) => `<li><span>${esc(label(x))}${x.quantity ? ` × ${x.quantity}` : ""}</span><strong>${esc(sbAmount(x, q.currency))}</strong></li>`).join("")}</ul><dl class="sb-totals">${totals}</dl><p class="small muted">${lang("Licencias estimadas del cliente (se pagan directamente; no incluidas en el total): ", "Estimated client subscriptions (paid directly; not included in total): ")}${esc(sbMoney(lic.monthly_min, q.currency))}${lic.monthly_max && Number(lic.monthly_max) !== Number(lic.monthly_min) ? " – " + esc(sbMoney(lic.monthly_max, q.currency)) : ""}${lang(" / mes · ", " / month · ")}${esc(en && lic.label_en ? lic.label_en : lic.label)}.</p><p class="small muted">${esc(en && q.tax_note_en ? q.tax_note_en : q.tax_note || "")}</p>${q.onsite_note ? `<p class="small muted">${esc(en && q.onsite_note_en ? q.onsite_note_en : q.onsite_note)}</p>` : ""}<div class="sb-scope"><div><strong>${lang("Incluye", "Includes")}</strong><ul>${includes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div><div><strong>${lang("No incluye", "Does not include")}</strong><ul>${excludes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div></div><details class="sb-conditions"><summary>${lang("Condiciones de lanzamiento", "Launch conditions")}</summary><ul>${conditions.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details></div>`;
   }
   function mountSecondBrainConfigurator() {
