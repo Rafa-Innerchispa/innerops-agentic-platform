@@ -52,13 +52,16 @@ def test_public_policy_contains_approved_prices_and_no_internal_costs():
     policy = public_policy()
     prices = {tier["id"]: tier["setup_price"] for tier in policy["tiers"]}
     assert prices == {
-        "personal": "149.00",
-        "connected_2_3": "249.00",
-        "connected_4_5": "379.00",
-        "intelligence_6_10": "699.00",
-        "enterprise_11_15": "990.00",
+        "personal": "171.35",
+        "connected_2_3": "286.35",
+        "connected_4_5": "435.85",
+        "intelligence_6_10": "803.85",
+        "enterprise_11_15": "1138.50",
         "enterprise_16_plus": None,
     }
+    assert policy["tax"]["included"] is True
+    assert policy["tax"]["rate"] == "0.15"
+    assert policy["tax"]["configured"] is True
     serialized = json.dumps(policy)
     for private_key in ("direct_cost", "commission_rate", "target_margin", "labor_rate", "min_price_30"):
         assert f'"{private_key}"' not in serialized
@@ -66,13 +69,13 @@ def test_public_policy_contains_approved_prices_and_no_internal_costs():
 
 
 def test_public_quote_tiers_and_onsite_extras():
-    assert public_quote(users=1)["total"] == "149.00"
-    assert public_quote(users=3)["total"] == "249.00"
-    assert public_quote(users=5)["total"] == "379.00"
-    assert public_quote(users=10)["total"] == "699.00"
+    assert public_quote(users=1)["total"] == "171.35"
+    assert public_quote(users=3)["total"] == "286.35"
+    assert public_quote(users=5)["total"] == "435.85"
+    assert public_quote(users=10)["total"] == "803.85"
     enterprise = public_quote(users=11)
     assert enterprise["total_mode"] == "from"
-    assert enterprise["total_from"] == "990.00"
+    assert enterprise["total_from"] == "1138.50"
     assert enterprise["requires_confirmation"] is True
     custom = public_quote(users=16)
     assert custom["total_mode"] == "quote"
@@ -80,36 +83,40 @@ def test_public_quote_tiers_and_onsite_extras():
 
     onsite = public_quote(users=1, delivery_mode="onsite", onsite_shift="half_day", city="Guayaquil")
     assert onsite["subtotal_from"] == "229.00"
-    assert onsite["total_from"] == "229.00"
+    assert onsite["total_from"] == "263.35"
     assert onsite["requires_confirmation"] is True
 
     extra = public_quote(users=1, extras=[{"id": "extra_user", "quantity": 1}])
     assert extra["subtotal_from"] == "214.00"
     assert extra["subtotal_to"] == "244.00"
+    assert extra["total_from"] == "246.10"
+    assert extra["total_to"] == "280.60"
     assert extra["total_mode"] == "from"
     assert "direct_cost" not in json.dumps(extra)
 
 
-def test_public_quote_tax_is_configurable(monkeypatch):
+def test_public_quote_tax_is_included_and_configurable(monkeypatch):
     monkeypatch.setenv("INNEROS_COMMERCE_SECOND_BRAIN_TAX_RATE", "0.15")
     quote = public_quote(users=1)
     assert quote["subtotal"] == "149.00"
     assert quote["tax"] == "22.35"
     assert quote["total"] == "171.35"
     assert quote["tax_configured"] is True
+    assert quote["tax_included"] is True
+    assert quote["tax_rate_percent"] == "15.00"
 
 
 def test_internal_calculator_defaults_and_margin():
     calc = internal_calculator(users=1)
     assert calc["costs"]["direct_cost"] == "90.00"
-    assert calc["profitability"]["contribution"] == "59.00"
-    assert calc["profitability"]["margin_pct"] == "39.60"
+    assert calc["profitability"]["contribution"] == "81.35"
+    assert calc["profitability"]["margin_pct"] == "47.48"
     assert calc["profitability"]["status"] == "ok"
 
     calc3 = internal_calculator(users=3)
     assert calc3["costs"]["direct_cost"] == "159.00"
-    assert calc3["profitability"]["contribution"] == "90.00"
-    assert calc3["profitability"]["margin_pct"] == "36.14"
+    assert calc3["profitability"]["contribution"] == "127.35"
+    assert calc3["profitability"]["margin_pct"] == "44.47"
 
     stressed = internal_calculator(
         users=1,
@@ -137,7 +144,7 @@ def test_second_brain_api_public_and_admin_boundaries(client):
     assert "direct_cost" not in policy.text
     quote = http.post("/api/commerce/second-brain/quote", json={"users": 4, "delivery_mode": "remote"})
     assert quote.status_code == 200
-    assert quote.json()["total"] == "379.00"
+    assert quote.json()["total"] == "435.85"
     assert "direct_cost" not in quote.text
 
     assert http.post("/api/commerce/admin/second-brain/calculator", json={"users": 1}).status_code == 401
@@ -147,7 +154,7 @@ def test_second_brain_api_public_and_admin_boundaries(client):
         headers={"X-InnerOS-Commerce-Admin": ADMIN},
     )
     assert calc.status_code == 200
-    assert calc.json()["profitability"]["margin_pct"] == "39.60"
+    assert calc.json()["profitability"]["margin_pct"] == "47.48"
     admin_policy = http.get(
         "/api/commerce/admin/second-brain/policy",
         headers={"X-InnerOS-Commerce-Admin": ADMIN},
@@ -173,7 +180,7 @@ def test_launch_skus_reuse_commerce_quote_engine(client):
     http, svc = client
     item = svc.catalog.get("SKU-SB-SETUP-1")
     assert item is not None
-    assert item.unit_price == Decimal("149.00")
+    assert item.unit_price == Decimal("171.35")
     perms = permissions_for_item(item)
     assert perms["can_publish"] and perms["can_request_quote"] and perms["can_place_order"]
     assert not perms["can_checkout_test"] and not perms["can_checkout_live"]
@@ -195,7 +202,7 @@ def test_launch_skus_reuse_commerce_quote_engine(client):
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["ok"] is True
-    assert body["quote"]["lines"][0]["unit_price"] == "149.00"
+    assert body["quote"]["lines"][0]["unit_price"] == "171.35"
 
 
 def test_admin_panel_cookie_session_can_use_calculator(client):

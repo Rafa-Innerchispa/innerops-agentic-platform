@@ -1,5 +1,5 @@
 {
-  "policy_version": "second-brain-launch-2026-12-16-v1",
+  "policy_version": "second-brain-launch-2026-12-16-v2",
   "approved_at": "2026-12-16",
   "status": "approved_launch",
   "title": "InnerOS Second Brain — Setup",
@@ -17,7 +17,7 @@
       "plan": "Personal",
       "min_users": 1,
       "max_users": 1,
-      "setup_price": "149.00",
+      "setup_price": "171.35",
       "price_mode": "fixed",
       "sku": "SKU-SB-SETUP-1",
       "requires_confirmation": false,
@@ -57,7 +57,7 @@
       "plan": "Connected",
       "min_users": 2,
       "max_users": 3,
-      "setup_price": "249.00",
+      "setup_price": "286.35",
       "price_mode": "fixed",
       "sku": "SKU-SB-SETUP-2-3",
       "requires_confirmation": false,
@@ -97,7 +97,7 @@
       "plan": "Connected",
       "min_users": 4,
       "max_users": 5,
-      "setup_price": "379.00",
+      "setup_price": "435.85",
       "price_mode": "fixed",
       "sku": "SKU-SB-SETUP-4-5",
       "requires_confirmation": false,
@@ -137,7 +137,7 @@
       "plan": "Intelligence",
       "min_users": 6,
       "max_users": 10,
-      "setup_price": "699.00",
+      "setup_price": "803.85",
       "price_mode": "fixed",
       "sku": "SKU-SB-SETUP-6-10",
       "requires_confirmation": false,
@@ -177,19 +177,19 @@
       "plan": "Enterprise",
       "min_users": 11,
       "max_users": 15,
-      "setup_price": "990.00",
+      "setup_price": "1138.50",
       "price_mode": "from",
       "sku": "SKU-SB-SETUP-11-15",
       "requires_confirmation": true,
       "includes": [
         "Definición de alcance, permisos, usuarios, capacitación y fuentes antes de confirmar",
         "Implementación estándar para organización",
-        "Precio de lanzamiento desde USD 990 según alcance"
+        "Precio de lanzamiento desde USD 1,138.50 según alcance"
       ],
       "includes_en": [
         "Scope, permissions, users, training and sources defined before confirmation",
         "Standard organizational implementation",
-        "Launch price from USD 990 depending on scope"
+        "Launch price from USD 1,138.50 depending on scope"
       ],
       "excludes": [
         "Licencias de ChatGPT y Notion",
@@ -239,19 +239,31 @@
     "half_day": {
       "label": "Media jornada adicional (hasta 4 h)",
       "label_en": "Additional half-day (up to 4 h)",
-      "from": "70.00"
+      "from": "80.50"
     },
     "full_day": {
       "label": "Jornada completa adicional (hasta 8 h)",
       "label_en": "Additional full-day (up to 8 h)",
-      "from": "140.00"
+      "from": "161.00"
     },
     "note": "Confirmar agenda, alcance y traslado antes de pagar. No sumar una visita completa si sustituye horas remotas incluidas.",
     "note_en": "Confirm schedule, scope and travel before payment. Do not add a full visit when it replaces included remote hours.",
     "travel": [
-      {"city": "Guayaquil", "min": "10.00", "max": "15.00"},
-      {"city": "Samborondón", "min": "15.00", "max": "25.00"},
-      {"city": "Daule / La Aurora", "min": "15.00", "max": "30.00"}
+      {
+        "city": "Guayaquil",
+        "min": "11.50",
+        "max": "17.25"
+      },
+      {
+        "city": "Samborondón",
+        "min": "17.25",
+        "max": "28.75"
+      },
+      {
+        "city": "Daule / La Aurora",
+        "min": "17.25",
+        "max": "34.50"
+      }
     ],
     "outside_city_note": "Fuera de zona: traslado por confirmar.",
     "outside_city_note_en": "Outside service area: travel to be confirmed."
@@ -263,8 +275,8 @@
       "label_en": "Additional user",
       "unit": "usuario",
       "unit_en": "user",
-      "from": "65.00",
-      "to": "95.00",
+      "from": "74.75",
+      "to": "109.25",
       "note": "Solo si no cambia el tramo de usuarios.",
       "note_en": "Only when it does not change the user tier."
     },
@@ -274,8 +286,8 @@
       "label_en": "Additional standard source",
       "unit": "fuente",
       "unit_en": "source",
-      "from": "35.00",
-      "to": "60.00",
+      "from": "40.25",
+      "to": "69.00",
       "note": "Sujeta a disponibilidad del conector y permisos.",
       "note_en": "Subject to connector availability and permissions."
     },
@@ -285,10 +297,10 @@
       "label_en": "Additional integration",
       "unit": "integración",
       "unit_en": "integration",
-      "from": "150.00",
+      "from": "172.50",
       "to": null,
-      "note": "Desde USD 150; requiere confirmación técnica.",
-      "note_en": "From USD 150; technical confirmation required."
+      "note": "Desde USD 172.50; requiere confirmación técnica.",
+      "note_en": "From USD 172.50; technical confirmation required."
     },
     {
       "id": "migration_hour",
@@ -296,8 +308,8 @@
       "label_en": "Information migration",
       "unit": "hora",
       "unit_en": "hour",
-      "from": "25.00",
-      "to": "40.00",
+      "from": "28.75",
+      "to": "46.00",
       "note": "Por hora; alcance y volumen por confirmar.",
       "note_en": "Per hour; scope and volume to confirm."
     },
@@ -307,8 +319,8 @@
       "label_en": "Additional individual training",
       "unit": "hora",
       "unit_en": "hour",
-      "from": "30.00",
-      "to": "45.00",
+      "from": "34.50",
+      "to": "51.75",
       "note": "Por hora.",
       "note_en": "Per hour."
     },
@@ -318,8 +330,8 @@
       "label_en": "Additional remote group training (2 h)",
       "unit": "sesión",
       "unit_en": "session",
-      "from": "90.00",
-      "to": "150.00",
+      "from": "103.50",
+      "to": "172.50",
       "note": "Grupo remoto de 2 horas.",
       "note_en": "Remote 2-hour group session."
     }
@@ -355,8 +367,11 @@
     }
   },
   "tax": {
-    "default_rate": "0.00",
-    "note": "Precios antes de impuestos. La tasa aplicable se confirma según vendedor y operación; no se incluye en el setup ninguna licencia de terceros."
+    "default_rate": "0.15",
+    "included": true,
+    "configured_by_default": true,
+    "note": "Precios finales con IVA incluido (15%). En ventas internacionales el precio final se mantiene; el tratamiento tributario se confirma según jurisdicción. No se incluye ninguna licencia de terceros.",
+    "note_en": "Final prices include 15% VAT. For international sales the final price remains; tax treatment is confirmed by jurisdiction. No third-party licenses are included."
   },
   "conditions": [
     "Precio de lanzamiento aprobado; no se aumenta automáticamente.",
@@ -364,7 +379,8 @@
     "El cliente paga directamente sus licencias de ChatGPT y Notion; no se incluyen en el checkout.",
     "Cada persona debe tener su propia cuenta o puesto; no se comparte un login para separar permisos.",
     "Conectores sujetos a plan, disponibilidad y autorización; verificar permisos positivos y negativos antes de entregar.",
-    "Extras variables requieren confirmación antes del pago."
+    "Extras variables requieren confirmación antes del pago.",
+    "Los precios publicados son finales con IVA incluido; en ventas internacionales se mantiene el precio final y se aplica el tratamiento tributario de la jurisdicción."
   ],
   "conditions_en": [
     "Approved launch price; it does not increase automatically.",
@@ -372,6 +388,8 @@
     "The client pays ChatGPT and Notion subscriptions directly; they are not included in checkout.",
     "Each person needs their own account or seat; do not share one login to separate permissions.",
     "Connectors depend on plan, availability and authorization; verify positive and negative permissions before delivery.",
-    "Variable extras require confirmation before payment."
-  ]
+    "Variable extras require confirmation before payment.",
+    "Published prices are final and include VAT; for international sales the final price remains and the tax treatment of the jurisdiction applies."
+  ],
+  "price_revision": "iva-included-final-2026-12-16"
 }

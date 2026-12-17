@@ -1,5 +1,5 @@
 {
-  "policy_version": "second-brain-launch-2026-12-16-v1",
+  "policy_version": "second-brain-launch-2026-12-16-v2",
   "currency": "USD",
   "status": "approved_launch",
   "approved_by": "Rafael",
@@ -19,7 +19,7 @@
       "id": "personal",
       "min_users": 1,
       "max_users": 1,
-      "launch_price": "149.00",
+      "launch_price": "171.35",
       "regular_min": "199.00",
       "regular_max": "249.00",
       "special_min": "299.00",
@@ -33,7 +33,7 @@
       "id": "connected_2_3",
       "min_users": 2,
       "max_users": 3,
-      "launch_price": "249.00",
+      "launch_price": "286.35",
       "regular_min": "349.00",
       "regular_max": "449.00",
       "special_min": "500.00",
@@ -47,7 +47,7 @@
       "id": "connected_4_5",
       "min_users": 4,
       "max_users": 5,
-      "launch_price": "379.00",
+      "launch_price": "435.85",
       "regular_min": "549.00",
       "regular_max": "699.00",
       "special_min": "800.00",
@@ -61,7 +61,7 @@
       "id": "intelligence_6_10",
       "min_users": 6,
       "max_users": 10,
-      "launch_price": "699.00",
+      "launch_price": "803.85",
       "regular_min": "990.00",
       "regular_max": "1250.00",
       "special_min": "1400.00",
@@ -75,7 +75,7 @@
       "id": "enterprise_11_15",
       "min_users": 11,
       "max_users": 15,
-      "launch_price": "990.00",
+      "launch_price": "1138.50",
       "regular_min": "1390.00",
       "regular_max": "1790.00",
       "special_min": "2000.00",
@@ -104,6 +104,7 @@
     "INTERNO / NO PUBLICAR. Tarifa cargada provisional USD 16/h y extras por proyecto son supuestos piloto; pueden subestimar el costo.",
     "Costos directos de referencia: 90/159/244/414/589. No equivalen a utilidad neta.",
     "Precios regulares y altos son referencias futuras; no son aumentos automáticos autorizados.",
-    "Renta real, horas facturables, nómina, comisión, pasarela, garantía y gastos por zona deben completarse con datos reales. 0 significa no incorporado aún."
+    "Renta real, horas facturables, nómina, comisión, pasarela, garantía y gastos por zona deben completarse con datos reales. 0 significa no incorporado aún.",
+    "Los precios de lanzamiento publicados son finales con IVA incluido (15%). En ventas internacionales no se remite IVA local, por lo que el margen puede ser mayor; validar tratamiento tributario por jurisdicción."
   ]
 }

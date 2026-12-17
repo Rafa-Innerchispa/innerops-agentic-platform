@@ -1,5 +1,5 @@
 {
-  "catalog_version": "second-brain-launch-2026-12-16-v1",
+  "catalog_version": "second-brain-launch-2026-12-16-v2",
   "project": "InnerOS Second Brain — approved launch offers",
   "note": "Approved launch setup SKUs. Public prices only; internal costs stay in second_brain_internal_v1.json and are never exposed by the public API.",
   "items": [
@@ -10,7 +10,7 @@
       "entidad_confirmada": true,
       "tipo": "one_time",
       "billing_kind": "one_time",
-      "precio_publicado": 149.00,
+      "precio_publicado": 171.35,
       "moneda": "USD",
       "estado": "aprobado",
       "price_tbd": false,
@@ -40,13 +40,16 @@
         "Hardware, desarrollo personalizado e integraciones no homologadas",
         "Soporte continuo"
       ],
-      "provisioning": {"flujo_propuesto": "setup remoto guiado; sin activación automática", "auto_activate": false},
+      "provisioning": {
+        "flujo_propuesto": "setup remoto guiado; sin activación automática",
+        "auto_activate": false
+      },
       "página_web": "innerchispa.us/commerce",
       "fuente_notion": "https://app.notion.com/p/438cb2deeb0f817ebdb6d5644a1e6289",
       "prioridad": "P0",
       "notas_videos/marketing": "Second Brain Personal — 1 usuario",
       "origen": "approved_launch_2026_12_16",
-      "impuestos": "base_sin_IVA; confirmar regla vigente",
+      "impuestos": "IVA incluido; precio final",
       "marca_comercial": "InnerChispa/InnerOS"
     },
     {
@@ -56,7 +59,7 @@
       "entidad_confirmada": true,
       "tipo": "one_time",
       "billing_kind": "one_time",
-      "precio_publicado": 249.00,
+      "precio_publicado": 286.35,
       "moneda": "USD",
       "estado": "aprobado",
       "price_tbd": false,
@@ -86,13 +89,16 @@
         "Hardware, desarrollo personalizado e integraciones no homologadas",
         "Soporte continuo"
       ],
-      "provisioning": {"flujo_propuesto": "setup remoto guiado; sin activación automática", "auto_activate": false},
+      "provisioning": {
+        "flujo_propuesto": "setup remoto guiado; sin activación automática",
+        "auto_activate": false
+      },
       "página_web": "innerchispa.us/commerce",
       "fuente_notion": "https://app.notion.com/p/438cb2deeb0f817ebdb6d5644a1e6289",
       "prioridad": "P0",
       "notas_videos/marketing": "Second Brain Connected — 2 a 3 usuarios",
       "origen": "approved_launch_2026_12_16",
-      "impuestos": "base_sin_IVA; confirmar regla vigente",
+      "impuestos": "IVA incluido; precio final",
       "marca_comercial": "InnerChispa/InnerOS"
     },
     {
@@ -102,7 +108,7 @@
       "entidad_confirmada": true,
       "tipo": "one_time",
       "billing_kind": "one_time",
-      "precio_publicado": 379.00,
+      "precio_publicado": 435.85,
       "moneda": "USD",
       "estado": "aprobado",
       "price_tbd": false,
@@ -132,13 +138,16 @@
         "Hardware, desarrollo personalizado e integraciones no homologadas",
         "Soporte continuo"
       ],
-      "provisioning": {"flujo_propuesto": "setup remoto guiado; sin activación automática", "auto_activate": false},
+      "provisioning": {
+        "flujo_propuesto": "setup remoto guiado; sin activación automática",
+        "auto_activate": false
+      },
       "página_web": "innerchispa.us/commerce",
       "fuente_notion": "https://app.notion.com/p/438cb2deeb0f817ebdb6d5644a1e6289",
       "prioridad": "P0",
       "notas_videos/marketing": "Second Brain Connected — 4 a 5 usuarios",
       "origen": "approved_launch_2026_12_16",
-      "impuestos": "base_sin_IVA; confirmar regla vigente",
+      "impuestos": "IVA incluido; precio final",
       "marca_comercial": "InnerChispa/InnerOS"
     },
     {
@@ -148,7 +157,7 @@
       "entidad_confirmada": true,
       "tipo": "one_time",
       "billing_kind": "one_time",
-      "precio_publicado": 699.00,
+      "precio_publicado": 803.85,
       "moneda": "USD",
       "estado": "aprobado",
       "price_tbd": false,
@@ -178,23 +187,26 @@
         "Hardware, desarrollo personalizado e integraciones no homologadas",
         "Soporte continuo"
       ],
-      "provisioning": {"flujo_propuesto": "setup remoto guiado; sin activación automática", "auto_activate": false},
+      "provisioning": {
+        "flujo_propuesto": "setup remoto guiado; sin activación automática",
+        "auto_activate": false
+      },
       "página_web": "innerchispa.us/commerce",
       "fuente_notion": "https://app.notion.com/p/438cb2deeb0f817ebdb6d5644a1e6289",
       "prioridad": "P0",
       "notas_videos/marketing": "Second Brain Intelligence — 6 a 10 usuarios",
       "origen": "approved_launch_2026_12_16",
-      "impuestos": "base_sin_IVA; confirmar regla vigente",
+      "impuestos": "IVA incluido; precio final",
       "marca_comercial": "InnerChispa/InnerOS"
     },
     {
       "sku_id": "SKU-SB-SETUP-11-15",
-      "nombre_comercial": "Second Brain Setup — Empresa (11 a 15 usuarios, desde 990)",
+      "nombre_comercial": "Second Brain Setup — Empresa (11 a 15 usuarios, desde 1,138.50)",
       "entidad_vendedora": "ent_innerchispa",
       "entidad_confirmada": true,
       "tipo": "one_time",
       "billing_kind": "one_time",
-      "precio_publicado": 990.00,
+      "precio_publicado": 1138.5,
       "moneda": "USD",
       "estado": "aprobado",
       "price_tbd": false,
@@ -213,7 +225,7 @@
       "qué_incluye": [
         "Definición de alcance, permisos, usuarios, capacitación y fuentes antes de confirmar",
         "Implementación estándar para organización",
-        "Precio de lanzamiento desde USD 990 según alcance"
+        "Precio de lanzamiento desde USD 1,138.50 según alcance"
       ],
       "qué_NO_incluye": [
         "Licencias de ChatGPT y Notion",
@@ -221,13 +233,16 @@
         "Hardware, desarrollo personalizado e integraciones no homologadas",
         "Soporte continuo"
       ],
-      "provisioning": {"flujo_propuesto": "cotización y confirmación de alcance; sin activación automática", "auto_activate": false},
+      "provisioning": {
+        "flujo_propuesto": "cotización y confirmación de alcance; sin activación automática",
+        "auto_activate": false
+      },
       "página_web": "innerchispa.us/commerce",
       "fuente_notion": "https://app.notion.com/p/438cb2deeb0f817ebdb6d5644a1e6289",
       "prioridad": "P0",
-      "notas_videos/marketing": "Second Brain Empresa — 11 a 15 usuarios, desde 990",
+      "notas_videos/marketing": "Second Brain Empresa — 11 a 15 usuarios, desde 1,138.50",
       "origen": "approved_launch_2026_12_16",
-      "impuestos": "base_sin_IVA; confirmar regla vigente",
+      "impuestos": "IVA incluido; precio final",
       "marca_comercial": "InnerChispa/InnerOS"
     },
     {
@@ -262,13 +277,16 @@
         "Licencias de ChatGPT y Notion",
         "Hardware, desarrollo personalizado e integraciones no homologadas"
       ],
-      "provisioning": {"flujo_propuesto": "cotización personalizada; sin activación automática", "auto_activate": false},
+      "provisioning": {
+        "flujo_propuesto": "cotización personalizada; sin activación automática",
+        "auto_activate": false
+      },
       "página_web": "innerchispa.us/commerce",
       "fuente_notion": "https://app.notion.com/p/438cb2deeb0f817ebdb6d5644a1e6289",
       "prioridad": "P0",
       "notas_videos/marketing": "Second Brain Empresa — más de 15 usuarios, cotizar",
       "origen": "approved_launch_2026_12_16",
-      "impuestos": "base_sin_IVA; confirmar regla vigente",
+      "impuestos": "IVA incluido; precio final",
       "marca_comercial": "InnerChispa/InnerOS"
     }
   ]

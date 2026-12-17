@@ -38,7 +38,7 @@ def receipt_client(tmp_path, monkeypatch):
         svc.store.create_payment(conn, {
             "payment_id":"pay_receipt_test", "order_id":order["order_id"],
             "provider":"stripe", "environment":"test", "status":"pending",
-            "expected_amount":"149.00", "expected_currency":"USD",
+            "expected_amount":"171.35", "expected_currency":"USD",
             "idempotency_key":"receipt-test", "created_at":now,"updated_at":now,
         })
         svc.store.update_payment_status(conn, "pay_receipt_test", PaymentStatus.PENDING, provider_ref=sid)
@@ -54,7 +54,7 @@ def test_receipt_recovers_without_browser_storage(receipt_client):
     r = client.post("/api/commerce/stripe/receipt", json={"session_id":sid})
     assert r.status_code == 200
     d = r.json()
-    assert d["total"] == "149.00" and d["payment_status"] == "paid"
+    assert d["total"] == "171.35" and d["payment_status"] == "paid"
     assert d["order_id"] == oid and d["sandbox"] is True
     assert d["implementation_status"] == "to_coordinate"
     assert d["lines"][0]["sku"] == "SKU-SB-SETUP-1"

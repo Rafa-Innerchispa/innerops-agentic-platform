@@ -58,7 +58,7 @@ def _merge_launch_catalog(items: dict[str, CatalogItem], meta: dict) -> tuple[di
         extra, _ = load_catalog_file(_SECOND_BRAIN_LAUNCH_PATH)
         items.update(extra)
         meta = dict(meta)
-        meta["launch_policy_version"] = "second-brain-launch-2026-12-16-v1"
+        meta["launch_policy_version"] = "second-brain-launch-2026-12-16-v2"
     return items, meta
 
 

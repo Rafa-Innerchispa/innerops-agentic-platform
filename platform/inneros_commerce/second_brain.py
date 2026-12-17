@@ -48,7 +48,7 @@ def _configured_tax_rate(policy: dict[str, Any]) -> tuple[Decimal, bool]:
     default = d((policy.get("tax") or {}).get("default_rate", "0.00"))
     raw = os.environ.get("INNEROS_COMMERCE_SECOND_BRAIN_TAX_RATE", "").strip()
     if not raw:
-        return default, False
+        return default, bool((policy.get("tax") or {}).get("configured_by_default", False))
     try:
         rate = d(raw)
         if Decimal("0") <= rate <= Decimal("1"):
@@ -251,10 +251,39 @@ def public_quote(
             subtotal_to = None
 
     rate, tax_configured = _configured_tax_rate(policy)
-    tax_from = quantize_money(subtotal_from * rate) if subtotal_from is not None else None
-    tax_to = quantize_money(subtotal_to * rate) if subtotal_to is not None else None
-    total_from = quantize_money(subtotal_from + tax_from) if subtotal_from is not None and tax_from is not None else None
-    total_to = quantize_money(subtotal_to + tax_to) if subtotal_to is not None and tax_to is not None else None
+    tax_included = bool((policy.get("tax") or {}).get("included"))
+    gross_from = subtotal_from
+    gross_to = subtotal_to
+    if tax_included:
+        net_from = (
+            quantize_money(gross_from / (Decimal("1") + rate))
+            if gross_from is not None
+            else None
+        )
+        net_to = (
+            quantize_money(gross_to / (Decimal("1") + rate))
+            if gross_to is not None
+            else None
+        )
+        tax_from = (
+            quantize_money(gross_from - net_from)
+            if gross_from is not None and net_from is not None
+            else None
+        )
+        tax_to = (
+            quantize_money(gross_to - net_to)
+            if gross_to is not None and net_to is not None
+            else None
+        )
+        subtotal_from = net_from
+        subtotal_to = net_to
+        total_from = gross_from
+        total_to = gross_to
+    else:
+        tax_from = quantize_money(subtotal_from * rate) if subtotal_from is not None else None
+        tax_to = quantize_money(subtotal_to * rate) if subtotal_to is not None else None
+        total_from = quantize_money(subtotal_from + tax_from) if subtotal_from is not None and tax_from is not None else None
+        total_to = quantize_money(subtotal_to + tax_to) if subtotal_to is not None and tax_to is not None else None
     if subtotal_from is None:
         total_mode = "quote"
     elif requires_confirmation or subtotal_to is None or subtotal_to != subtotal_from:
@@ -290,7 +319,9 @@ def public_quote(
         "subtotal_from": str(subtotal_from) if subtotal_from is not None else None,
         "subtotal_to": str(subtotal_to) if subtotal_to is not None else None,
         "tax_rate": str(rate),
+        "tax_rate_percent": str(quantize_money(rate * Decimal("100"))),
         "tax_configured": tax_configured,
+        "tax_included": tax_included,
         "tax": str(tax_from) if tax_from is not None and tax_to == tax_from else None,
         "tax_from": str(tax_from) if tax_from is not None else None,
         "tax_to": str(tax_to) if tax_to is not None else None,
@@ -308,6 +339,7 @@ def public_quote(
         "conditions_en": policy.get("conditions_en", []),
         "selected_extras": selected_extras,
         "tax_note": (policy.get("tax") or {}).get("note", ""),
+        "tax_note_en": (policy.get("tax") or {}).get("note_en", ""),
         "onsite_note": policy.get("onsite", {}).get("note", ""),
         "onsite_note_en": policy.get("onsite", {}).get("note_en", ""),
     }
