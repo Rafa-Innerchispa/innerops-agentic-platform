@@ -34,3 +34,35 @@ def test_every_storefront_page_uses_current_commerce_js_version():
             referenced.append(page)
             assert matches == [version], (page, matches, version)
     assert len(referenced) == 18
+
+
+def test_every_storefront_page_uses_current_products_js_version():
+    products = STORE / "assets" / "products.js"
+    version = hashlib.sha256(products.read_bytes()).hexdigest()[:12]
+    pattern = re.compile(r"products\.js\?v=([A-Za-z0-9_-]+)")
+    pages = sorted(STORE.rglob("*.html"))
+    referenced = []
+    for page in pages:
+        matches = pattern.findall(page.read_text(encoding="utf-8"))
+        if matches:
+            referenced.append(page)
+            assert matches == [version], (page, matches, version)
+    assert len(referenced) == 18
+
+
+def test_pcdoctor_summary_routes_to_real_pcdoctor_site():
+    products = (STORE / "assets" / "products.js").read_text(encoding="utf-8")
+    commerce = (STORE / "assets" / "commerce.js").read_text(encoding="utf-8")
+    assert 'primaryHref: t("https://pcdoctor.ai/", "https://pcdoctor.ai/en/")' in products
+    assert 'primaryLabel: t("Entrar a PC Doctor", "Enter PC Doctor")' in products
+    assert 'secondaryHref: "#next-step"' in products
+    assert 'secondaryLabel: t("Solicitar diagnóstico", "Request an assessment")' in products
+    for phrase in (
+        "Servidores e IA privada",
+        "Seguridad y operación conectada",
+        "Redes, instalación y soporte",
+        "La contratación se coordina directamente con PC Doctor.",
+    ):
+        assert phrase in products
+    assert 't("PC Doctor · Servicios técnicos", "PC Doctor · Technical services")' in commerce
+    assert 'd.primaryHref || "#next-step"' in commerce

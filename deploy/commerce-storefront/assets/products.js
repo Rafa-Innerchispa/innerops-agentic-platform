@@ -421,56 +421,55 @@ window.COMMERCE_STORIES = (t) => ({
   },
   equipment: {
     headline: t(
-      "La tecnología tiene que funcionar en el mundo real.",
-      "Technology has to work in the real world.",
+      "Infraestructura y soporte técnico para operaciones reales.",
+      "Infrastructure and technical support for real operations.",
     ),
     intro: t(
-      "PC Doctor reúne equipos, instalación y servicio técnico para conectar y sostener tu operación. De la red y el servidor a los accesos y las cámaras, con un alcance definido.",
-      "PC Doctor brings together equipment, installation and technical service to connect and support your operation. From networks and servers to access systems and cameras, with a defined scope.",
+      "PC Doctor es el área de infraestructura y servicios técnicos: instala servidores e IA privada y conecta cámaras, accesos, barreras, redes y automatización. También diagnostica, recupera y da mantenimiento a la operación.",
+      "PC Doctor is the infrastructure and technical services arm: it installs private AI servers and connects cameras, access control, barriers, networks and automation. It also diagnoses, recovers and maintains operations.",
     ),
     audience: t(
-      "Para empresas que necesitan instalar, recuperar o mantener infraestructura.",
-      "For businesses that need to install, restore or maintain infrastructure.",
+      "Para edificios, urbanizaciones y empresas que necesitan instalar, recuperar o mantener infraestructura crítica.",
+      "For buildings, communities and companies that need to install, recover or maintain critical infrastructure.",
     ),
     benefits: [
       [
-        t("Entiende lo que tienes", "Understand what you have"),
+        t("Servidores e IA privada", "Servers and private AI"),
         t(
-          "Revisión de necesidades, equipos y estado de la instalación.",
-          "Review needs, equipment and the condition of the installation.",
+          "Infraestructura local, almacenamiento, redes y modelos dimensionados según el uso real.",
+          "Local infrastructure, storage, networking and models sized for the actual workload.",
         ),
       ],
       [
-        t("Interviene con un plan", "Work from a plan"),
+        t("Seguridad y operación conectada", "Connected security and operations"),
         t(
-          "Equipos y trabajos elegidos según el diagnóstico.",
-          "Equipment and work selected according to the assessment.",
+          "CCTV y grabadores, control de acceso, barreras, monitoreo y automatización.",
+          "CCTV and recorders, access control, barriers, monitoring and automation.",
         ),
       ],
       [
-        t("Deja una base clara", "Leave a clear foundation"),
+        t("Redes, instalación y soporte", "Networks, installation and support"),
         t(
-          "Pruebas y documentación según el servicio contratado.",
-          "Testing and documentation according to the contracted service.",
+          "Fibra, switches, racks, energía, diagnóstico, mantenimiento y recuperación.",
+          "Fiber, switches, racks, power, diagnosis, maintenance and recovery.",
         ),
       ],
     ],
     example: t(
-      "Una instalación falla de forma intermitente. Revisamos la cadena completa antes de recomendar qué reparar, reemplazar o configurar.",
-      "An installation fails intermittently. Review the complete system before recommending what to repair, replace or configure.",
+      "En un edificio conviven cámaras, grabadores, accesos, barreras, red y energía. PC Doctor revisa la cadena completa antes de recomendar qué reparar, reemplazar o integrar.",
+      "Cameras, recorders, access control, barriers, network and power all coexist in a building. PC Doctor reviews the complete chain before recommending what to repair, replace or integrate.",
     ),
     scope: t(
-      "Ubicación, visita, hardware, obra y mantenimiento se cotizan según el caso. La cobertura presencial depende del país y la disponibilidad.",
-      "Location, visits, hardware, installation work and maintenance are quoted per case. On-site coverage depends on country and availability.",
+      "Cobertura presencial, visita, servidores, equipos, obra y mantenimiento se cotizan según ubicación y diagnóstico. La contratación se coordina directamente con PC Doctor.",
+      "On-site coverage, visits, servers, equipment, installation work and maintenance are quoted according to location and diagnosis. Contracting is coordinated directly with PC Doctor.",
     ),
-    source: "https://pcdoctor.ai/connected-security.html",
-    sourceLabel: t(
-      "Conocer la experiencia de PC Doctor",
-      "Discover PC Doctor’s experience",
-    ),
+    primaryHref: t("https://pcdoctor.ai/", "https://pcdoctor.ai/en/"),
+    primaryLabel: t("Entrar a PC Doctor", "Enter PC Doctor"),
+    secondaryHref: "#next-step",
+    secondaryLabel: t("Solicitar diagnóstico", "Request an assessment"),
     next: t(
-      "Cuéntanos qué necesita volver a funcionar.",
-      "Tell us what needs to work again.",
+      "¿Necesitas instalar, recuperar o ampliar tu infraestructura?",
+      "Need to install, recover or expand your infrastructure?",
     ),
   },
   hosting: {
@@ -534,6 +533,6 @@ window.COMMERCE_PLAIN = t => ({
  web:{kind:t('Diseño y desarrollo de páginas web','Website design and development'),what:t('Una web para presentar tu negocio, recibir consultas o preparar un catálogo y sus funciones comerciales.','A website to present your business, receive inquiries or build a catalog and its commercial features.'),example:t('Por ejemplo: necesito una web que explique mis servicios y permita pedir cotizaciones.','For example: I need a website that explains my services and accepts quote requests.')},
  localai:{kind:t('IA en infraestructura propia o dedicada','AI on your own or dedicated infrastructure'),what:t('Evaluamos equipos, modelos y aplicaciones para ejecutar IA cerca de tus datos.','We assess hardware, models and applications to run AI close to your data.'),example:t('Por ejemplo: queremos usar IA con documentos internos y evaluar qué equipos necesitamos.','For example: we want to use AI with internal documents and assess the hardware we need.')},
  academy:{kind:t('Formación práctica en inteligencia artificial','Practical AI training'),what:t('Programas de aprendizaje para que personas y equipos apliquen IA a su trabajo.','Learning programs that help people and teams apply AI to their work.'),example:t('Por ejemplo: mi equipo necesita aprender a usar IA para sus tareas de oficina.','For example: my team needs to learn how to use AI in office tasks.')},
- equipment:{kind:t('Equipos, instalación y servicios técnicos','Equipment, installation and technical services'),what:t('Soluciones de equipos, redes y seguridad con instalación y soporte según la ubicación.','Equipment, network and security solutions with installation and support subject to location.'),example:t('Por ejemplo: necesito revisar la red y los equipos de nuestra oficina.','For example: I need a review of our office network and equipment.')},
+ equipment:{kind:t('Servidores, redes, seguridad y soporte técnico','Servers, networks, security and technical support'),what:t('Infraestructura, CCTV, accesos, instalación y mantenimiento para operaciones reales.','Infrastructure, CCTV, access control, installation and maintenance for real operations.'),example:t('Por ejemplo: necesito revisar los servidores, la red y la seguridad de nuestra oficina.','For example: I need a review of our office servers, network and security.')},
  hosting:{kind:t('Dominios, alojamiento web y mantenimiento','Domains, web hosting and maintenance'),what:t('La base para publicar y mantener tu sitio, con recursos y renovaciones acordados.','The foundation for publishing and maintaining your website, with agreed resources and renewals.'),example:t('Por ejemplo: necesito un dominio y alojamiento para publicar la web de mi negocio.','For example: I need a domain and hosting to publish my business website.')}
 });
