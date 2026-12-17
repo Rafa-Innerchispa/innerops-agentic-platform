@@ -346,6 +346,62 @@ def test_duplicate_webhook_idempotent_single_fulfillment(commerce: CommerceServi
     assert second.get("duplicate")
 
 
+def test_paid_order_enqueues_buyer_and_owner_once(
+    commerce: CommerceService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("INNEROS_COMMERCE_OWNER_EMAIL", "Owner@Example.com")
+    created = commerce.create_order(
+        seller_entity=SellerEntity.INNERCHISPA_LLC,
+        tenant_id="innerchispa",
+        lines=_lines(),
+        buyer_email="paid-buyer@example.com",
+        terms_version="gov03-v0.1",
+        client_ip="10.0.0.41",
+    )
+    order_id = created["order"]["order_id"]
+    checkout = commerce.start_stripe_checkout(
+        order_id=order_id,
+        tenant_id="innerchispa",
+        environment="test",
+        idempotency_key="idem-paid-notify",
+        success_url="https://example.com/ok",
+        cancel_url="https://example.com/cancel",
+        client_ip="10.0.0.41",
+    )
+    session_id = checkout["checkout_session_id"]
+    event = {
+        "id": "evt_paid_notify",
+        "type": "checkout.session.completed",
+        "data": {
+            "object": {
+                "id": session_id,
+                "metadata": {"order_id": order_id, "payment_id": checkout["payment_id"]},
+            }
+        },
+    }
+    payload = dump_event_for_test(event)
+    sig = sign_webhook_for_test(payload, TEST_WEBHOOK_SECRET)
+    first = commerce.handle_stripe_webhook(environment="test", payload=payload, signature_header=sig)
+    second = commerce.handle_stripe_webhook(environment="test", payload=payload, signature_header=sig)
+    assert first["ok"] and first.get("fulfilled")
+    assert second.get("duplicate")
+
+    pending = commerce.store.list_pending_emails()
+    assert len(pending) == 2
+    by_template = {row["template"]: row for row in pending}
+    assert set(by_template) == {"order_paid", "owner_order_paid"}
+    assert by_template["order_paid"]["recipient"] == "paid-buyer@example.com"
+    assert by_template["owner_order_paid"]["recipient"] == "owner@example.com"
+    for row in pending:
+        assert row["payload"]["order_id"] == order_id
+        assert row["payload"]["buyer_email"] == "paid-buyer@example.com"
+        assert row["payload"]["currency"] == "USD"
+    count = commerce.store._conn.execute(
+        "SELECT COUNT(*) FROM commerce_email_outbox"
+    ).fetchone()[0]
+    assert count == 2
+
+
 def test_cross_tenant_checkout_denied(commerce: CommerceService) -> None:
     created = commerce.create_order(
         seller_entity=SellerEntity.INNERCHISPA_LLC,

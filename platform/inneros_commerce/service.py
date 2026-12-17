@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -570,6 +571,30 @@ class CommerceService:
                         buyer_email=str(order_snapshot.get("buyer_email", "")),
                         conn=conn,
                     )
+                    buyer_email = str(order_snapshot.get("buyer_email", "")).strip().lower()
+                    seller_entity = str(order_snapshot.get("seller_entity", ""))
+                    paid_payload = {
+                        "order_id": order_id,
+                        "total": str(order_snapshot.get("total", "")),
+                        "currency": str(order_snapshot.get("currency", "")),
+                        "buyer_email": buyer_email,
+                        "seller_entity": seller_entity,
+                    }
+                    if buyer_email:
+                        self.store.enqueue_email(
+                            conn,
+                            template="order_paid",
+                            recipient=buyer_email,
+                            payload=paid_payload,
+                        )
+                    owner_email = os.environ.get("INNEROS_COMMERCE_OWNER_EMAIL", "").strip().lower()
+                    if owner_email:
+                        self.store.enqueue_email(
+                            conn,
+                            template="owner_order_paid",
+                            recipient=owner_email,
+                            payload=paid_payload,
+                        )
             order = order_snapshot if order_snapshot else (self.store.get_order(order_id) or {})
             return {
                 "ok": True,

@@ -29,6 +29,24 @@ def _render(template: str, payload: dict[str, Any]) -> tuple[str, str]:
             f"Estado: pendiente de pago coordinado.\n"
         )
         return subject, text
+    if template == "order_paid":
+        subject = f"InnerChispa — pago confirmado ({payload.get('order_id', '')})"
+        text = (
+            f"Recibimos tu pago del pedido {payload.get('order_id', '')}.\n"
+            f"Total: {payload.get('total', '')} {payload.get('currency', '')}\n"
+            f"Contacto: {payload.get('buyer_email', '')}\n"
+            "Nuestro equipo coordinará contigo los siguientes pasos.\n"
+        )
+        return subject, text
+    if template == "owner_order_paid":
+        subject = f"Commerce — pago confirmado ({payload.get('order_id', '')})"
+        text = (
+            f"Pedido pagado: {payload.get('order_id', '')}\n"
+            f"Cliente: {payload.get('buyer_email', '')}\n"
+            f"Total: {payload.get('total', '')} {payload.get('currency', '')}\n"
+            f"Entidad: {payload.get('seller_entity', '')}\n"
+        )
+        return subject, text
     if template == "payment_link":
         subject = "InnerChispa — enlace de pago seguro"
         text = f"Completa tu pago en: {payload.get('payment_url')}\n"
