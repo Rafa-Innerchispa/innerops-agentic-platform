@@ -97,6 +97,8 @@
     perm = (i, k) => i?.permissions?.[k] === true;
   function classify(i) {
     const s = [i.family, i.sku, i.title].join(" ");
+    if (i.family === "web" || /^SKU-WEB-/i.test(String(i.sku || "")))
+      return "web";
     if (/BUILDINGS|ACCESS.ONE|DS-K|EDIFICIO/i.test(s)) return "buildings";
     if (
       /SECOND.BRAIN|SKU-SB-|PERSONAL.BRAIN/i.test(s) &&
