@@ -50,6 +50,7 @@ LAB_DEMO_CATALOG: dict[str, CatalogItem] = {
 DEFAULT_CATALOG = LAB_DEMO_CATALOG
 
 _SECOND_BRAIN_LAUNCH_PATH = Path(__file__).resolve().parent / "data" / "second_brain_launch_catalog.json"
+_WEB_LAUNCH_PATH = Path(__file__).resolve().parent / "data" / "web_launch_catalog.json"
 
 
 def _merge_launch_catalog(items: dict[str, CatalogItem], meta: dict) -> tuple[dict[str, CatalogItem], dict]:
@@ -59,6 +60,11 @@ def _merge_launch_catalog(items: dict[str, CatalogItem], meta: dict) -> tuple[di
         items.update(extra)
         meta = dict(meta)
         meta["launch_policy_version"] = "second-brain-launch-2026-12-16-v2"
+    if _WEB_LAUNCH_PATH.is_file():
+        extra, _ = load_catalog_file(_WEB_LAUNCH_PATH)
+        items.update(extra)
+        meta = dict(meta)
+        meta["web_launch_policy_version"] = "web-launch-2026-12-17-v1"
     return items, meta
 
 

@@ -54,8 +54,33 @@ def test_no_silent_demo_fallback_without_lab_flag(monkeypatch) -> None:
     monkeypatch.delenv("INNEROS_COMMERCE_CATALOG_JSON", raising=False)
     svc = CatalogService()
     assert "SKU-WEB-LAUNCH" not in svc._items  # lab demo alias only
-    assert len(svc._items) == 244
+    assert len(svc._items) == 258
     assert svc.get("SKU-SB-SETUP-1") is not None
+    assert svc.get("SKU-WEB-EXPRESS") is not None
+
+
+def test_web_launch_prices_and_permissions() -> None:
+    from inneros_commerce.commercial_permissions import permissions_for_item
+
+    svc = CatalogService()
+    expected = {
+        "SKU-WEB-EXPRESS": Decimal("299.00"),
+        "SKU-WEB-PRO": Decimal("599.00"),
+        "SKU-WEB-CONVERSION": Decimal("799.00"),
+        "SKU-WEB-CATALOG": Decimal("849.00"),
+        "SKU-WEB-STORE": Decimal("1199.00"),
+        "SKU-WEB-INTELLIGENCE": Decimal("1799.00"),
+        "SKU-WEB-COMMERCE-INTELLIGENCE": Decimal("2499.00"),
+    }
+    for sku, price in expected.items():
+        item = svc.get(sku)
+        assert item is not None and item.unit_price == price, sku
+    fixed = permissions_for_item(svc.get("SKU-WEB-EXPRESS"))
+    assert fixed["can_publish"] and fixed["can_request_quote"] and fixed["can_place_order"]
+    quote_only = permissions_for_item(svc.get("SKU-WEB-INTELLIGENCE"))
+    assert quote_only["can_request_quote"] and not quote_only["can_place_order"]
+    assert svc.get("SKU-WEB-OPERATIVE").price_tbd is True
+    assert svc.get("SKU-WEB-CARE-MONTHLY").billing_kind == "monthly"
 
 
 def test_lab_demo_explicit(monkeypatch) -> None:
