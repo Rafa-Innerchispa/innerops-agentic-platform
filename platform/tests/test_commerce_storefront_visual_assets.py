@@ -66,3 +66,12 @@ def test_pcdoctor_summary_routes_to_real_pcdoctor_site():
         assert phrase in products
     assert 't("PC Doctor · Servicios técnicos", "PC Doctor · Technical services")' in commerce
     assert 'd.primaryHref || "#next-step"' in commerce
+
+
+def test_brand_vitrinas_keep_family_scope():
+    commerce = (STORE / "assets" / "commerce.js").read_text(encoding="utf-8")
+    assert 'pcdoctor: new Set(["brain", "creator", "web", "equipment", "localai"])' in commerce
+    assert 'creatorcore: new Set(["creator", "web"])' in commerce
+    assert "if (channel !== \"innerchispa\") return showcase();" in commerce
+    assert "families.filter(familyAllowed)" in commerce
+    assert "x[0] !== id && familyAllowed(x)" in commerce

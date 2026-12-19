@@ -94,6 +94,14 @@
     ],
   ];
   const family = (id) => families.find((f) => f[0] === id) || families[8],
+    brandFamilyIds = {
+      pcdoctor: new Set(["brain", "creator", "web", "equipment", "localai"]),
+      creatorcore: new Set(["creator", "web"]),
+    },
+    familyAllowed = (f) =>
+      channel === "innerchispa" ||
+      !brandFamilyIds[channel] ||
+      brandFamilyIds[channel].has(f[0]),
     perm = (i, k) => i?.permissions?.[k] === true;
   function classify(i) {
     const s = [i.family, i.sku, i.title].join(" ");
@@ -320,6 +328,7 @@
     return `<a class="discovery-card ${featured ? "discovery-star" : ""}" href="${storyUrl(f[0])}"><div class="discovery-art"><img src="${assets + f[3]}" width="800" height="450" loading="lazy" alt=""><span class="discovery-symbol">${icon(f[0])}</span></div><div class="discovery-copy"><p class="eyebrow">${esc(f[1])}</p><p class="product-kind">${esc(plain[f[0]].kind)}</p><h3>${esc(d.headline)}</h3><p>${esc(plain[f[0]].what)}</p><span class="text-link">${t("Conocer el producto", "Discover the product")} <span aria-hidden="true">↗</span></span></div></a>`;
   }
   function home() {
+    if (channel !== "innerchispa") return showcase();
     main.innerHTML = `<section class="hero wrap"><div class="hero-copy"><p class="eyebrow"><span class="pulse"></span> ${t("PRODUCTOS INNERCHISPA", "INNERCHISPA PRODUCTS")}</p><h1>${t("Trabaja mejor.<br><em>Llega más lejos.</em>", "Work better.<br><em>Go further.</em>")}</h1><p class="hero-lead">${t("Dale memoria a tu empresa, vida a tu próxima idea y un nuevo impulso a tu equipo. Descubre la tecnología que puede ayudarte a hacerlo.", "Give your business a memory, bring your next idea to life and help your team move forward. Discover the technology that can help you do it.")}</p><div class="hero-actions"><a class="button primary" href="#stars">${t("Descubre nuestros productos", "Discover our products")} ↓</a><a class="text-link" href="catalog.html">${t("Ver todos los productos", "View all products")} ↗</a></div><div class="hero-brands"><span>PCDoctor.ai</span> · <span>CreatorCore</span> · <span>InnerChispa</span></div></div><div class="hero-scene"><div class="orbit o1"></div><div class="orbit o2"></div><img src="${assets}spark.webp" width="1672" height="941" fetchpriority="high" alt="${t("Ilustración conceptual de ideas, aplicaciones e infraestructura conectadas.", "Conceptual illustration of connected ideas, applications and infrastructure.")}"><div class="scene-label l1"><span>01</span> ${t("Ideas que se conectan", "Ideas that connect")}</div><div class="scene-label l2"><i></i> ${t("Tecnología con propósito", "Technology with purpose")}</div></div></section><section class="wrap section" id="stars"><div class="section-heading"><div><p class="eyebrow">${t("CONOCE LO QUE PUEDES HACER", "DISCOVER WHAT YOU CAN DO")}</p><h2>${t("Grandes ideas.<br>Un buen lugar para empezar.", "Big ideas.<br>A good place to start.")}</h2></div><p>${t("Primero descubre el producto. Después elegimos contigo la mejor forma de llevarlo a tu realidad.", "First discover the product. Then we help you find the right way to make it work for you.")}</p></div><div class="star-grid">${["brain", "buildings"].map((id) => discoveryCard(family(id), true)).join("")}</div><div class="discovery-grid">${families
       .slice(2, 8)
       .map((f) => discoveryCard(f))
@@ -339,7 +348,7 @@
           .replace(/[\u0300-\u036f]/g, "")
           .toLowerCase();
       const query = normalize($("#discovery-search").value);
-      const found = families.filter((f) =>
+      const found = families.filter(familyAllowed).filter((f) =>
         normalize(
           [f[1], stories[f[0]].headline, stories[f[0]].intro].join(" "),
         ).includes(query),
@@ -373,7 +382,7 @@
       canonical.href =
         "https://innerchispa.us/commerce/" + (en ? "en/" : "") + storyUrl(id);
     main.innerHTML = `<section class="wrap solution-page">${brandContext()}<a class="breadcrumb" href="catalog.html">← ${t("Todos los productos", "All products")}</a><div class="solution-hero"><div><p class="eyebrow">${icon(id)} ${esc(f[1])}</p><h1>${esc(d.headline)}</h1><p class="product-plain"><strong>${esc(plain[id].kind)}</strong></p><p class="solution-intro">${esc(d.intro)}</p><div class="hero-actions"><a class="button primary" href="${d.primaryHref || "#next-step"}">${d.primaryLabel || t("Solicitar cotización", "Request a quote")} ${(d.primaryHref || "#next-step").startsWith("#") ? "↓" : "↗"}</a><a class="text-link" href="${d.secondaryHref || d.source || "#benefits"}">${d.secondaryLabel || d.sourceLabel || t("Ver qué resuelve", "See what it solves")} ${(d.secondaryHref || d.source || "#benefits").startsWith("#") ? "↓" : "↗"}</a></div></div><div class="solution-visual"><img src="${assets + f[3]}" width="900" height="650" fetchpriority="high" alt="${esc(t("Ilustración conceptual de ", "Conceptual illustration for ") + f[1])}"><span>${esc(d.audience)}<small class="concept-note">${t("Ilustración conceptual del producto.", "Conceptual product illustration.")}</small></span></div></div></section><section class="wrap section" id="benefits"><p class="eyebrow">${t("LO QUE PUEDE APORTARTE", "WHAT IT CAN DO FOR YOU")}</p><div class="benefit-grid">${d.benefits.map(([title, text], n) => `<article><span class="benefit-number">0${n + 1}</span><h2>${esc(title)}</h2><p>${esc(text)}</p></article>`).join("")}</div><div class="use-case"><p class="eyebrow">${t("IMAGINA ESTE MOMENTO", "IMAGINE THIS MOMENT")}</p><p>${esc(d.example)}</p><small>${t("Ejemplo ilustrativo de uso.", "Illustrative use case.")}</small></div></section><section class="wrap section solution-next" id="next-step"><div><p class="eyebrow">${t("EL SIGUIENTE PASO", "THE NEXT STEP")}</p><h2>${esc(d.next)}</h2><p>${esc(d.scope)}</p></div><div class="next-panel"><h3>${t("Solicita una cotización de ","Request a quote for ")}${esc(f[1])}</h3><div data-inquiry-product="${id}"></div></div></section>${id === "brain" && !cfg.contactOnly ? `<section class="wrap section sb-configurator" id="second-brain-configurator"><p class="eyebrow">${t("CONFIGURADOR DE LANZAMIENTO", "LAUNCH CONFIGURATOR")}</p><h2>${t("Configura tu implementación de Second Brain", "Configure your Second Brain implementation")}</h2><p>${t("Elige usuarios y modalidad para ver una referencia del setup con IVA incluido. Las licencias de ChatGPT y Notion las paga directamente el cliente y no se suman a este total.", "Choose users and delivery mode to see a setup reference with VAT included. ChatGPT and Notion subscriptions are paid directly by the client and are not added to this total.")}</p><div id="sb-config-body"><p class="small muted">${t("Cargando configurador…", "Loading configurator…")}</p></div></section>` : ""}<div id="offer-options" data-offer-family="${esc(id)}">${productOptions(id)}</div><section class="wrap section related-products"><h2>${t("Sigue descubriendo.", "Keep discovering.")}</h2><div class="discovery-grid">${families
-      .filter((x) => x[0] !== id)
+      .filter((x) => x[0] !== id && familyAllowed(x))
       .slice(0, 3)
       .map((x) => discoveryCard(x))
       .join(
