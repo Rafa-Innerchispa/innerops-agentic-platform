@@ -1,0 +1,387 @@
+"""CreatorCore studio.* capability contracts (storyboard, GPU, storage, documentary, voices, assets)."""
+
+from __future__ import annotations
+
+from typing import Any, Callable, Optional
+
+from inneros_core_runtime.capability_gateway_studio import _spec, _studio_http
+from inneros_core_runtime.studio_gpu_arbiter import gpu_switch_status, request_amd_mode_switch
+
+
+def _studio_result(res: dict[str, Any]) -> dict[str, Any]:
+    if not res.get("ok"):
+        return {"ok": False, "error": res.get("error") or "studio_http_failed", "status": res.get("status"), "detail": res}
+    data = res.get("data")
+    if isinstance(data, dict):
+        return data
+    return {"ok": True, "data": data, "status": res.get("status")}
+
+
+def _storyboard_handler(parameters: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+    action = str(parameters.get("action") or "list").strip().lower()
+    sb_id = str(parameters.get("storyboard_id") or parameters.get("sb_id") or "").strip()
+    shot_id = str(parameters.get("shot_id") or "").strip()
+
+    if action == "list":
+        return _studio_result(_studio_http("GET", "/api/storyboards"))
+    if action == "get":
+        if not sb_id:
+            return {"ok": False, "error": "storyboard_id_required"}
+        return _studio_result(_studio_http("GET", f"/api/storyboards/{sb_id}"))
+    if action == "create":
+        body = parameters.get("storyboard") if isinstance(parameters.get("storyboard"), dict) else parameters
+        return _studio_result(_studio_http("POST", "/api/storyboards", body=body, timeout=30.0))
+    if action == "propose":
+        return _studio_result(
+            _studio_http(
+                "POST",
+                "/api/storyboards/propose",
+                body={
+                    "title": parameters.get("title"),
+                    "brief": parameters.get("brief"),
+                    "format": parameters.get("format", "16:9"),
+                    "art_style": parameters.get("art_style", "tech_documentary"),
+                },
+                timeout=120.0,
+            )
+        )
+    if action == "update_shot":
+        if not sb_id or not shot_id:
+            return {"ok": False, "error": "storyboard_id_and_shot_id_required"}
+        patch = parameters.get("patch") if isinstance(parameters.get("patch"), dict) else parameters
+        return _studio_result(
+            _studio_http("PATCH", f"/api/storyboards/{sb_id}/shots/{shot_id}", body=patch, timeout=30.0)
+        )
+    if action == "render_shot":
+        if not sb_id or not shot_id:
+            return {"ok": False, "error": "storyboard_id_and_shot_id_required"}
+        if not parameters.get("owner_approved"):
+            return {"ok": False, "error": "owner_approved_required_for_render"}
+        return _studio_result(
+            _studio_http("POST", f"/api/storyboards/{sb_id}/shots/{shot_id}/render", body={}, timeout=60.0)
+        )
+    if action == "render":
+        if not sb_id:
+            return {"ok": False, "error": "storyboard_id_required"}
+        if not parameters.get("owner_approved"):
+            return {"ok": False, "error": "owner_approved_required_for_render"}
+        return _studio_result(_studio_http("POST", f"/api/storyboards/{sb_id}/render", body={}, timeout=60.0))
+    if action == "export_meta":
+        kind = str(parameters.get("export_kind") or "receipt").strip()
+        if not sb_id:
+            return {"ok": False, "error": "storyboard_id_required"}
+        return {
+            "ok": True,
+            "storyboard_id": sb_id,
+            "export_kind": kind,
+            "studio_path": f"/api/storyboards/{sb_id}/exports/{kind}",
+            "note": "Binary export via Studio private URL; capability returns path only.",
+        }
+    return {"ok": False, "error": f"UNKNOWN_ACTION:{action}"}
+
+
+def _animation_3d_handler(parameters: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+    action = str(parameters.get("action") or "capabilities").strip().lower()
+    if action == "capabilities":
+        director = _studio_result(_studio_http("GET", "/api/director/capabilities"))
+        motion = _studio_result(_studio_http("GET", "/api/motion/capabilities"))
+        return {"ok": True, "director": director, "motion": motion}
+    if action == "generate_motion_clip":
+        if not parameters.get("owner_approved"):
+            return {"ok": False, "error": "owner_approved_required_for_motion_clip"}
+        body = {
+            "prompt": parameters.get("prompt"),
+            "camera_motion": parameters.get("camera_motion", ""),
+            "width": int(parameters.get("width") or 512),
+            "height": int(parameters.get("height") or 320),
+            "frames": int(parameters.get("frames") or 49),
+            "steps": int(parameters.get("steps") or 10),
+            "seed": int(parameters.get("seed") or 101),
+        }
+        return _studio_result(_studio_http("POST", "/api/motion/clips", body=body, timeout=90.0))
+    return {"ok": False, "error": f"UNKNOWN_ACTION:{action}"}
+
+
+def _gpu_profile_handler(parameters: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+    action = str(parameters.get("action") or "state").strip().lower()
+    if action == "state":
+        studio = _studio_result(_studio_http("GET", "/api/gpu/state"))
+        arbiter = gpu_switch_status()
+        return {"ok": True, "studio_gpu_manager": studio, "amd_gpu_switch_arbiter": arbiter}
+    if action == "switch":
+        profile = str(parameters.get("profile") or "").strip()
+        if not profile:
+            return {"ok": False, "error": "profile_required"}
+        owner_approved = bool(parameters.get("owner_approved") or parameters.get("owner_authorized"))
+        reason = str(parameters.get("reason") or "studio.gpu_profile.v1")
+        studio_res = _studio_result(
+            _studio_http(
+                "POST",
+                "/api/gpu/profile",
+                body={
+                    "profile": profile,
+                    "owner_approved": owner_approved,
+                    "owner_authorized": owner_approved,
+                    "reason": reason,
+                },
+                timeout=90.0,
+            )
+        )
+        arbiter_res = request_amd_mode_switch(profile, owner_approved=owner_approved, reason=reason)
+        ok = bool(studio_res.get("ok", False)) and bool(arbiter_res.get("ok", False) or arbiter_res.get("skipped"))
+        return {"ok": ok, "studio": studio_res, "amd_arbiter": arbiter_res}
+    return {"ok": False, "error": f"UNKNOWN_ACTION:{action}"}
+
+
+def _storage_handler(parameters: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+    action = str(parameters.get("action") or "inventory").strip().lower()
+    if action == "inventory":
+        return _studio_result(_studio_http("GET", "/api/storage/inventory"))
+    if action == "prune":
+        max_age = int(parameters.get("max_age_hours") or 72)
+        return _studio_result(_studio_http("POST", f"/api/storage/prune?max_age_hours={max_age}", body={}, timeout=60.0))
+    return {"ok": False, "error": f"UNKNOWN_ACTION:{action}"}
+
+
+def _documentary_handler(parameters: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+    action = str(parameters.get("action") or "list").strip().lower()
+    project_id = str(parameters.get("project_id") or "").strip()
+    chapter_id = str(parameters.get("chapter_id") or "").strip()
+
+    if action == "list":
+        return _studio_result(_studio_http("GET", "/api/documentaries"))
+    if action == "create":
+        body = parameters.get("project") if isinstance(parameters.get("project"), dict) else parameters
+        return _studio_result(_studio_http("POST", "/api/documentaries", body=body, timeout=30.0))
+    if action == "update_chapter":
+        if not project_id or not chapter_id:
+            return {"ok": False, "error": "project_id_and_chapter_id_required"}
+        patch = parameters.get("patch") if isinstance(parameters.get("patch"), dict) else parameters
+        return _studio_result(
+            _studio_http("PATCH", f"/api/documentaries/{project_id}/chapters/{chapter_id}", body=patch, timeout=30.0)
+        )
+    if action == "render_chapter":
+        if not project_id or not chapter_id:
+            return {"ok": False, "error": "project_id_and_chapter_id_required"}
+        if not parameters.get("owner_approved"):
+            return {"ok": False, "error": "owner_approved_required_for_render"}
+        body = {
+            "voice": parameters.get("voice", "qwen3_tts"),
+            "visual_mode": parameters.get("visual_mode", "hybrid"),
+            "style": parameters.get("style", "tech_documentary"),
+            "visual_node": parameters.get("visual_node", "auto"),
+        }
+        return _studio_result(
+            _studio_http(
+                "POST",
+                f"/api/documentaries/{project_id}/chapters/{chapter_id}/render",
+                body=body,
+                timeout=60.0,
+            )
+        )
+    return {"ok": False, "error": f"UNKNOWN_ACTION:{action}"}
+
+
+def _voice_compare_handler(parameters: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+    action = str(parameters.get("action") or "list_samples").strip().lower()
+    if action == "audit":
+        return _studio_result(_studio_http("GET", "/api/voice/audit"))
+    if action == "list_samples":
+        return _studio_result(_studio_http("GET", "/api/voice/compare"))
+    if action == "run_compare":
+        body = {
+            "text_es": parameters.get("text_es", ""),
+            "text_en": parameters.get("text_en", ""),
+            "engines": parameters.get("engines") or ["xtts", "qwen3_tts", "chatterbox"],
+        }
+        return _studio_result(_studio_http("POST", "/api/voice/compare", body=body, timeout=120.0))
+    return {"ok": False, "error": f"UNKNOWN_ACTION:{action}"}
+
+
+def _assets_handler(parameters: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+    _ = context
+    return _studio_result(_studio_http("GET", "/api/assets"))
+
+
+def register_studio_creatorcore_capabilities(
+    register_fn: Optional[Callable[[dict[str, Any], Optional[Callable[..., Any]]], None]] = None,
+) -> int:
+    fn = register_fn
+    if fn is None:
+        from inneros_core_runtime.capability_gateway import register_capability
+
+        fn = register_capability
+
+    profile_enum = [
+        "ai_inference",
+        "image_production",
+        "video_production",
+        "hybrid_light",
+        "audio_production",
+        "automatic",
+    ]
+    specs = [
+        (
+            _spec(
+                "studio.storyboard.v1",
+                title="CreatorCore storyboard & Scene Director",
+                description="List, propose, edit, and (with approval) render storyboards via inneros-local-studio.",
+                keywords=["storyboard", "scene_director", "shots", "creatorcore"],
+                mode="mutation",
+                properties={
+                    "action": {
+                        "type": "string",
+                        "enum": [
+                            "list",
+                            "get",
+                            "create",
+                            "propose",
+                            "update_shot",
+                            "render_shot",
+                            "render",
+                            "export_meta",
+                        ],
+                        "default": "list",
+                    },
+                    "storyboard_id": {"type": "string"},
+                    "sb_id": {"type": "string"},
+                    "shot_id": {"type": "string"},
+                    "storyboard": {"type": "object"},
+                    "title": {"type": "string"},
+                    "brief": {"type": "string"},
+                    "format": {"type": "string"},
+                    "art_style": {"type": "string"},
+                    "patch": {"type": "object"},
+                    "export_kind": {"type": "string"},
+                    "owner_approved": {"type": "boolean", "default": False},
+                },
+                required=[],
+                required_scopes=["ralfia:read"],
+            ),
+            _storyboard_handler,
+        ),
+        (
+            _spec(
+                "studio.animation_3d.v1",
+                title="CreatorCore 3D templates & motion clips",
+                description="Expose 3D templates and LTX/Wan motion clip generation on governed Studio endpoints.",
+                keywords=["animation_3d", "motion", "ltx", "creatorcore"],
+                mode="mutation",
+                properties={
+                    "action": {"type": "string", "enum": ["capabilities", "generate_motion_clip"], "default": "capabilities"},
+                    "prompt": {"type": "string"},
+                    "camera_motion": {"type": "string"},
+                    "width": {"type": "integer"},
+                    "height": {"type": "integer"},
+                    "frames": {"type": "integer"},
+                    "steps": {"type": "integer"},
+                    "seed": {"type": "integer"},
+                    "owner_approved": {"type": "boolean", "default": False},
+                },
+                required=[],
+                required_scopes=["ralfia:read"],
+            ),
+            _animation_3d_handler,
+        ),
+        (
+            _spec(
+                "studio.gpu_profile.v1",
+                title="CreatorCore GPU profiles with gpu_switch arbiter",
+                description="Read Studio gpu_manager telemetry and switch profiles; AMD mode changes go through gpu_switch when owner-approved.",
+                keywords=["gpu", "vram", "profile", "gpu_switch", "creatorcore"],
+                mode="mutation",
+                properties={
+                    "action": {"type": "string", "enum": ["state", "switch"], "default": "state"},
+                    "profile": {"type": "string", "enum": profile_enum},
+                    "reason": {"type": "string"},
+                    "owner_approved": {"type": "boolean", "default": False},
+                    "owner_authorized": {"type": "boolean", "default": False},
+                },
+                required=[],
+                required_scopes=["ralfia:read"],
+            ),
+            _gpu_profile_handler,
+        ),
+        (
+            _spec(
+                "studio.storage.v1",
+                title="CreatorCore SSD inventory & cache prune",
+                description="Read-only storage inventory and governed prune of regenerable Studio caches.",
+                keywords=["storage", "ssd", "inventory", "creatorcore"],
+                mode="mutation",
+                properties={
+                    "action": {"type": "string", "enum": ["inventory", "prune"], "default": "inventory"},
+                    "max_age_hours": {"type": "integer", "default": 72},
+                },
+                required=[],
+                required_scopes=["ralfia:read"],
+            ),
+            _storage_handler,
+        ),
+        (
+            _spec(
+                "studio.documentary.v1",
+                title="CreatorCore documentary projects & chapters",
+                description="List/create documentary projects, update chapters, and queue renders with owner approval.",
+                keywords=["documentary", "chapters", "creatorcore"],
+                mode="mutation",
+                properties={
+                    "action": {
+                        "type": "string",
+                        "enum": ["list", "create", "update_chapter", "render_chapter"],
+                        "default": "list",
+                    },
+                    "project_id": {"type": "string"},
+                    "chapter_id": {"type": "string"},
+                    "project": {"type": "object"},
+                    "patch": {"type": "object"},
+                    "voice": {"type": "string"},
+                    "visual_mode": {"type": "string"},
+                    "style": {"type": "string"},
+                    "visual_node": {"type": "string"},
+                    "owner_approved": {"type": "boolean", "default": False},
+                },
+                required=[],
+                required_scopes=["ralfia:read"],
+            ),
+            _documentary_handler,
+        ),
+        (
+            _spec(
+                "studio.voice_compare.v1",
+                title="CreatorCore voice A/B (Kokoro, Qwen3-TTS, Chatterbox)",
+                description="Audit voice engines and run ES/EN comparison samples via Studio voice_engine.",
+                keywords=["voice", "kokoro", "qwen3_tts", "chatterbox", "creatorcore"],
+                mode="mutation",
+                properties={
+                    "action": {
+                        "type": "string",
+                        "enum": ["list_samples", "run_compare", "audit"],
+                        "default": "list_samples",
+                    },
+                    "text_es": {"type": "string"},
+                    "text_en": {"type": "string"},
+                    "engines": {"type": "array", "items": {"type": "string"}},
+                },
+                required=[],
+                required_scopes=["ralfia:read"],
+            ),
+            _voice_compare_handler,
+        ),
+        (
+            _spec(
+                "studio.assets.v1",
+                title="CreatorCore brand asset library",
+                description="List governed brand asset packs from inneros-local-studio asset_library.",
+                keywords=["assets", "library", "brands", "creatorcore"],
+                mode="read_only",
+                properties={},
+                required=[],
+                required_scopes=["ralfia:read"],
+            ),
+            _assets_handler,
+        ),
+    ]
+    for manifest, handler in specs:
+        fn(manifest, handler)
+    return len(specs)
