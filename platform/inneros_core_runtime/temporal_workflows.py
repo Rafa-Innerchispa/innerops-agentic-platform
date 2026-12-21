@@ -55,6 +55,7 @@ class OpsTaskWorkflow:
         self.candidate_result = ""
         self.cursor_handoff: Dict[str, Any] = {}
         self.cursor_completion: Dict[str, Any] = {}
+        self.review_retry: Dict[str, Any] = {}
 
     async def _finalize_agent_result(
         self,
@@ -424,6 +425,16 @@ class OpsTaskWorkflow:
         self.cancelled = True
         self.cancel_reason = reason
 
+    @workflow.signal
+    def review_retry_authorized(self, payload: Dict[str, Any]) -> None:
+        """Owner-authorized resume for review loop (same task_id, bounded attempts)."""
+        self.review_retry = dict(payload or {})
+        self.review_retry["authorized"] = True
+        if self.status in {"changes_required", "failed", "pending_human_review"}:
+            self.status = "in_progress"
+            self.phase = "review_retry_resume"
+            self.attempt = int(self.review_retry.get("attempt") or self.attempt or 1) + 1
+
     @workflow.query
     def get_status(self) -> Dict[str, Any]:
         return {
@@ -437,4 +448,5 @@ class OpsTaskWorkflow:
             "approved": self.approved,
             "cancelled": self.cancelled,
             "evidence": self.evidence,
+            "review_retry": self.review_retry,
         }

@@ -1185,3 +1185,10 @@ async def activity_sync_mongo_mirror(envelope_dict: Dict[str, Any], status: str,
             type="MONGO_PROJECTION_FAILED",
             non_retryable=False,
         ) from e
+
+
+# Supervisor LangGraph (execution actor-critic retired — see langgraph_supervisor_reasoning).
+from inneros_core_runtime.langgraph_supervisor_reasoning import (  # noqa: E402
+    AgentState,
+    _build_langgraph_agent,
+)

@@ -1,0 +1,22 @@
+{
+  "handoff_type": "TASK_COMPLETION_READY_FOR_REVIEW",
+  "task_id": "ops_401ee72cac99",
+  "correlation_id": "coordination:resilience-langgraph-20261221",
+  "model": "composer-2.5-fast",
+  "branch": "cursor/resilience-langgraph-20261221",
+  "base_main_sha": "bcf5c5cc",
+  "global_status": "IN_PROGRESS",
+  "authorized_pass": false,
+  "summary": "Fase coordinación: auditoría PR82/84, LangGraph solo supervisor semántico, bucle durable review, reconciliación 76F4/FE48 dry-run, sin deploy producción ni gasto API cloud.",
+  "matrix_doc": "platform/docs/ops/OPS_401ee72cac99_RESILIENCE_LANGGRAPH_AUDIT.md",
+  "new_modules": [
+    "platform/inneros_core_runtime/langgraph_supervisor_reasoning.py",
+    "platform/inneros_core_runtime/ops_durable_review_loop.py",
+    "platform/inneros_core_runtime/ops_task_evals.py"
+  ],
+  "preserved_shas": {
+    "ops_bdac6c9876f4_commit": "d9f47fd",
+    "ops_3d72a497fe48_commit": "d256c5a"
+  },
+  "mcp": "list_ops_tasks(task_id=ops_401ee72cac99)"
+}
