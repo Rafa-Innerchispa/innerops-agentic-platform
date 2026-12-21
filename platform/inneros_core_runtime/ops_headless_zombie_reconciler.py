@@ -32,7 +32,10 @@ def _is_zombie(task: dict[str, Any]) -> tuple[bool, str]:
     prov = str(task.get("claimed_by") or task.get("assignee") or "").lower()
     if prov not in _HEADLESS_PROVIDERS:
         return False, ""
-    if task.get("headless_execution_finished_at"):
+    finished = task.get("headless_execution_finished_at")
+    if finished and status in {"in_progress", "claimed", "running"}:
+        return True, "headless_finished_status_stuck"
+    if finished:
         return False, ""
     if str(task.get("from_agent") or "") == "inneros_fleet_canary_matrix":
         return False, ""
@@ -84,7 +87,13 @@ def repair_headless_zombie(task: dict[str, Any], *, dry_run: bool = False) -> di
     if repo and not str(task.get("repo") or "").strip():
         set_doc["repo"] = repo
         task["repo"] = repo
-    if reason in {"worktree_required_for_autonomous_antigravity", "headless_dispatch_budget_exhausted", "in_progress_without_executor", "dead_headless_pid"}:
+    if reason in {
+        "worktree_required_for_autonomous_antigravity",
+        "headless_dispatch_budget_exhausted",
+        "in_progress_without_executor",
+        "dead_headless_pid",
+        "headless_finished_status_stuck",
+    }:
         set_doc["headless_dispatch_attempts"] = 0
 
     if reason in {"worktree_required_for_autonomous_antigravity", "worktree_required"} and repo and not wt:
@@ -97,6 +106,39 @@ def repair_headless_zombie(task: dict[str, Any], *, dry_run: bool = False) -> di
         if out.get("ok"):
             return {"ok": True, "action": action, "repaired": "reclaim_after_repo"}
         return {"ok": False, "action": action, "error": out.get("error") or "reclaim_failed"}
+
+    if reason == "headless_finished_status_stuck":
+        hl = task.get("headless_last_result") if isinstance(task.get("headless_last_result"), dict) else {}
+        guard = task.get("resource_guard") if isinstance(task.get("resource_guard"), dict) else {}
+        completion_done = bool(
+            hl.get("completion_submitted")
+            or hl.get("completion_policy_blocked")
+            or guard.get("last_outcome") == "success"
+        )
+        if completion_done:
+            from inneros_core_runtime import ops_lifecycle as ol
+
+            now = ralfia_time.now_utc_iso()
+            db[OPS_TASKS_COL].update_one(
+                {"task_id": tid},
+                {
+                    "$set": {
+                        "status": "verification",
+                        "lifecycle_repair": "headless_finished_promoted_verification",
+                        "updated_at": now,
+                    },
+                    "$inc": {"revision": 1},
+                },
+            )
+            task2 = db[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or {}
+            replay = (
+                ol.replay_pending_temporal_completion(task2)
+                if isinstance(task2.get("pending_temporal_completion"), dict)
+                else {"ok": True, "skipped": "no_pending"}
+            )
+            action["promoted"] = "verification"
+            action["temporal_replay"] = replay
+            return {"ok": True, "action": action, "repaired": "promoted_to_verification"}
 
     # Generic: release lane + await claim again (owner already authorized stays)
     from inneros_core_runtime.cursor_ops_runner import _release_claim
@@ -127,9 +169,25 @@ def repair_headless_zombie(task: dict[str, Any], *, dry_run: bool = False) -> di
                 from inneros_core_runtime import codex_headless_dispatch as cdx
 
                 spawn = cdx.spawn_headless_execute(tid)
+            elif prov == "cursor":
+                from inneros_core_runtime import cursor_headless_dispatch as chd
+
+                spawn = chd.spawn_headless_execute(tid, force_retry=True)
             action["respawn"] = spawn
         except Exception as exc:
             action["respawn"] = {"ok": False, "error": str(exc)[:200]}
+    if not dry_run:
+        try:
+            from inneros_core_runtime.ops_remediation_schedule import schedule_ops_remediation
+
+            schedule_ops_remediation(
+                tid,
+                "headless_zombie",
+                delay_seconds=6,
+                source="headless_zombie_reconciler",
+            )
+        except Exception:
+            pass
     return {"ok": True, "action": action, "repaired": "released_and_optional_respawn"}
 
 
