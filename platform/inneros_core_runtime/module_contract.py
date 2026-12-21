@@ -43,6 +43,7 @@ class TaskEnvelopeV1:
     do_not_auto_dispatch: bool = False
     model_preflight_required: bool = False
     provider_transport: str = ""
+    status: str = "queued"
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> TaskEnvelopeV1:
@@ -88,6 +89,7 @@ class TaskEnvelopeV1:
             do_not_auto_dispatch=bool(data.get("do_not_auto_dispatch")),
             model_preflight_required=bool(data.get("model_preflight_required")),
             provider_transport=str(data.get("provider_transport") or ""),
+            status=str(data.get("status") or "queued"),
         )
 
     def to_dict(self) -> Dict[str, Any]:
@@ -124,7 +126,13 @@ class TaskEnvelopeV1:
             "do_not_auto_dispatch": self.do_not_auto_dispatch,
             "model_preflight_required": self.model_preflight_required,
             "provider_transport": self.provider_transport,
+            "status": self.status,
         }
+
+
+_TERMINAL_TASK_STATUSES = frozenset(
+    {"completed", "failed", "cancelled", "superseded", "pending_human_review"}
+)
 
 
 class ProtocolMutationGuard:
@@ -136,6 +144,18 @@ class ProtocolMutationGuard:
     ) -> Dict[str, Any]:
         if not envelope.task_id:
             return {"allowed": False, "reason": "TASK_NOT_ASSIGNED", "message": "Missing task_id in envelope"}
+        if str(envelope.status or "").lower() in _TERMINAL_TASK_STATUSES:
+            return {"allowed": False, "reason": "TASK_TERMINAL", "message": "Task is in a terminal lifecycle state"}
         if acknowledged_revision < 0:
             return {"allowed": False, "reason": "STALE_TASK_REVISION", "message": "Invalid negative revision"}
-        return {"allowed": True, "reason": "AUTHORIZED", "message": "Mutation permitted"}
+        if int(envelope.revision or 1) != int(acknowledged_revision):
+            return {
+                "allowed": False,
+                "reason": "STALE_TASK_REVISION",
+                "message": "Acknowledged revision does not match task revision",
+            }
+        assignee = str(envelope.assignee or "").strip().lower()
+        caller = str(caller_agent or "").strip().lower()
+        if assignee and caller and assignee != caller:
+            return {"allowed": False, "reason": "TASK_NOT_ASSIGNED", "message": "Caller is not the task assignee"}
+        return {"allowed": True, "reason": "ALLOWED", "message": "Mutation permitted"}

@@ -18,6 +18,7 @@ google-cloud-pubsub>=2.19.0
 google-auth>=2.27.0
 nats-py>=2.7.2,<3.0.0
 temporalio>=1.8.0,<2.0.0
+# Optional: pip install 'langgraph>=0.2.0' for semantic supervisor graph only (not required for Temporal lifecycle).
 opentelemetry-api>=1.27.0,<2.0.0
 opentelemetry-sdk>=1.27.0,<2.0.0
 opentelemetry-exporter-otlp>=1.27.0,<2.0.0
