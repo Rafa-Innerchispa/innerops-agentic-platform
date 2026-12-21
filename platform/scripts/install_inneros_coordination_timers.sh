@@ -24,6 +24,14 @@ UNITS=(
   inneros-execution-resource-audit.timer
   inneros-platform-fleet-sync.service
   inneros-platform-fleet-sync.timer
+  inneros-ecosystem-self-heal.service
+  inneros-ecosystem-self-heal.timer
+  inneros-ops-remediation.service
+  inneros-ops-remediation.timer
+  inneros-ops-remediation-drainer.service
+  inneros-ops-remediation-drainer.timer
+  inneros-ops-independent-reviewer.service
+  inneros-ops-independent-reviewer.timer
   inneros-coordination-owner-summary.service
   inneros-coordination-owner-summary.timer
   inneros-telegram-ops-poll.service
@@ -51,6 +59,10 @@ TIMERS=(
   inneros-coordination-cycle.timer
   inneros-execution-resource-audit.timer
   inneros-platform-fleet-sync.timer
+  inneros-ecosystem-self-heal.timer
+  inneros-ops-remediation.timer
+  inneros-ops-remediation-drainer.timer
+  inneros-ops-independent-reviewer.timer
   inneros-coordination-owner-summary.timer
 )
 

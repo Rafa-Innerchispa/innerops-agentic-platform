@@ -383,11 +383,19 @@ def replay_pending_temporal_completion(task: dict[str, Any]) -> dict[str, Any]:
     tid = str(task.get("task_id") or "")
     from inneros_core_runtime import durable_coordination_spine
 
-    temporal = durable_coordination_spine.signal_task_workflow(
-        tid,
-        str(pending.get("signal") or "cursor_execution_complete"),
-        pending.get("payload") or {},
-    )
+    signal = str(pending.get("signal") or "cursor_execution_complete")
+    payload = pending.get("payload") or {}
+    temporal = durable_coordination_spine.signal_task_workflow(tid, signal, payload)
+    err = str(temporal.get("error") or "").lower()
+    if not temporal.get("ok") and "workflow not found" in err:
+        started = durable_coordination_spine.start_task_workflow(task)
+        temporal = {
+            **temporal,
+            "workflow_restart": started,
+        }
+        if started.get("ok"):
+            temporal = durable_coordination_spine.signal_task_workflow(tid, signal, payload)
+            temporal["workflow_restarted"] = True
     if temporal.get("ok"):
         mongo_store.get_db()[OPS_TASKS_COL].update_one(
             {"task_id": tid},

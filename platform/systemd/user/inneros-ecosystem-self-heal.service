@@ -1,0 +1,9 @@
+[Unit]
+Description=InnerOS ecosystem self-heal (ntfy, timers, fleet SHA)
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/rlopez/inneros/inneros_core/platform
+Environment=PYTHONPATH=/home/rlopez/inneros/inneros_core/platform
+Environment=INNEROS_ECOSYSTEM_SELF_HEAL_FLEET=0
+ExecStart=/home/rlopez/inneros/inneros_core/platform/venv/bin/python3 /home/rlopez/inneros/inneros_core/platform/scripts/ops_ecosystem_self_heal_tick.py

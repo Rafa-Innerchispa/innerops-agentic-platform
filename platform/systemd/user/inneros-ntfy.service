@@ -6,6 +6,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=/home/rlopez/inneros/inneros_core/platform
+ExecStartPre=/bin/bash -lc 'mkdir -p /home/rlopez/inneros/inneros_core/platform/var/ntfy /home/rlopez/inneros/inneros_core/platform/var/ntfy-attachments && chmod -R u+rwX /home/rlopez/inneros/inneros_core/platform/var/ntfy /home/rlopez/inneros/inneros_core/platform/var/ntfy-attachments'
 ExecStart=%h/.local/bin/ntfy serve --config /home/rlopez/inneros/inneros_core/platform/config/ntfy/server.yml
 Restart=on-failure
 RestartSec=5

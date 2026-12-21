@@ -14,6 +14,10 @@ CRITICAL_USER_TIMERS: tuple[tuple[str, str], ...] = (
     ("inneros-ops-remediation-drainer.timer", "Remediación OPS AG-61 (cola de fallos)"),
     ("inneros-ops-independent-reviewer.timer", "Revisor OPS independiente AG-62 (ciclo PASS/CHANGES)"),
     ("inneros-protected-power-circuits.timer", "Regletas críticas (CAM/USB Pi/Hubitat/grabador siempre ON)"),
+    ("inneros-ecosystem-self-heal.timer", "Autoreparación ntfy + timers + salud coordinación"),
+    ("inneros-ha-liveness.timer", "Señal de vida HA (routing peer Intel/AMD)"),
+    ("inneros-platform-fleet-sync.timer", "Sincronía main→runtime→AMD"),
+    ("inneros-coordination-cycle.timer", "Ciclo coordinación OPS (reconciliación)"),
 )
 
 PI01_SOLAR_HOST = os.getenv("INNEROS_PI01_HOST", "192.168.1.97")

@@ -135,6 +135,17 @@ def notify_lifecycle(
     )
     require_id = os.getenv("NTFY_REQUIRE_PUBLISH_ID", "1").strip().lower() in {"1", "true", "yes"}
     publish_ok = bool(out.get("ok")) and (bool(out.get("id")) or not require_id)
+    if not publish_ok:
+        try:
+            from inneros_core_runtime.notifications import telegram_client as tg
+
+            if tg.telegram_enabled() and tg.configured():
+                tg_out = tg.send_message(f"{title}\n{msg}"[:3900])
+                out["telegram_fallback"] = tg_out
+                if tg_out.get("ok"):
+                    publish_ok = True
+        except Exception as exc:
+            out["telegram_fallback_error"] = type(exc).__name__
     if publish_ok:
         _dedupe_mark_sent(tid, ev, ntfy_id=str(out.get("id") or ""), publish_ok=True)
     elif force and not require_id and out.get("ok"):
