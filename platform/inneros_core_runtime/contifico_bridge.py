@@ -494,6 +494,7 @@ def search_contifico_products(query: str, *, limit: int = 20) -> dict[str, Any]:
             "categoria_nombre": prod.get("categoria_nombre"),
             "categoria_root": prod.get("categoria_root"),
             "unit_price": prod.get("last_price") or prod.get("pvp4") or prod.get("pvp1"),
+            "porcentaje_iva": prod.get("porcentaje_iva", prod.get("iva_pct")),
             "pvp4": prod.get("pvp4"),
             "cantidad_stock": prod.get("cantidad_stock"),
             "sku": prod.get("codigo") or pid,
@@ -520,6 +521,7 @@ def search_contifico_products(query: str, *, limit: int = 20) -> dict[str, Any]:
                 "name": name or codigo or pid,
                 "sku": prod.get("ralfia_sku") or codigo,
                 "unit_price": float(price) if price not in (None, "") else None,
+                "porcentaje_iva": prod.get("porcentaje_iva", prod.get("iva_pct")),
                 "category": prod.get("categoria_nombre") or prod.get("categoria_root"),
             })
             if len(items) >= limit:

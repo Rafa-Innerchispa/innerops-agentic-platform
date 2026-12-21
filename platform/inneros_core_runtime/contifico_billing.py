@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import os
 import re
 import time
@@ -383,25 +384,55 @@ def item_search(query: str = "", *, limit: int = 20, entity_id: str | None = Non
                             "source": "contifico_api",
                         }
                     )
+    local_items = local.get("items") if isinstance(local, dict) else []
     return {
         "ok": True,
         "query": query,
         "local_catalog": local,
         "entity_id": _entity(entity_id).entity_id,
         "api_items": api_matches[:limit],
+        # Preserve the active Contifico product tax rate when the connected API
+        # returns it. Older/local catalog rows may omit it, in which case the
+        # client must ask the operator to confirm the rate rather than guessing.
+        "tax_rate_available": any(
+            isinstance(row, dict) and row.get("porcentaje_iva") is not None
+            for row in (local_items or []) + api_matches
+        ),
     }
 
 
 def _calc_iva_lines(lines: list[dict[str, Any]]) -> dict[str, Any]:
     subtotal = 0.0
+    iva_total = 0.0
+    taxable_subtotal = 0.0
+    zero_rate_subtotal = 0.0
+    subtotal_by_rate: dict[str, float] = {}
     normalized: list[dict[str, Any]] = []
     for line in lines:
         qty = float(line.get("cantidad") or line.get("quantity") or 1)
         price = float(line.get("precio") or line.get("price") or 0)
-        iva_pct = float(line.get("porcentaje_iva") if line.get("porcentaje_iva") is not None else 15)
+        raw_iva_pct = line.get("porcentaje_iva")
+        if raw_iva_pct is None or isinstance(raw_iva_pct, bool):
+            raise ValueError("contifico_iva_rate_required")
+        iva_pct = float(raw_iva_pct)
+        if not math.isfinite(iva_pct) or not (0 <= iva_pct <= 100):
+            raise ValueError("contifico_iva_rate_invalid")
+        if not iva_pct.is_integer():
+            raise ValueError("contifico_iva_rate_invalid")
+        if not math.isfinite(qty) or not (0 < qty <= 100000):
+            raise ValueError("contifico_quantity_invalid")
+        if not math.isfinite(price) or not (0 <= price <= 1000000):
+            raise ValueError("contifico_price_invalid")
         base = round(qty * price, 2)
         iva = round(base * iva_pct / 100.0, 2)
         subtotal += base
+        iva_total += iva
+        rate_key = str(int(iva_pct)) if iva_pct.is_integer() else f"{iva_pct:g}"
+        subtotal_by_rate[rate_key] = round(subtotal_by_rate.get(rate_key, 0.0) + base, 2)
+        if iva_pct == 0:
+            zero_rate_subtotal += base
+        else:
+            taxable_subtotal += base
         normalized.append(
             {
                 "producto_id": line.get("producto_id"),
@@ -410,18 +441,21 @@ def _calc_iva_lines(lines: list[dict[str, Any]]) -> dict[str, Any]:
                 "precio": f"{price:.2f}",
                 "porcentaje_iva": int(iva_pct),
                 "porcentaje_descuento": "0.0",
-                "base_gravable": f"{base:.1f}",
-                "base_cero": "0.0",
+                "base_gravable": f"{base if iva_pct > 0 else 0.0:.2f}",
+                "base_cero": f"{base if iva_pct == 0 else 0.0:.2f}",
                 "base_no_gravable": "0.0",
                 "valor_ice": "0.0",
             }
         )
     subtotal = round(subtotal, 2)
-    iva_total = round(subtotal * 0.15, 2)
+    iva_total = round(iva_total, 2)
     total = round(subtotal + iva_total, 2)
     return {
         "lines": normalized,
         "subtotal": subtotal,
+        "base_gravable": round(taxable_subtotal, 2),
+        "base_cero": round(zero_rate_subtotal, 2),
+        "subtotal_by_rate": subtotal_by_rate,
         "iva": iva_total,
         "total": total,
     }
@@ -553,6 +587,8 @@ def _build_v1_document_payload(
         raise ValueError("contifico_customer_unavailable")
     doc_num = (documento or "").strip() or _next_document_number(tipo_documento, entity_id=entity_id)
     subtotal = calc["subtotal"]
+    taxable_subtotal = calc.get("base_gravable", subtotal)
+    zero_rate_subtotal = calc.get("base_cero", 0.0)
     iva = calc["iva"]
     total = calc["total"]
     detalles = []
@@ -580,8 +616,10 @@ def _build_v1_document_payload(
         "estado": "P",
         "descripcion": descripcion[:500],
         "cliente": cliente,
-        "subtotal_0": "0.0",
-        "subtotal_12": f"{subtotal:.2f}",
+        "subtotal_0": f"{zero_rate_subtotal:.2f}",
+        # Contifico's v1 compatibility field is still named subtotal_12;
+        # line-level porcentaje_iva holds the actual selected rate.
+        "subtotal_12": f"{taxable_subtotal:.2f}",
         "iva": f"{iva:.2f}",
         "ice": "0.0",
         "servicio": "0.0",
