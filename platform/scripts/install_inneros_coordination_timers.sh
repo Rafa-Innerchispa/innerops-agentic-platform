@@ -26,6 +26,8 @@ UNITS=(
   inneros-platform-fleet-sync.timer
   inneros-ecosystem-self-heal.service
   inneros-ecosystem-self-heal.timer
+  inneros-cloud-continuity-export.service
+  inneros-cloud-continuity-export.timer
   inneros-ops-remediation.service
   inneros-ops-remediation.timer
   inneros-ops-remediation-drainer.service
@@ -60,6 +62,7 @@ TIMERS=(
   inneros-execution-resource-audit.timer
   inneros-platform-fleet-sync.timer
   inneros-ecosystem-self-heal.timer
+  inneros-cloud-continuity-export.timer
   inneros-ops-remediation.timer
   inneros-ops-remediation-drainer.timer
   inneros-ops-independent-reviewer.timer

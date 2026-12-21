@@ -1,0 +1,8 @@
+[Unit]
+Description=Export OPS/dossiers snapshot to GCS for cloud continuity
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/rlopez/inneros/inneros_core/platform
+Environment=PYTHONPATH=/home/rlopez/inneros/inneros_core/platform
+ExecStart=/home/rlopez/inneros/inneros_core/platform/venv/bin/python3 /home/rlopez/inneros/inneros_core/platform/scripts/cloud_ops_continuity_export.py
