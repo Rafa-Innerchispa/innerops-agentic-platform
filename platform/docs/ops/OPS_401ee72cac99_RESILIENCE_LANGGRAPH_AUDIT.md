@@ -70,4 +70,6 @@ Ver `var/handoff_ops_401ee72cac99_20261221.json`.
 
 ## SHA trabajo
 
-Registrar tras commit en rama `cursor/resilience-langgraph-20261221` (`git rev-parse HEAD`).
+**Commit:** `6ddb4e8e74a76dbd4f0d2450a301e86da92f120e` · rama `cursor/resilience-langgraph-20261221`
+
+**Tests (2026-12-21):** `PYTHONPATH=platform` → `unittest tests.test_ops_durable_review_loop` → **5 passed**, langgraph skip (no paquete); reconcile dry-run contra Mongo vivo → `ops_bdac6c9876f4` contradicción detectada, `ops_3d72a497fe48` conserva `d256c5a`.

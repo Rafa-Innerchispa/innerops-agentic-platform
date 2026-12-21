@@ -5,6 +5,7 @@
   "model": "composer-2.5-fast",
   "branch": "cursor/resilience-langgraph-20261221",
   "base_main_sha": "bcf5c5cc",
+  "worktree_sha": "6ddb4e8e74a76dbd4f0d2450a301e86da92f120e",
   "global_status": "IN_PROGRESS",
   "authorized_pass": false,
   "summary": "Fase coordinación: auditoría PR82/84, LangGraph solo supervisor semántico, bucle durable review, reconciliación 76F4/FE48 dry-run, sin deploy producción ni gasto API cloud.",
