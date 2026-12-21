@@ -48,7 +48,6 @@ ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
     "failed": frozenset({"in_progress", "claimed", "verification", "changes_required", "cancelled"}),
     "completed": frozenset(),
     "partial": frozenset(),
-    "failed": frozenset(),
     "cancelled": frozenset(),
 }
 

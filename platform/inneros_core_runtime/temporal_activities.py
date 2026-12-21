@@ -1225,3 +1225,9 @@ async def activity_schedule_ops_remediation(
         delay_seconds=float(delay_seconds),
         source="temporal_activity",
     )
+
+
+from inneros_core_runtime.langgraph_supervisor_reasoning import (  # noqa: E402
+    AgentState,
+    _build_langgraph_agent,
+)
