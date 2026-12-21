@@ -111,8 +111,27 @@ def run_ag09(message: str = "", **_: Any) -> dict[str, Any]:
 
 
 def run_ag10(message: str = "", **_: Any) -> dict[str, Any]:
+    import json
+
+    from inneros_core_runtime import sri_engine
     from raphiia_openai import contifico_bridge
-    return _ok("AG-10", "contifico_status", **contifico_bridge.get_contifico_status())
+
+    raw = (message or "").strip()
+    if raw.startswith("{"):
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            return {"ok": False, "agent_id": "AG-10", "error": f"invalid_json:{exc.msg}"}
+        if not isinstance(payload, dict):
+            return {"ok": False, "agent_id": "AG-10", "error": "payload_dict_required"}
+        return _merge("AG-10", "sri_engine_preview", sri_engine.preview_factura(payload))
+
+    return _ok(
+        "AG-10",
+        "fiscal_signer_status",
+        engine=sri_engine.status(),
+        contifico=contifico_bridge.get_contifico_status(),
+    )
 
 
 def run_ag11(message: str = "", **_: Any) -> dict[str, Any]:

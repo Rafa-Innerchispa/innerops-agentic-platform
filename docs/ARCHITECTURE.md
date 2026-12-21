@@ -106,6 +106,7 @@ ralfi-ia-platform/
 | MCP server | `raphiia_openai/mcp_server.py` | `packages/ralfi_ia/kernel/mcp/server.py` |
 | Tool catalog | `raphiia_openai/mcp_catalog/` | `kernel/mcp/catalog/` |
 | Contifico | `contifico_bridge.py` (raíz paquete) | `connectors/contifico/` |
+| SRI engine propio | `sri_engine.py` | `capability_gateway_sri_engine.py` |
 | Notion | `notion_bridge.py` | `connectors/notion/` |
 | WhatsApp | `notifications/evolution_client.py` | `connectors/whatsapp/` |
 | Accounting | `operational/accounting_store.py` | `modules/accounting/` |

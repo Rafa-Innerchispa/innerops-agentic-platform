@@ -146,6 +146,19 @@ CONTIFICO_REQUEST_DELAY_MS = float(os.getenv("CONTIFICO_REQUEST_DELAY_MS", "350"
 CONTIFICO_BATCH_PAUSE_EVERY = int(os.getenv("CONTIFICO_BATCH_PAUSE_EVERY", "25"))
 CONTIFICO_BATCH_PAUSE_MS = float(os.getenv("CONTIFICO_BATCH_PAUSE_MS", "2000"))
 
+# InnerOS SRI engine — motor propio de facturación electrónica.
+# Coexistencia con Contifico mientras se completa la paridad contable.
+INNEROS_SRI_ENGINE_URL = os.getenv(
+    "INNEROS_SRI_ENGINE_URL",
+    "https://ralfi-cloud.pcdoctor.ai/facturacion",
+).rstrip("/")
+INNEROS_SRI_ENGINE_EMAIL = os.getenv("INNEROS_SRI_ENGINE_EMAIL", "")
+INNEROS_SRI_ENGINE_PASSWORD = os.getenv("INNEROS_SRI_ENGINE_PASSWORD", "")
+INNEROS_SRI_ENGINE_EMIT_ENABLED = os.getenv(
+    "INNEROS_SRI_ENGINE_EMIT_ENABLED", "0"
+).strip().lower() in {"1", "true", "yes"}
+INNEROS_BILLING_BACKEND = os.getenv("INNEROS_BILLING_BACKEND", "contifico").strip().lower()
+
 # Orquestación + registry + assets
 COL_SERVICE_REGISTRY = "ralfia_service_registry"
 COL_RALFIA_PROJECTS = "ralfia_projects"

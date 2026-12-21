@@ -91,6 +91,7 @@ jobs:
             platform/tests/test_global_coordination_guards.py
             platform/tests/test_execution_binding.py
             platform/tests/test_local_model_router_fallback.py
+            platform/tests/test_sri_engine.py
             platform/tests/test_inneros_branch_ledger.py
             platform/tests/test_execution_receipts.py
             platform/tests/test_reconcile_ops_mongo_temporal.py

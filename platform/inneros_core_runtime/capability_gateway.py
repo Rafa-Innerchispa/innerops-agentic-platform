@@ -647,6 +647,10 @@ from inneros_core_runtime.capability_gateway_contifico import register_contifico
 
 register_contifico_capabilities()
 
+from inneros_core_runtime.capability_gateway_sri_engine import register_sri_engine_capabilities
+
+register_sri_engine_capabilities()
+
 from inneros_core_runtime.capability_gateway_network_actions import register_network_action_capabilities
 
 register_network_action_capabilities()

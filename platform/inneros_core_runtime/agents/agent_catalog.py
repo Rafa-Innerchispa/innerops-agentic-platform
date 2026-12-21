@@ -44,7 +44,7 @@ AGENT_CATALOG: dict[str, dict[str, Any]] = {
     "AG-07": _entry("Notion Cosmos", "Estado Notion", domain="notion", entry_tool="invoke_agent", intent_keywords=["notion"]),
     "AG-08": _entry("Financial Consolidator", "Finanzas consolidadas", domain="finance", entry_tool="invoke_agent", intent_keywords=["contabilidad", "finanzas", "accounting"]),
     "AG-09": _entry("Catalyst RAG", "Búsqueda híbrida RAG", domain="platform", entry_tool="invoke_agent", intent_keywords=["buscar", "rag", "search"]),
-    "AG-10": _entry("Fiscal Signer", "Estado fiscal Contifico", domain="finance", entry_tool="invoke_agent", intent_keywords=["contifico", "fiscal"]),
+    "AG-10": _entry("Fiscal Signer", "Firma/preview SRI + coexistencia Contifico", domain="finance", entry_tool="invoke_agent", intent_keywords=["contifico", "fiscal", "sri", "firma", "xades"]),
     "AG-11": _entry("Media Marketing", "Pipeline editorial", domain="social", entry_tool="invoke_agent", intent_keywords=["marketing", "contenido", "linkedin"]),
     "AG-12": _entry("Project Provisioner", "Bindings proyectos", domain="platform", entry_tool="invoke_agent"),
     "AG-13": _entry("Voice Inspection", "Informe inspección voz", domain="pcdoctor", entry_tool="invoke_agent"),
