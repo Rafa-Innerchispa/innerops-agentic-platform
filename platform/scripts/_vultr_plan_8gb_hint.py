@@ -18,7 +18,7 @@ def main() -> None:
         if not isinstance(pl, dict):
             continue
         vcpu = int(pl.get("vcpu_count") or pl.get("vcpu") or 0)
-        ram_mb = int(pl.get("ram") or 0)
+        ram_mb = int(pl.get("ram_mb") or pl.get("ram") or 0)
         if vcpu == 2 and 7500 <= ram_mb <= 9000:
             candidates.append(
                 {
