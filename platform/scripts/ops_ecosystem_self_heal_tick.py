@@ -40,6 +40,9 @@ def _repair_ntfy_paths() -> dict[str, Any]:
     except OSError as exc:
         return {"ok": False, "error": str(exc)[:200]}
     restart = _run(["systemctl", "--user", "restart", "inneros-ntfy.service"], timeout=30)
+    import time
+
+    time.sleep(2.0)
     probe = _run(
         [
             "curl",
