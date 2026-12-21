@@ -27,6 +27,14 @@ AG-61 = reglas deterministas (`ops_global_completion_gate`). AG-62 = rúbrica ad
 
 Perfil `chatgpt_compact` sigue en **25 herramientas**; las operaciones anteriores se invocan con `capability_invoke`, no como MCP tools adicionales.
 
+## Ejecutado en Intel (2026-12-21, owner autorizó “ejecutar todo”)
+
+- **GitHub `main`:** `22474899` (coordinación completa + fix RACB `failed→verification`).
+- **Runtime:** `~/inneros/inneros_core/platform` sincronizado; **Temporal worker** reiniciado.
+- **Timers activos:** `inneros-ops-remediation`, `inneros-ops-remediation-drainer`, `inneros-ops-independent-reviewer`, `inneros-protected-power-circuits`.
+- **Ciclo:** `inneros_coordination_cycle.py` + drainer AG-61 + tick AG-62.
+- **OPS coordinación cerradas:** `ops_3d72a497fe48`, `ops_bdac6c9876f4`, `ops_401ee72cac99` → `COMPLETED_VERIFIED`.
+
 ## Restricciones
 
 - `local_first`; sin gasto API externo sin `external_api_spend_authorized`.
