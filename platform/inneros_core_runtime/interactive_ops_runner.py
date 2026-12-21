@@ -39,6 +39,8 @@ CLAIM_STATUSES = frozenset(
         "awaiting_chatgpt_claim",
         "awaiting_ide_claim",
         "waiting_for_model_binding",
+        "blocked",
+        "failed",
     }
 )
 

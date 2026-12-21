@@ -89,9 +89,10 @@ AGENT_CATALOG: dict[str, dict[str, Any]] = {
     "AG-52": _entry("Iskcon Ops", "Operaciones ISKCON", domain="iskcon", entry_tool="invoke_agent", task_kind="iskcon", mcp_profile="iskcon_ops", aliases=["iskcon", "ffl", "panihati", "templo"], intent_keywords=["iskcon", "food for life", "ffl", "panihati", "templo", "festival devocional"]),
     "AG-53": _entry("Hackathon Agent", "Hackathons y convocatorias", domain="funding", entry_tool="invoke_agent", task_kind="hackathon", intent_keywords=["hackathon", "devpost", "xprize"]),
     "AG-54": _entry("Funding Credits", "Créditos y grants", domain="funding", entry_tool="invoke_agent", task_kind="credits", mcp_profile="hackathon_funding", aliases=["créditos", "credits", "grants"], intent_keywords=["crédito", "credit", "grant", "funding", "aws activate", "google cloud credits", "no desperdiciar créditos", "bright data"]),
-    "AG-55": _entry("Browser Ops", "Navegador local Playwright", domain="platform", entry_tool="invoke_agent", task_kind="browser", mcp_profile="ralfia_hub", aliases=["browser", "navegador", "playwright", "formulario"], intent_keywords=["navegador", "browser", "llenar formulario", "publicar web", "screenshot pagina", "playwright", "automatizar web"]),
-    "AG-56": _entry("Sandbox Fleet", "Modelos uncensored + WebUI sandbox", domain="research", entry_tool="invoke_agent", task_kind="sandbox", mcp_profile="local_fleet", aliases=["sandbox", "uncensored", "research sandbox"], intent_keywords=["sandbox", "uncensored", "modelo local", "instalar modelo", "ollama sandbox", "3004", "research"]),
-    # AG-57 is reserved by Backlog Steward and AG-58 by Agent Activity Report.
+    "AG-55": _entry("Browser Ops", "Navegador local Playwright", domain="platform", entry_tool="invoke_agent", task_kind="browser", mcp_profile="browser_ops", aliases=["browser", "navegador", "playwright", "formulario"], intent_keywords=["navegador", "browser", "llenar formulario", "publicar web", "screenshot pagina", "playwright", "automatizar web"]),
+    "AG-56": _entry("Sandbox Fleet", "Modelos uncensored + WebUI sandbox", domain="research", entry_tool="invoke_agent", task_kind="sandbox", mcp_profile="sandbox_fleet", aliases=["sandbox", "uncensored", "research sandbox"], intent_keywords=["sandbox", "uncensored", "modelo local", "instalar modelo", "ollama sandbox", "3004", "research"]),
+    "AG-57": _entry("Backlog Steward", "Recordatorio diario WhatsApp + asignación de backlog", domain="platform", entry_tool="invoke_agent", task_kind="backlog", mcp_profile="ralfia_hub", aliases=["backlog", "recordatorio", "pendientes"], intent_keywords=["backlog", "recordatorio diario", "pendientes", "olvidados", "whatsapp backlog"]),
+    "AG-58": _entry("Activity Report", "Reporte automático de ejecuciones reales de agentes", domain="ops", entry_tool="invoke_agent", task_kind="activity_report", mcp_profile="ralfia_hub", aliases=["activity report", "reporte agentes", "actividad agentes"], intent_keywords=["reporte agentes", "actividad agentes", "agent activity", "que agentes ejecutaron"]),
     "AG-59": _entry(
         "DMX Orchestrator",
         "Iluminación física Art-Net/DMX segura, subordinada a AG-32",
@@ -99,6 +100,43 @@ AGENT_CATALOG: dict[str, dict[str, Any]] = {
         entry_tool="invoke_agent",
         aliases=["dmx", "artnet", "art-net", "luces dmx"],
         intent_keywords=["dmx", "artnet", "art-net", "frenzy", "rainbow", "blackout dmx", "morado uv", "rojo sangre"],
+    ),
+    "AG-60": _entry(
+        "Universal Device Fabric",
+        "Inventario y diagnóstico read-only de dispositivos físicos y red",
+        domain="infra",
+        entry_tool="invoke_agent",
+        task_kind="device_fabric",
+        mcp_profile="local_self_repair",
+        aliases=["device fabric", "fabric", "inventario dispositivos"],
+        intent_keywords=["dispositivos", "inventario fisico", "red bellini", "gwn", "unifi", "camaras", "device fabric"],
+    ),
+    "AG-61": _entry(
+        "Ops Remediation",
+        "Cola OPS: reintentos seguros, gate replay, zombies",
+        domain="ops",
+        entry_tool="invoke_agent",
+        task_kind="ops_remediation",
+        aliases=["remediacion", "remediation", "cola ops", "ops queue heal"],
+        intent_keywords=["reparar cola", "tareas fallidas", "remediación", "ops remediation", "reintentar tarea"],
+    ),
+    "AG-62": _entry(
+        "OPS Independent Reviewer",
+        "Revisor local independiente: evidencia, gate y veredicto PASS/CHANGES antes de cierre",
+        domain="ops",
+        entry_tool="invoke_agent",
+        task_kind="ops_independent_review",
+        mcp_profile="ralfia_hub",
+        aliases=["revisor ops", "independent reviewer", "ag-62", "revisor local"],
+        intent_keywords=[
+            "revisar ops",
+            "revisor independiente",
+            "review cycle",
+            "veredicto pass",
+            "changes required",
+            "revisión persistente",
+            "ops review",
+        ],
     ),
 }
 
@@ -217,6 +255,6 @@ _AG32_NETWORK_ALIASES = ["unifi", "wifi", "wi-fi", "wlan", "access point", "punt
 _AG32_NETWORK_INTENTS = ["unifi", "wifi", "wi-fi", "wlan", "señal", "senal", "2.4", "5 ghz", "access point", "cámara lenta", "camara lenta"]
 _AG32_ALARM_ALIASES = ["alarma", "alarm", "intelbras", "interbras", "anm 24 net", "amt24 net"]
 _AG32_ALARM_INTENTS = ["alarma", "alarm", "intelbras", "interbras", "anm 24", "amt24", "sirena", "pánico", "panico", "seguridad casa"]
-AGENT_CATALOG["AG-32"]["role"] = "Casa inteligente, Home Assistant, UniFi/Wi-Fi, alarma Intelbras, Hubitat, Broadlink y domótica unificada"
+AGENT_CATALOG["AG-32"]["role"] = "Casa inteligente multi-protocolo, Home Assistant, UniFi/Wi-Fi, alarma Intelbras, Hubitat, Broadlink y domótica unificada"
 AGENT_CATALOG["AG-32"]["aliases"] = sorted(set((AGENT_CATALOG["AG-32"].get("aliases") or []) + _AG32_NETWORK_ALIASES + _AG32_ALARM_ALIASES))
 AGENT_CATALOG["AG-32"]["intent_keywords"] = list(dict.fromkeys((AGENT_CATALOG["AG-32"].get("intent_keywords") or []) + _AG32_NETWORK_INTENTS + _AG32_ALARM_INTENTS))

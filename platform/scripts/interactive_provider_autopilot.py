@@ -20,7 +20,6 @@ from inneros_core_runtime.ops_auto_claim_admission import (
     claim_admission,
     maybe_record_autopilot_owner_auth,
     pending_admission_summary,
-    scan_claimable_tasks,
 )
 from inneros_core_runtime.ops_headless_execution_policy import headless_denial
 from raphiia_openai import mongo_store
@@ -75,27 +74,6 @@ def _auto_claim_batch(provider: str, slots: int) -> dict[str, Any]:
             full_tasks.append(full)
             seen.add(tid)
     admission = pending_admission_summary(full_tasks, provider=provider, ready=True)
-    # Starvation guard: the recent window may be entirely ineligible
-    # (manual_dispatch_only / requires_ide_session_handoff). Scan deeper for
-    # an eligible older task instead of idling forever.
-    if not any(
-        claim_admission(t, provider=provider, ready=True).get("eligible") for t in full_tasks
-    ):
-        tail = scan_claimable_tasks(
-            provider=provider,
-            statuses=ior.CLAIM_STATUSES,
-            assignee_fields=("assignee", "preferred_provider"),
-            seen=seen,
-            limit=200,
-        )
-        for full in tail:
-            tid = str(full.get("task_id") or "")
-            if not tid or tid in seen:
-                continue
-            full_tasks.append(full)
-            seen.add(tid)
-        if tail:
-            admission = pending_admission_summary(full_tasks, provider=provider, ready=True)
     for full in full_tasks:
         if ipl.available_slots(provider) <= 0:
             break

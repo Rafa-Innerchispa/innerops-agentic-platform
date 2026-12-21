@@ -1,0 +1,12 @@
+[Unit]
+Description=InnerOS AG-61 remediation queue drainer (event-driven, fast exit)
+ConditionPathExists=/home/rlopez/inneros/inneros_core/platform/scripts/ops_remediation_drainer.py
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/rlopez/inneros/inneros_core/platform
+Environment=PYTHONPATH=/home/rlopez/inneros/inneros_core/platform
+Environment=INNEROS_REMEDIATION_EVENTS=1
+EnvironmentFile=-/home/rlopez/inneros/inneros_core/platform/.env
+ExecStart=/home/rlopez/inneros/inneros_core/platform/venv/bin/python3 /home/rlopez/inneros/inneros_core/platform/scripts/ops_remediation_drainer.py
+TimeoutStartSec=120

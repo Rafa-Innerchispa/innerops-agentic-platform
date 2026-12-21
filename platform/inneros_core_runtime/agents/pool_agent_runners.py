@@ -10,7 +10,10 @@ from raphiia_openai.agent_auto_log import record_agent_run
 Runner = Callable[..., dict[str, Any]]
 
 
-def _ok(agent_id: str, action: str, **payload: Any) -> dict[str, Any]:
+def _ok(agent_id: str, action: str, /, **payload: Any) -> dict[str, Any]:
+    # Positional-only ("/") is load-bearing: runners forward module results that
+    # carry their own "agent_id" key into **payload. Without "/", Python raised
+    # "_ok() got multiple values for argument 'agent_id'" for AG-06/13/21/22/23/28/29.
     ok = payload.pop("ok", True)
     payload.pop("agent_id", None)
     record_agent_run(agent_id, action=action, summary=action[:40], project="ralfia-agents")
@@ -42,7 +45,10 @@ def run_ag03(message: str = "", **_: Any) -> dict[str, Any]:
 
 def run_ag04(message: str = "", **_: Any) -> dict[str, Any]:
     from raphiia_openai import coordination_docs
-    path = message.strip() or "HUB/ESTADO_VIVO.md"
+    # The message is free text ("status", "hola"), not a filename. Only accept
+    # it as a path when it really looks like a coordination document.
+    raw = (message or "").strip()
+    path = raw if ("/" in raw or raw.lower().endswith((".md", ".json"))) else "HUB/ESTADO_VIVO.md"
     doc = coordination_docs.read_coordination_file(path, max_chars=4000)
     return _ok("AG-04", "read_doc", path=path, doc=doc)
 
@@ -163,18 +169,34 @@ def run_ag14(message: str = "", *, dry_run: bool = False, **_: Any) -> dict[str,
 
 def run_ag15(message: str = "", **_: Any) -> dict[str, Any]:
     from raphiia_openai.operational import inventory_store
-    return _ok("AG-15", "list_inventory", **inventory_store.list_inventory(query=message or None, limit=20))
+    # list_inventory() rejects `query`; free-text lookups use search_inventory_catalog().
+    q = (message or "").strip()
+    if q and q.lower() not in ("status", "inventario", "inventory"):
+        result = inventory_store.search_inventory_catalog(query=q, limit=20)
+    else:
+        result = inventory_store.list_inventory(limit=20)
+    return _ok("AG-15", "list_inventory", **(result if isinstance(result, dict) else {"items": result}))
 
 
 def run_ag16(message: str = "", *, dry_run: bool = True, **_: Any) -> dict[str, Any]:
     from raphiia_openai.commercial import vero_orchestrator
-    return _ok("AG-16", "quote", **vero_orchestrator.quote_client(client_ref=message or "cliente", dry_run=dry_run))
+    # quote_client() has no `dry_run` parameter; drafting is non-destructive.
+    ref = (message or "").strip() or "cliente"
+    return _ok("AG-16", "quote", **vero_orchestrator.quote_client(client_ref=ref))
 
 
 def run_ag17(message: str = "", *, dry_run: bool = True, **_: Any) -> dict[str, Any]:
     from raphiia_openai.agents import ag17_contifico_bridge_agent as ag17
 
     msg = (message or "").strip()
+    # A conversational ping has no tax id and is not an invoice request.
+    if not msg or msg.lower() in ("status", "estado", "ping", "help", "ayuda"):
+        return _ok(
+            "AG-17",
+            "fiscal_ready",
+            ready=True,
+            contract={"validate": "<cedula o RUC de 10 o 13 digitos>", "invoice": "<cliente o RUC>"},
+        )
     tax = ag17.extract_tax_id_from_message(msg)
     digits_only = msg.isdigit()
     if tax or (digits_only and len(msg) in (10, 13)):
@@ -197,7 +219,13 @@ def run_ag18(message: str = "", **_: Any) -> dict[str, Any]:
 
 def run_ag19(message: str = "", **_: Any) -> dict[str, Any]:
     from raphiia_openai.operational import pcdoctor_store
-    return _ok("AG-19", "list_clients", **pcdoctor_store.list_clients(limit=20))
+    # pcdoctor_store has no list_clients(); resolve_client() is the read path.
+    q = (message or "").strip()
+    if q and q.lower() not in ("status", "clientes", "clients"):
+        result = pcdoctor_store.resolve_client(q, limit=20)
+    else:
+        result = {"message": "envia un nombre, RUC o id para resolver el cliente"}
+    return _ok("AG-19", "resolve_client", **(result if isinstance(result, dict) else {"items": result}))
 
 
 def run_ag20(message: str = "", **_: Any) -> dict[str, Any]:
@@ -278,8 +306,10 @@ def run_ag28(message: str = "", **_: Any) -> dict[str, Any]:
 
 def run_ag29(message: str = "", **_: Any) -> dict[str, Any]:
     from raphiia_openai.agents import ag41_peer_ops_executor as ag41
-    svc = message.strip() or "ralfia-mcp"
-    return _ok("AG-29", "peer_ops_logs", **ag41.peer_ops_logs(service_id=svc, lines=50))
+    # "ralfia-mcp" is not in SERVICE_BY_ID; "mcp" is the real service id.
+    raw = (message or "").strip()
+    svc = raw if raw and raw.lower() not in ("status", "logs", "estado") else "mcp"
+    return _merge("AG-29", "peer_ops_logs", ag41.peer_ops_logs(service_id=svc, lines=50))
 
 
 def run_ag33(message: str = "", **_: Any) -> dict[str, Any]:
@@ -312,7 +342,8 @@ def run_ag36(message: str = "", **kw: Any) -> dict[str, Any]:
 
 def run_ag45(message: str = "", **_: Any) -> dict[str, Any]:
     from raphiia_openai import local_execution_plane
-    repo = message.strip() or "inneros/inneros_core/platform"
+    # Legacy binding is replaced below by the structured v2 fanout runner.
+    repo = (message or "").strip() or "Rafa-Innerchispa/innerops-agentic-platform"
     return _ok("AG-45", "local_exec_inspect", **local_execution_plane.local_exec_inspect_repo(repo))
 
 
@@ -474,8 +505,70 @@ POOL_RUNNERS: dict[str, Runner] = {
 def get_runner_registry() -> dict[str, Runner]:
     reg = dict(POOL_RUNNERS)
     reg.update(_import_dedicated())
-    from raphiia_openai.agents import ag59_dmx_artnet_orchestrator as ag59
-    reg["AG-59"] = lambda message="", dry_run=True, **kw: _merge("AG-59", "dmx", ag59.run_dmx_orchestrator(message, dry_run=dry_run))
+
+    def _ag56(message="", **kw):
+        from raphiia_openai.agents import ag56_sandbox_fleet_agent as ag56
+        return _merge("AG-56", "sandbox", ag56.agent_sandbox_dispatch(message or "estado"))
+
+    def _ag57(message="", **kw):
+        from raphiia_openai.agents import ag57_backlog_steward as ag57
+        return _merge("AG-57", "backlog", ag57.run_backlog_steward(message or ""))
+
+    def _ag58(message="", **kw):
+        from raphiia_openai import agent_activity_report as ag58
+        hours = 24
+        raw = (message or "").strip()
+        if raw.isdigit():
+            hours = max(1, min(int(raw), 168))
+        return _merge("AG-58", "activity_report", ag58.generate_agent_activity_report(hours=hours))
+
+    def _ag59(message="", dry_run=True, **kw):
+        from raphiia_openai.agents import ag59_dmx_artnet_orchestrator as ag59
+        return _merge("AG-59", "dmx", ag59.run_dmx_orchestrator(message, dry_run=dry_run))
+
+    def _ag60(message="", **kw):
+        from raphiia_openai import device_fabric as ag60
+        raw = (message or "").strip()
+        if raw.lower().startswith("inventario") or raw.lower().startswith("inventory"):
+            site = raw.split(" ", 1)[1].strip() if " " in raw else ""
+            return _merge("AG-60", "device_fabric_inventory", ag60.device_fabric_inventory(site_id=site))
+        if raw.lower().startswith("providers"):
+            return _merge("AG-60", "device_fabric_providers", ag60.device_fabric_providers())
+        return _merge("AG-60", "device_fabric_health", ag60.device_fabric_health(site_id=raw))
+
+    def _ag61(message="", dry_run=False, **kw):
+        from inneros_core_runtime.agents import ag61_ops_remediation as ag61
+
+        return _merge(
+            "AG-61",
+            "ops_remediation",
+            ag61.run_ops_remediation(message or "", dry_run=bool(dry_run or kw.get("preview"))),
+        )
+
+    def _ag62(message="", dry_run=True, **kw):
+        from inneros_core_runtime.agents import ag62_ops_independent_reviewer as ag62
+
+        preview = bool(dry_run or kw.get("preview"))
+        apply_v = kw.get("apply_verdict")
+        limit = int(kw.get("limit") or 10)
+        return _merge(
+            "AG-62",
+            "ops_independent_review",
+            ag62.run_ops_independent_reviewer(
+                message or "",
+                dry_run=preview,
+                limit=limit,
+                apply_verdict=apply_v,
+            ),
+        )
+
+    reg["AG-56"] = _ag56
+    reg["AG-57"] = _ag57
+    reg["AG-58"] = _ag58
+    reg["AG-59"] = _ag59
+    reg["AG-60"] = _ag60
+    reg["AG-61"] = _ag61
+    reg["AG-62"] = _ag62
     return reg
 
 
@@ -503,3 +596,67 @@ def invoke_agent(agent_id: str, message: str = "", *, dry_run: bool = True) -> d
         return runners[aid](message=message, dry_run=dry_run)
     except Exception as exc:
         return {"ok": False, "agent_id": aid, "error": str(exc)}
+
+
+# --- AG-45 structured local-dev fanout v2 (2026-08-23) ---
+# Overrides the legacy message-as-repo runner above. Supports JSON commands while
+# preserving plain repo inspection for backward compatibility.
+def run_ag45(message: str = "", **kw: Any) -> dict[str, Any]:
+    from raphiia_openai import dev_swarm_scheduler, local_execution_plane
+
+    raw = (message or "").strip()
+    if not raw:
+        return _ok("AG-45", "local_exec_ready", ready=True, contract={
+            "inspect": {"repo": "owner/name"},
+            "fanout": {"action": "fanout", "repo": "owner/name", "task_ids": ["ops_x"], "concurrency": 6},
+        })
+
+    payload = None
+    if raw.startswith("{"):
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                payload = parsed
+        except Exception as exc:
+            return _ok("AG-45", "local_exec_invalid_json", ok=False, error=f"invalid_json:{exc}")
+
+    # Backward-compatible plain repo inspection.
+    if payload is None:
+        repo = raw if "/" in raw else "Rafa-Innerchispa/innerops-agentic-platform"
+        return _ok("AG-45", "local_exec_inspect", **local_execution_plane.local_exec_inspect_repo(repo))
+
+    action = str(payload.get("action") or "inspect").strip().lower()
+    repo = str(payload.get("repo") or "").strip()
+    if not repo or "/" not in repo:
+        return _ok("AG-45", "local_exec_contract", ok=False, error="repo_must_be_owner_name", payload=payload)
+
+    if action == "inspect":
+        return _ok("AG-45", "local_exec_inspect", **local_execution_plane.local_exec_inspect_repo(repo))
+
+    if action != "fanout":
+        return _ok("AG-45", "local_exec_contract", ok=False, error=f"unsupported_action:{action}")
+
+    task_ids = [str(x).strip() for x in (payload.get("task_ids") or []) if str(x).strip()]
+    concurrency = max(1, min(int(payload.get("concurrency") or 4), 12))
+    if not task_ids:
+        return _ok("AG-45", "local_dev_fanout", ok=False, error="task_ids_required")
+
+    policy = local_execution_plane.repo_policy_status(repo)
+    if not policy.get("ok") or policy.get("write_scope") in {"none", "read_only"}:
+        return _ok("AG-45", "local_dev_fanout", ok=False, error="repo_policy_denied", policy=policy)
+
+    fanout = dev_swarm_scheduler.fanout_execute(repo=repo, task_ids=task_ids, concurrency=concurrency, dry_run=False)
+    return _ok(
+        "AG-45",
+        "local_dev_fanout",
+        ok=bool(fanout.get("ok")),
+        repo=repo,
+        requested=len(task_ids),
+        concurrency=concurrency,
+        canonical_entrypoint="dev_swarm_scheduler.fanout_execute",
+        fanout=fanout,
+    )
+
+
+# Replace registry binding created earlier in this module.
+POOL_RUNNERS["AG-45"] = run_ag45

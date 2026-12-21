@@ -210,19 +210,6 @@ def bootstrap(
         if task.get("do_not_auto_dispatch"):
             constraints.append("do_not_auto_dispatch")
 
-    if task_id:
-        try:
-            from inneros_core_runtime import ops_intel_supervisor as ois
-
-            smem = ois.get_supervisor_memory(project_id=project_id, task_id=task_id)
-            if smem.get("ok") and (smem.get("package") or {}).get("package_markdown"):
-                sections.append(f"## Supervisor memory (Intel)\n{(smem['package']['package_markdown'])[:4000]}")
-                sources.append(
-                    {"kind": "mongo", "ref": f"{ois.MEMORY_COL}:{smem.get('memory_id')}"}
-                )
-        except Exception:
-            pass
-
     ck = _latest_checkpoint(task_id=task_id, project_id=project_id, agent_id=agent)
     if ck:
         sections.append(

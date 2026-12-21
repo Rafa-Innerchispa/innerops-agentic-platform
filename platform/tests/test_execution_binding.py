@@ -152,6 +152,22 @@ class ExecutionBindingTests(unittest.TestCase):
         self.assertEqual(binding["runner"], eb.EMAIL_INTELLIGENCE_RUNNER)
         self.assertTrue(binding.get("read_only"))
 
+    def test_capability_runtime_ralfia_allowed_without_repo(self) -> None:
+        binding = eb.resolve_execution_binding(
+            {
+                "task_id": "ops_cap_runtime",
+                "assignee": "ralfia",
+                "preferred_provider": "ralfia",
+                "execution_lane": "capability_runtime",
+                "task_class": "operational",
+                "title": "[m100x2] Video pipeline health",
+                "payload": {"repo_optional": True, "worktree_required": False},
+            }
+        )
+        self.assertTrue(binding["allowed"], binding)
+        self.assertEqual(binding["runner"], eb.CAPABILITY_RUNTIME_RUNNER)
+        self.assertTrue(binding.get("read_only"))
+
     def test_internal_dev_swarm_allowed(self) -> None:
         binding = eb.resolve_execution_binding(
             {

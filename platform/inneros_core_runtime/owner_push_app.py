@@ -96,7 +96,20 @@ def _list_pending_merged(limit: int = 20) -> list[dict]:
         task = mongo_store.get_db()[OPS_TASKS_COL].find_one({"task_id": tid}, _OPS_REF_FIELDS) or {}
         if task.get("owner_authorized_at"):
             continue
-        if str(task.get("status") or "") in {"completed", "done", "verification", "cancelled", "archived"}:
+        st = str(task.get("status") or "").lower()
+        if st in {
+            "completed",
+            "done",
+            "verification",
+            "cancelled",
+            "canceled",
+            "archived",
+            "failed",
+            "blocked",
+            "superseded",
+        }:
+            continue
+        if st == "waiting_for_binding" and not task.get("owner_authorized_at"):
             continue
         seen.add(tid)
         display_status = row.get("display_status")
@@ -118,6 +131,12 @@ def _list_pending_merged(limit: int = 20) -> list[dict]:
             continue
         tid = str(row.get("task_id") or "")
         if not tid or tid in seen:
+            continue
+        task = mongo_store.get_db()[OPS_TASKS_COL].find_one({"task_id": tid}, _OPS_REF_FIELDS | {"status": 1, "owner_authorized_at": 1}) or {}
+        st = str(task.get("status") or "").lower()
+        if st in {"failed", "blocked", "cancelled", "canceled", "superseded", "completed", "done"}:
+            continue
+        if st == "waiting_for_binding" and not task.get("owner_authorized_at"):
             continue
         nonce = str(row.get("nonce") or "")
         if not nonce:
@@ -207,6 +226,48 @@ def api_active(limit: int = 20):
             }
         )
     return {"ok": True, "active": out, "count": len(out), "public_url": public_base_url()}
+
+
+@app.get("/api/owner-ops/task-detail")
+def api_task_detail(task_id: str = Query(..., min_length=8)):
+    from inneros_core_runtime import ops_task_retry as otr
+
+    return otr.ops_task_failure_digest(task_id.strip())
+
+
+@app.get("/api/owner-ops/task-bundle")
+def api_task_bundle(task_id: str = Query(..., min_length=8)):
+    from inneros_core_runtime import ops_task_owner_view as otv
+
+    return otv.ops_task_bundle(task_id.strip())
+
+
+@app.get("/api/owner-ops/search")
+def api_search_tasks(q: str = Query(..., min_length=3), limit: int = 20):
+    from inneros_core_runtime import ops_task_owner_view as otv
+
+    return otv.search_ops_tasks(q, limit=limit)
+
+
+@app.get("/api/owner-ops/tasks-recent")
+def api_tasks_recent(limit: int = 35, pending_auth_only: bool = False):
+    from inneros_core_runtime import ops_task_owner_view as otv
+
+    return otv.list_recent_ops_tasks(limit=limit, pending_auth_only=pending_auth_only)
+
+
+class OwnerOpsRetryBody(BaseModel):
+    task_id: str = Field(..., min_length=8)
+    reason: str = Field(default="owner_retry_from_pwa", max_length=240)
+
+
+@app.post("/api/owner-ops/retry")
+def api_retry_ops(body: OwnerOpsRetryBody):
+    from inneros_core_runtime import ops_task_retry as otr
+
+    out = otr.retry_ops_task(body.task_id.strip(), reason=body.reason.strip() or "owner_retry_from_pwa")
+    status_code = 200 if out.get("ok") else 400
+    return JSONResponse(out, status_code=status_code)
 
 
 @app.get("/api/owner-ops/lookup")

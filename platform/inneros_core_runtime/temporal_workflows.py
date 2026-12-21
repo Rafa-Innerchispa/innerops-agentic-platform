@@ -22,7 +22,14 @@ with workflow.unsafe.imports_passed_through():
         activity_sync_mongo_mirror,
         activity_publish_nats_event,
         activity_validate_completion_gate,
+        activity_schedule_ops_remediation,
     )
+
+_GATE_RECOVERABLE_MARKERS = (
+    "execution_node_mismatch",
+    "pending_temporal_completion",
+    "required evidence missing",
+)
 
 STANDARD_RETRY_POLICY = RetryPolicy(
     initial_interval=timedelta(seconds=2),
@@ -55,7 +62,6 @@ class OpsTaskWorkflow:
         self.candidate_result = ""
         self.cursor_handoff: Dict[str, Any] = {}
         self.cursor_completion: Dict[str, Any] = {}
-        self.review_retry: Dict[str, Any] = {}
 
     async def _finalize_agent_result(
         self,
@@ -72,6 +78,31 @@ class OpsTaskWorkflow:
         )
 
         if not gate_res.get("passed"):
+            err_blob = " ".join(
+                [str(gate_res.get("error") or "")]
+                + [str(x) for x in (gate_res.get("reasons") or [])]
+            ).lower()
+            if any(marker in err_blob for marker in _GATE_RECOVERABLE_MARKERS):
+                for wait_s in (12, 22, 35):
+                    await workflow.sleep(timedelta(seconds=wait_s))
+                    gate_res = await workflow.execute_activity(
+                        activity_validate_completion_gate,
+                        args=[envelope_dict, agent_res],
+                        start_to_close_timeout=timedelta(seconds=45),
+                        retry_policy=STANDARD_RETRY_POLICY,
+                    )
+                    if gate_res.get("passed"):
+                        break
+
+        if not gate_res.get("passed"):
+            task_id = str(envelope_dict.get("task_id") or "")
+            if task_id:
+                await workflow.execute_activity(
+                    activity_schedule_ops_remediation,
+                    args=[task_id, "gate_denied", 8],
+                    start_to_close_timeout=timedelta(seconds=20),
+                    retry_policy=STANDARD_RETRY_POLICY,
+                )
             self.status = "failed"
             self.phase = "verification_failed"
             self.evidence = {
@@ -425,16 +456,6 @@ class OpsTaskWorkflow:
         self.cancelled = True
         self.cancel_reason = reason
 
-    @workflow.signal
-    def review_retry_authorized(self, payload: Dict[str, Any]) -> None:
-        """Owner-authorized resume for review loop (same task_id, bounded attempts)."""
-        self.review_retry = dict(payload or {})
-        self.review_retry["authorized"] = True
-        if self.status in {"changes_required", "failed", "pending_human_review"}:
-            self.status = "in_progress"
-            self.phase = "review_retry_resume"
-            self.attempt = int(self.review_retry.get("attempt") or self.attempt or 1) + 1
-
     @workflow.query
     def get_status(self) -> Dict[str, Any]:
         return {
@@ -448,5 +469,4 @@ class OpsTaskWorkflow:
             "approved": self.approved,
             "cancelled": self.cancelled,
             "evidence": self.evidence,
-            "review_retry": self.review_retry,
         }

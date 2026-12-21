@@ -689,6 +689,16 @@ def create_ops_task(
     elif str(doc.get("status") or "").lower() == "queued":
         doc.setdefault("status", "queued")
 
+    if idempotency_key:
+        try:
+            prior = mongo_store.get_db()[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0})
+            if prior and str(prior.get("run_id") or "").strip():
+                from inneros_core_runtime import ops_coordination_evidence_routing as ocer
+
+                return ocer.idempotent_create_ops_task_replay(prior)
+        except Exception:
+            pass
+
     from inneros_core_runtime import durable_coordination_spine
 
     started = durable_coordination_spine.start_task_workflow(doc)
@@ -786,28 +796,32 @@ def create_ops_task(
         pass
     bump_revision(reason=f"create_ops_task: {tid}", source=from_agent)
     owner_ref = hti.owner_reference_bundle(doc)
-    return {
-        "ok": True,
-        "task_id": tid,
-        "workflow_id": workflow_id,
-        "run_id": started.get("run_id"),
-        "authority": "temporal",
-        "execution_binding_preview": binding_preview,
-        "owner_execution_summary": owner_summary,
-        "execution_node": doc.get("target_execution_node"),
-        "execution_node_reason": doc.get("execution_node_resolved_reason"),
-        "human_task_id": doc.get("human_task_id"),
-        "correlation_id": doc.get("correlation_id"),
-        "source_message_id": doc.get("source_message_id"),
-        "owner_reference": owner_ref,
-        "owner_reference_line": owner_ref.get("line"),
-        "owner_say_to_user_es": owner_ref.get("owner_say_to_user_es")
-        or (
-            f"Orden OPS registrada. Correlación: {owner_ref.get('pocket_line') or owner_ref.get('line')}."
-        ),
-        "owner_pocket_line": owner_ref.get("pocket_line"),
-        "task": doc,
-    }
+    from inneros_core_runtime import ops_coordination_evidence_routing as ocer
+
+    return ocer.normalize_create_ops_task_tool_result(
+        {
+            "ok": True,
+            "task_id": tid,
+            "workflow_id": workflow_id,
+            "run_id": started.get("run_id"),
+            "authority": "temporal",
+            "execution_binding_preview": binding_preview,
+            "owner_execution_summary": owner_summary,
+            "execution_node": doc.get("target_execution_node"),
+            "execution_node_reason": doc.get("execution_node_resolved_reason"),
+            "human_task_id": doc.get("human_task_id"),
+            "correlation_id": doc.get("correlation_id"),
+            "source_message_id": doc.get("source_message_id") or "",
+            "owner_reference": owner_ref,
+            "owner_reference_line": owner_ref.get("line") or "",
+            "owner_say_to_user_es": owner_ref.get("owner_say_to_user_es")
+            or (
+                f"Orden OPS registrada. Correlación: {owner_ref.get('pocket_line') or owner_ref.get('line')}."
+            ),
+            "owner_pocket_line": owner_ref.get("pocket_line") or "",
+            "task": doc,
+        }
+    )
 
 
 def heartbeat_ops_task(

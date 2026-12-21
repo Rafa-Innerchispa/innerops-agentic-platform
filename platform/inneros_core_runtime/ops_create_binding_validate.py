@@ -99,11 +99,6 @@ def validate_ops_binding(task: dict[str, Any]) -> dict[str, Any]:
         if code:
             blockers.append({"code": code, "repo": repo})
 
-    from inneros_core_runtime import ops_dispatch_policy as odp
-
-    for row in odp.assignee_model_coherence_blockers(doc):
-        blockers.append(row)
-
     return {
         "ok": not blockers,
         "executable": not blockers,

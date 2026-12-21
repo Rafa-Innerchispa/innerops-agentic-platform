@@ -76,23 +76,6 @@ def is_false_repo_slug(repo: str) -> bool:
     return owner in _FALSE_REPO_OWNERS
 
 
-def _title_is_bare_lane_tag(title: str) -> bool:
-    """True for bare lane labels like 'NL' or 'Cursor' (no brackets)."""
-    parts = [p.strip().lower() for p in re.split(r"[/\s]+", (title or "").strip()) if p.strip()]
-    if not parts:
-        return False
-    return all(p in _LANE_TITLE_SEGMENTS for p in parts)
-
-
-def _title_has_lane_prefix(title: str) -> bool:
-    """True when a bracketed title starts with a known lane segment, e.g. '[Home/X]'."""
-    m = re.match(r"^\[([^\]]+)\]", (title or "").strip())
-    if not m:
-        return False
-    parts = [p.strip().lower() for p in m.group(1).split("/") if p.strip()]
-    return bool(parts) and parts[0] in _LANE_TITLE_SEGMENTS
-
-
 def worktree_explicitly_optional(task: dict[str, Any]) -> bool:
     p = _payload(task)
     if p.get("repo_optional") is True:
@@ -106,18 +89,10 @@ def worktree_explicitly_optional(task: dict[str, Any]) -> bool:
         return True
     if str(wtr or "").strip().lower() in {"0", "false", "no", "off"}:
         return True
-    title = str(task.get("title") or "")
     if str(task.get("task_class") or "").lower() in {"operational", "verification", "read_only"}:
         if p.get("repo_optional") is not False and not str(task.get("repo") or "").strip():
-            # Operational tasks without a repo skip worktrees when the title is a lane tag
-            # or bracketed lane prefix; plain prose titles still require an explicit repo.
-            if (
-                title_is_lane_metadata(title)
-                or _title_has_lane_prefix(title)
-                or _title_is_bare_lane_tag(title)
-            ):
-                return True
-    return title_is_lane_metadata(title)
+            return True
+    return title_is_lane_metadata(str(task.get("title") or ""))
 
 
 def resolve_worktree_repo(task: dict[str, Any], *, inferred: str = "") -> str:

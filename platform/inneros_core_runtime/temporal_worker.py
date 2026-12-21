@@ -25,6 +25,7 @@ from inneros_core_runtime.temporal_activities import (
     activity_sync_mongo_mirror,
     activity_publish_nats_event,
     activity_validate_completion_gate,
+    activity_schedule_ops_remediation,
 )
 
 logger = logging.getLogger("temporal_worker")
@@ -70,6 +71,7 @@ async def main():
                 activity_sync_mongo_mirror,
                 activity_publish_nats_event,
                 activity_validate_completion_gate,
+                activity_schedule_ops_remediation,
             ],
         )
         workers.append(worker)

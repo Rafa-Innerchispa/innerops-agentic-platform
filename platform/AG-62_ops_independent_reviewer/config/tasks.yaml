@@ -1,0 +1,19 @@
+review_single_ops:
+  description: >-
+    Evalúa una OPS en verification/changes_required con reglas locales (commit, pytest,
+    evidence_required, gate errors). Mensaje debe incluir ops_<id>.
+  expected_output: >-
+    JSON con assessment (confidence, recommended_verdict, findings) y opcional verdict_submit.
+
+scan_review_queue:
+  description: >-
+    Escanea la cola reciente de OPS pendientes de revisión independiente (máx 15).
+  expected_output: >-
+    JSON con scanned, results[] por task_id; por defecto dry_run sin mutar Mongo.
+
+apply_review_verdict:
+  description: >-
+    Con INNEROS_INDEPENDENT_REVIEWER_AUTO_APPLY=1 o apply_verdict=true, registra PASS o
+    CHANGES_REQUIRED vía ops_task_review_cycle (misma OPS, commit preservado).
+  expected_output: >-
+    verdict_submit ok + owner notify si confianza baja.

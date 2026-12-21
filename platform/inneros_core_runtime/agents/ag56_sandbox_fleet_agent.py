@@ -130,6 +130,7 @@ def agent_sandbox_install_model(
     if not alias_name.startswith("uncensored-"):
         alias_name = f"uncensored-{alias_name}"
 
+    mod = Path("/tmp") / f"Modelfile.{alias_name}"
     mod.write_text(
         f"FROM {pull}\nSYSTEM \"\"\nPARAMETER temperature 1.0\nPARAMETER top_p 0.95\n"
         f"PARAMETER repeat_penalty 1.05\nPARAMETER num_ctx 8192\nPARAMETER num_predict 4096\n",

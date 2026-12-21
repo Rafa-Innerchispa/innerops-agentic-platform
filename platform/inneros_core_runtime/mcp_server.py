@@ -424,29 +424,6 @@ def ops_owner_approval_push(task_id: str, notes: str = "") -> dict[str, Any]:
 
 
 @mcp.tool
-def ops_assignee_execution_panorama(task_id: str) -> dict[str, Any]:
-    """Read-only: assignee contract (local_first, IDE handoff vs headless) for any IDE agent."""
-    from inneros_core_runtime import ops_dispatch_policy as odp
-    from inneros_core_runtime.coordination_live import OPS_TASKS_COL
-    from raphiia_openai import mongo_store
-
-    tid = (task_id or "").strip()
-    if not tid:
-        return {"ok": False, "error": "task_id_required"}
-    task = mongo_store.get_db()[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0})
-    if not task:
-        return {"ok": False, "error": "task_not_found", "task_id": tid}
-    pano = odp.assignee_execution_panorama(task)
-    return {
-        "ok": True,
-        "task_id": tid,
-        "status": task.get("status"),
-        "panorama": pano,
-        "admission_executable": not pano.get("admission_blockers"),
-    }
-
-
-@mcp.tool
 def cursor_claim_ops_task(
     task_id: str = "",
     correlation_id: str = "",
@@ -5778,8 +5755,10 @@ def create_ops_task(
     (owner_reference_line / owner_say_to_user_es en la respuesta).
     """
     from inneros_core_runtime import coordination_live as icl
+    from inneros_core_runtime import ops_coordination_evidence_routing as ocer
 
-    return icl.create_ops_task(
+    return ocer.normalize_create_ops_task_tool_result(
+        icl.create_ops_task(
         assignee=assignee,
         title=title,
         checklist=checklist,
@@ -5805,6 +5784,7 @@ def create_ops_task(
         execution_node=execution_node,
         objective=objective,
         payload=payload,
+        )
     )
 
 
@@ -8186,6 +8166,58 @@ def agent_context_bootstrap(
         repo=repo,
         context_budget_chars=context_budget_chars,
     )
+
+
+@mcp.tool
+def ops_submit_review_verdict(
+    task_id: str,
+    verdict: str,
+    reviewer_id: str = "chatgpt",
+    findings: str = "",
+) -> dict[str, Any]:
+    """Same OPS review gate: CHANGES_REQUIRED | PASS | BLOCKED (preserves commit, no new ops_)."""
+    from inneros_core_runtime import ops_task_review_cycle as otrc
+
+    return otrc.submit_review_verdict(
+        task_id,
+        verdict=verdict,
+        reviewer_id=reviewer_id,
+        findings=findings,
+    )
+
+
+@mcp.tool
+def ops_authorize_review_continue(
+    task_id: str,
+    actor: str = "RAFAEL",
+    scope: str = "remediation_only",
+    spawn_headless: bool = True,
+) -> dict[str, Any]:
+    """Owner authorizes retry on the same task_id after CHANGES_REQUIRED."""
+    from inneros_core_runtime import ops_task_review_cycle as otrc
+
+    return otrc.authorize_review_continue(
+        task_id, actor=actor, scope=scope, spawn_headless=spawn_headless
+    )
+
+
+@mcp.tool
+def ops_run_independent_review(
+    task_id: str = "",
+    dry_run: bool = True,
+    apply_verdict: bool = False,
+    limit: int = 10,
+) -> dict[str, Any]:
+    """AG-62 local reviewer: assess OPS evidence; optional PASS/CHANGES via review cycle."""
+    from inneros_core_runtime import ops_independent_reviewer as oir
+
+    if (task_id or "").strip():
+        return oir.review_ops_task(
+            task_id.strip(),
+            dry_run=dry_run or not apply_verdict,
+            apply_verdict=apply_verdict,
+        )
+    return oir.review_ops_queue(limit=limit, dry_run=dry_run or not apply_verdict, apply_verdict=apply_verdict)
 
 
 @mcp.tool

@@ -13,6 +13,7 @@ PLATFORM_ROOT = Path(__file__).resolve().parents[1]
 if str(PLATFORM_ROOT) not in sys.path:
     sys.path.insert(0, str(PLATFORM_ROOT))
 
+import inneros_commerce.api as commerce_api
 from inneros_commerce.api import set_service
 from inneros_commerce.catalog import CatalogService, LAB_DEMO_CATALOG
 from inneros_commerce.credentials import MapCredentialBroker, StripeCredentials
@@ -130,7 +131,19 @@ def _stripe_e2e(client: TestClient) -> dict[str, Any]:
 
 
 def test_http_stripe_sandbox_flow(client: TestClient) -> None:
-    _stripe_e2e(client)
+    flow = _stripe_e2e(client)
+    ledger = client.get(
+        "/api/commerce/admin/transactions",
+        params={"order_id": flow["order_id"]},
+        headers={"X-InnerOS-Commerce-Admin": "order-test-secret"},
+    )
+    assert ledger.status_code == 200, ledger.text
+    body = ledger.json()
+    assert any(
+        row["kind"] == "payment" and row["amount"] == "590.00"
+        for row in body["items"]
+    )
+    assert body["summary"]["count"] >= 1
 
 
 def test_http_price_tamper_rejected(client: TestClient) -> None:
@@ -169,3 +182,113 @@ def test_http_storefront_catalog_mode(client: TestClient) -> None:
     assert body["mode"] == "storefront"
     # LAB_DEMO SKUs are INTERNAL — storefront list may be empty in HTTP fixture
     assert isinstance(body["items"], list)
+
+
+def _create_checkout_via_http(
+    client: TestClient, *, email: str, idempotency_key: str
+) -> dict[str, Any]:
+    order_resp = client.post(
+        "/api/commerce/orders",
+        json={
+            "seller_entity": "ent_innerchispa",
+            "tenant_id": "innerchispa",
+            "lines": [{"sku": "SKU-WEB-LAUNCH", "quantity": 1}],
+            "buyer_email": email,
+            "terms_version": "gov03-v0.1",
+        },
+    )
+    assert order_resp.status_code == 200, order_resp.text
+    order_body = order_resp.json()
+    order_id = order_body["order"]["order_id"]
+    order_token = order_body["order_access_token"]
+    checkout = client.post(
+        "/api/commerce/stripe/checkout",
+        json={
+            "order_id": order_id,
+            "tenant_id": "innerchispa",
+            "environment": "test",
+            "idempotency_key": idempotency_key,
+            "success_url": "https://example.com/success",
+            "cancel_url": "https://example.com/cancel",
+        },
+        headers={"X-Commerce-Order-Token": order_token},
+    )
+    assert checkout.status_code == 200, checkout.text
+    checkout_body = checkout.json()
+    return {
+        "order_id": order_id,
+        "order_token": order_token,
+        "checkout_session_id": checkout_body["checkout_session_id"],
+        "payment_id": checkout_body["payment_id"],
+    }
+
+
+def test_http_webhook_transient_failure_returns_503_and_retry_fulfills(client: TestClient) -> None:
+    flow = _create_checkout_via_http(
+        client, email="http-retry@example.com", idempotency_key="http-retry-1"
+    )
+    svc = commerce_api._service  # noqa: SLF001
+    assert svc is not None
+    transport: FakeStripeTransport = svc.stripe.transport  # type: ignore[attr-defined]
+    transport.fail_next_retrieve = True
+    event = {
+        "id": "evt_http_retry",
+        "type": "checkout.session.completed",
+        "data": {
+            "object": {
+                "id": flow["checkout_session_id"],
+                "metadata": {
+                    "order_id": flow["order_id"],
+                    "payment_id": flow["payment_id"],
+                },
+            }
+        },
+    }
+    payload = dump_event_for_test(event)
+    sig = sign_webhook_for_test(payload, TEST_WEBHOOK_SECRET)
+    first = client.post(
+        "/api/commerce/stripe/webhook/test",
+        content=payload,
+        headers={"Stripe-Signature": sig, "Content-Type": "application/json"},
+    )
+    assert first.status_code == 503
+    retry = client.post(
+        "/api/commerce/stripe/webhook/test",
+        content=payload,
+        headers={"Stripe-Signature": sig, "Content-Type": "application/json"},
+    )
+    assert retry.status_code == 200, retry.text
+    assert retry.json().get("fulfilled") is True
+
+
+def test_http_webhook_completed_unpaid_is_acknowledged_pending(client: TestClient) -> None:
+    flow = _create_checkout_via_http(
+        client, email="http-pending@example.com", idempotency_key="http-pending-1"
+    )
+    svc = commerce_api._service  # noqa: SLF001
+    assert svc is not None
+    transport: FakeStripeTransport = svc.stripe.transport  # type: ignore[attr-defined]
+    transport.sessions[flow["checkout_session_id"]]["payment_status"] = "unpaid"
+    event = {
+        "id": "evt_http_pending",
+        "type": "checkout.session.completed",
+        "data": {
+            "object": {
+                "id": flow["checkout_session_id"],
+                "metadata": {
+                    "order_id": flow["order_id"],
+                    "payment_id": flow["payment_id"],
+                },
+            }
+        },
+    }
+    payload = dump_event_for_test(event)
+    sig = sign_webhook_for_test(payload, TEST_WEBHOOK_SECRET)
+    response = client.post(
+        "/api/commerce/stripe/webhook/test",
+        content=payload,
+        headers={"Stripe-Signature": sig, "Content-Type": "application/json"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["ok"] is False and body.get("pending") is True

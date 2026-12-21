@@ -92,27 +92,44 @@ class TestProtocolMutationGuard(unittest.TestCase):
         self.assertEqual(res["reason"], "ALLOWED")
 
 
-class TestLangGraphSupervisorReasoning(unittest.TestCase):
-    def test_supervisor_graph_optional_compile(self):
+class TestLangGraphActorCritic(unittest.TestCase):
+    def test_langgraph_compilation(self):
         graph = _build_langgraph_agent()
-        if graph is None:
-            self.skipTest("langgraph not installed")
-        initial_state: AgentState = {
-            "task_id": "ops_test_pass",
-            "task_class": "coding",
-            "evidence": {
-                "commit_sha": "a" * 40,
-                "objective_files_count": 1,
-                "files_count": 1,
-                "test_results": {"ok": True, "exit_code": 0},
-            },
-            "phase": "init",
-            "reasons": [],
-            "trajectory_ok": True,
+        self.assertIsNotNone(graph)
+
+    @patch("inneros_core_runtime.local_model_router.run_local_model")
+    def test_actor_critic_execution_pass(self, mock_model):
+        mock_model.return_value = {
+            "ok": True,
+            "response": '{"summary": "fix", "files": [{"path": "dummy.py", "content": "print(1)"}]}',
         }
-        res = graph.invoke(initial_state)
-        self.assertIn(res.get("verdict"), {"PASS", "CHANGES_REQUIRED"})
-        self.assertEqual(res.get("phase"), "done")
+        graph = _build_langgraph_agent()
+        self.assertIsNotNone(graph)
+
+        with TemporaryDirectory() as tmpdir:
+            initial_state: AgentState = {
+                "task_id": "ops_test_pass",
+                "objective": "Test task",
+                "repo": "Rafa-Innerchispa/gitlab-contributorops-agent",
+                "worktree": tmpdir,
+                "phase": "plan",
+                "plan": "",
+                "code_diff": "",
+                "files": [],
+                "linter_results": {},
+                "test_results": {},
+                "error_count": 0,
+                "max_errors": 3,
+                "human_intervention_needed": False,
+                "error": None,
+                "success": False,
+            }
+            # Mock sandbox within evaluate node
+            with patch.object(DockerSandboxExecutor, "run_command") as mock_sandbox:
+                mock_sandbox.return_value = {"ok": True, "exit_code": 0, "stdout": "OK", "stderr": ""}
+                res = graph.invoke(initial_state)
+                self.assertTrue(res["success"])
+                self.assertEqual(res["phase"], "done")
 
 
 if __name__ == "__main__":

@@ -8,8 +8,22 @@ from typing import Any
 from inneros_core_runtime.coordination_live import OPS_TASKS_COL
 from raphiia_openai import mongo_store, ralfia_time
 
-TERMINAL = frozenset({"completed", "failed", "blocked", "partial", "cancelled", "superseded", "changes_required"})
-EXECUTION_FAILURE = frozenset({"blocked", "failed", "partial", "changes_required"})
+TERMINAL = frozenset({"completed", "failed", "blocked", "partial", "cancelled", "superseded"})
+EXECUTION_FAILURE = frozenset({"blocked", "failed", "partial"})
+
+
+def _schedule_remediation_hook(task_id: str, reason: str, *, delay_seconds: float = 8) -> None:
+    try:
+        from inneros_core_runtime.ops_remediation_schedule import schedule_ops_remediation
+
+        schedule_ops_remediation(
+            task_id,
+            reason,
+            delay_seconds=delay_seconds,
+            source="ops_lifecycle",
+        )
+    except Exception:
+        pass
 
 
 def emit_chatgpt_completion_handoff(task: dict[str, Any], *, phase: str = "verification") -> dict[str, Any]:
@@ -260,6 +274,10 @@ def submit_completion_with_temporal_fallback(
         task = db[OPS_TASKS_COL].find_one({"task_id": task_id}, {"_id": 0}) or {}
         handoff = emit_chatgpt_completion_handoff({**task, "status": terminal}, phase=terminal)
         emit_owner_terminal_whatsapp(task, previous_status=previous_status)
+        if not temporal.get("ok"):
+            _schedule_remediation_hook(task_id, "pending_temporal", delay_seconds=5)
+        elif terminal in {"failed", "blocked", "partial"}:
+            _schedule_remediation_hook(task_id, "execution_failure", delay_seconds=12)
         return {
             "ok": True,
             "task_id": task_id,
@@ -295,6 +313,8 @@ def submit_completion_with_temporal_fallback(
     )
     task = db[OPS_TASKS_COL].find_one({"task_id": task_id}, {"_id": 0}) or {}
     handoff = emit_chatgpt_completion_handoff({**task, "status": mongo_status}, phase=mongo_status)
+    if not temporal.get("ok"):
+        _schedule_remediation_hook(task_id, "pending_temporal", delay_seconds=5)
     return {
         "ok": True,
         "task_id": task_id,
@@ -303,6 +323,57 @@ def submit_completion_with_temporal_fallback(
         "chatgpt_handoff": handoff,
         "temporal_deferred": not temporal.get("ok"),
     }
+
+
+def submit_matrix_probe_completion(
+    task_id: str,
+    *,
+    evidence: dict[str, Any],
+    actor: str = "INNEROS_MATRIX40R",
+    status: str = "completed",
+) -> dict[str, Any]:
+    """Close matrix internal/local probes that never IDE-claim but need Temporal gate."""
+    import secrets
+
+    tid = (task_id or "").strip()
+    if not tid:
+        return {"ok": False, "error": "task_id_required"}
+    db = mongo_store.get_db()
+    task = db[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or {}
+    if not task:
+        return {"ok": False, "error": "task_not_found", "task_id": tid}
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    if not payload.get("matrix_probe"):
+        return {"ok": False, "error": "not_matrix_probe", "task_id": tid}
+    claim_token = str(task.get("claim_token") or "").strip()
+    now = ralfia_time.now_utc_iso()
+    if not claim_token:
+        claim_token = secrets.token_hex(8)
+        db[OPS_TASKS_COL].update_one(
+            {"task_id": tid},
+            {
+                "$set": {
+                    "claim_token": claim_token,
+                    "status": "in_progress",
+                    "claimed_by": actor,
+                    "claimed_at": now,
+                    "owner_authorized_at": task.get("owner_authorized_at") or now,
+                    "owner_authorization_channel": task.get("owner_authorization_channel")
+                    or "synthetic_canary",
+                    "updated_at": now,
+                },
+                "$inc": {"revision": 1},
+            },
+        )
+    return submit_completion_with_temporal_fallback(
+        tid,
+        claim_token=claim_token,
+        status=status,
+        evidence=evidence,
+        agent_result={"matrix_probe": True, "ok": True},
+        actor=actor,
+        signal_name="cursor_execution_complete",
+    )
 
 
 def replay_pending_temporal_completion(task: dict[str, Any]) -> dict[str, Any]:
@@ -325,6 +396,8 @@ def replay_pending_temporal_completion(task: dict[str, Any]) -> dict[str, Any]:
                 "$unset": {"pending_temporal_completion": ""},
             },
         )
+    else:
+        _schedule_remediation_hook(tid, "pending_temporal", delay_seconds=20)
     return {"ok": bool(temporal.get("ok")), "temporal": temporal, "task_id": tid}
 
 

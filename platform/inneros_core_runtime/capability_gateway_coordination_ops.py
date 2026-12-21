@@ -107,16 +107,21 @@ def coordination_ops_create_task_handler(
         execution_node=parameters.get("execution_node"),
         payload=payload or None,
     )
-    return {
-        "ok": bool(out.get("ok")),
+    from inneros_core_runtime import ops_coordination_evidence_routing as ocer
+
+    normalized = ocer.normalize_create_ops_task_tool_result(out)
+    body = {
+        "ok": bool(normalized.get("ok")),
         "capability": "coordination.ops.create_task.v1",
-        "create_ops_task": out,
-        "task_id": out.get("task_id"),
-        "execution_node": out.get("execution_node"),
-        "execution_node_reason": out.get("execution_node_reason"),
-        "owner_execution_summary": out.get("owner_execution_summary"),
-        "error": out.get("error"),
+        "create_ops_task": normalized,
+        "task_id": normalized.get("task_id"),
+        "execution_node": normalized.get("execution_node"),
+        "execution_node_reason": normalized.get("execution_node_reason"),
+        "owner_execution_summary": normalized.get("owner_execution_summary"),
     }
+    if normalized.get("error"):
+        body["error"] = normalized["error"]
+    return body
 
 
 RECOVER_TASK_MANIFEST: dict[str, Any] = {

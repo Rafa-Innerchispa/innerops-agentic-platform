@@ -17,13 +17,109 @@ _AGENTIC_LANES = frozenset(
     }
 )
 
+_STRONG_DELIVERY_MEDIA_MARKERS = (
+    "devpost",
+    "ffmpeg",
+    "playwright",
+    "grabación",
+    "grabacion",
+    "1080p",
+    "xtts",
+    "narración",
+    "narracion",
+    "render_episode",
+    "innerspark",
+    "audiovisual_studio",
+)
+
+# Weak markers only count for Antigravity/Gemini media lanes — not for Cursor/Codex coding.
+_WEAK_DELIVERY_MEDIA_MARKERS = (
+    " mp4",
+    "mp4 ",
+    "video devpost",
+    "video ghostbridge",
+    "video para ",
+    "video de entrega",
+)
+
+_CODING_EXCLUSION_MARKERS = (
+    "mcp",
+    "pytest",
+    "pull request",
+    "worktree",
+    "inneros-agentic-platform",
+    "creatorcore",
+    "recuperar contrato",
+    "capability_gateway",
+    "github.repo",
+    "regresión mcp",
+    "regresion mcp",
+    "integrar producción",
+    "integrar produccion",
+    "contratos mcp",
+    "ops task",
+    "temporal",
+    "mongo",
+)
+
+
+def task_provider(task: dict[str, Any]) -> str:
+    return str(task.get("assignee") or task.get("preferred_provider") or "").strip().lower()
+
+
+def task_lane(task: dict[str, Any]) -> str:
+    return str(task.get("execution_lane") or "").strip().lower()
+
+
+def _task_text(task: dict[str, Any]) -> str:
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    return " ".join(
+        str(task.get(k) or "")
+        for k in ("title", "objective", "correlation_id")
+    ) + " " + str(payload.get("intent") or "")
+
+
+def is_explicit_coding_task(task: dict[str, Any]) -> bool:
+    """IDE coding work — must not inherit Antigravity media admission from stray keywords."""
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    if str(payload.get("admission_profile_override") or "").strip().lower() == "coding":
+        return True
+    if str(payload.get("execution_profile") or "").strip().lower() == "coding":
+        return True
+    tclass = str(task.get("task_class") or "").strip().lower()
+    if tclass in {"coding", "implementation"}:
+        return True
+    prov = task_provider(task)
+    lane = task_lane(task)
+    if prov in {"cursor", "codex"} and tclass in {"coding", "implementation"}:
+        return True
+    if lane in {"cursor_interactive", "codex_interactive"} and tclass in {"coding", "implementation"}:
+        return True
+    text = _task_text(task).lower()
+    if prov in _SPEND_IDE_PROVIDERS and any(m in text for m in _CODING_EXCLUSION_MARKERS):
+        return True
+    if re.search(r"github\.com/|Rafa-Innerchispa/", text, re.I) and any(
+        w in text
+        for w in (
+            "implement",
+            "implementar",
+            "fix ",
+            "arreglar",
+            "patch",
+            "refactor",
+            "recuperar",
+            "integrar",
+        )
+    ):
+        return True
+    return False
+
 
 def is_agentic_spend_task(task: dict[str, Any]) -> bool:
-    lane = str(task.get("execution_lane") or "").strip().lower()
+    lane = task_lane(task)
     if lane in _AGENTIC_LANES:
         return True
-    prov = str(task.get("assignee") or task.get("preferred_provider") or "").strip().lower()
-    return prov in _SPEND_IDE_PROVIDERS
+    return task_provider(task) in _SPEND_IDE_PROVIDERS
 
 
 def is_queue_e2e_canary(task: dict[str, Any]) -> bool:
@@ -38,25 +134,46 @@ def is_queue_e2e_canary(task: dict[str, Any]) -> bool:
     return False
 
 
+def _strong_delivery_media_markers(text: str) -> bool:
+    low = text.lower()
+    return any(m in low for m in _STRONG_DELIVERY_MEDIA_MARKERS)
+
+
+def _weak_delivery_media_markers(text: str) -> bool:
+    low = text.lower()
+    return any(m in low for m in _WEAK_DELIVERY_MEDIA_MARKERS)
+
+
 def is_delivery_media_task(task: dict[str, Any]) -> bool:
-    text = " ".join(
-        str(task.get(k) or "") for k in ("title", "objective", "correlation_id")
-    ).lower()
-    if any(
-        m in text
-        for m in (
-            "devpost",
-            "ffmpeg",
-            "playwright",
-            "grabación",
-            "grabacion",
-            "1080p",
-            "video ",
-            "mp4",
-            "xtts",
-            "narración",
-        )
-    ):
+    """True only for Antigravity-style media deliverables — not platform/coding OPS with 'video' in prose."""
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    forced = str(payload.get("execution_profile") or "").strip().lower()
+    if forced == "coding":
+        return False
+    if forced == "delivery_media":
+        if is_explicit_coding_task(task) and task_provider(task) in {"cursor", "codex"}:
+            return False
+        return True
+
+    deliverable = str(payload.get("deliverable_type") or "").strip().lower()
+    if deliverable in {"mp4", "video", "studio_render", "episode_render"}:
+        return True
+
+    text = _task_text(task)
+    prov = task_provider(task)
+
+    if is_explicit_coding_task(task):
+        # CreatorCore/MCP/cursor: never classify as media from keywords alone.
+        if prov in {"antigravity", "gemini"} and _strong_delivery_media_markers(text):
+            return True
+        return False
+
+    if _strong_delivery_media_markers(text):
+        return True
+    if prov in {"antigravity", "gemini"} and _weak_delivery_media_markers(text):
+        return True
+    # Legacy: Antigravity lane + repo ghostbridge/devpost naming without coding exclusion
+    if prov == "antigravity" and "ghostbridge" in text.lower() and "video" in text.lower():
         return True
     return False
 

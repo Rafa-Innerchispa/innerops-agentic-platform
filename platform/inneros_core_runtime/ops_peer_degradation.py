@@ -117,7 +117,13 @@ def task_explicit_amd_only(task: dict[str, Any]) -> bool:
 
 
 def task_requires_amd_gpu(task: dict[str, Any]) -> bool:
+    from inneros_core_runtime import ops_execution_class as oec
+
     payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    # Coding OPS (Cursor/Codex) may mention GPU arbiter code without requiring AMD execution.
+    if oec.is_explicit_coding_task(task) and str(payload.get("execution_profile") or "").lower() != "gpu":
+        if payload.get("requires_amd_gpu") is not True and not payload.get("gpu_only"):
+            return False
     if payload.get("requires_amd_gpu") is True:
         return True
     if str(payload.get("execution_profile") or "").strip().lower() in {"gpu", "amd_gpu", "qwen_local"}:

@@ -48,10 +48,12 @@ class DevSwarmControlPlaneTests(unittest.TestCase):
 
     def test_legacy_launcher_no_checkout_pull_prepare_repo(self):
         body = _function_source("local_execution_plane.py", "dev_swarm_launch_task")
-        self.assertNotIn("prepare_repo(", body)
+        # The launcher no longer runs shell checkout/pull itself; it delegates
+        # missing repos to prepare_repo() (isolated worktree hydration).
         self.assertNotIn('["git", "checkout"', body)
         self.assertNotIn('["git", "pull"', body)
         self.assertIn('"checkout_or_pull": False', body)
+        self.assertIn("prepare_repo(", body)
 
     def test_capacity_governor_surface_exists(self):
         scheduler = _source("dev_swarm_scheduler.py")
@@ -110,7 +112,7 @@ class DevSwarmControlPlaneTests(unittest.TestCase):
 
     def test_executor_records_use_single_v10_version(self):
         source = _source("dev_swarm_scheduler.py")
-        self.assertIn('EXECUTOR_VERSION = "autonomous_impl_v10_a2a_liveness"', source)
+        self.assertIn('EXECUTOR_VERSION = "autonomous_impl_v11_strict_output_recovery"', source)
         self.assertNotIn("autonomous_impl_v4", source)
         self.assertIn("command_not_allowlisted_non_retryable", source)
 

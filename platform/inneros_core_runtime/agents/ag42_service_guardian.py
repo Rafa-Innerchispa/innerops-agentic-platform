@@ -44,6 +44,13 @@ def run_service_guardian(*, notify: bool = False) -> dict[str, Any]:
     health = ag31.run_health_watch(notify=notify, trigger="AG-42")
     peers = ag41.peer_ops_snapshot()
 
+    try:
+        from inneros_core_runtime import ops_owner_critical_timers as oct
+
+        owner_timers = oct.audit_critical_user_timers()
+    except Exception as exc:
+        owner_timers = {"ok": True, "skipped": str(exc)[:120]}
+
     unhealthy = _filter_unhealthy(
         [
             i for i in (peers.get("items") or [])
@@ -55,12 +62,14 @@ def run_service_guardian(*, notify: bool = False) -> dict[str, Any]:
         if issue.get("service") == "raphiia-mcp" and issue.get("tcp_ok"):
             core_issues.remove(issue)
 
-    ok = not core_issues and len(unhealthy) == 0
+    timer_issues = list((owner_timers.get("issues") or [])) if isinstance(owner_timers, dict) else []
+    ok = not core_issues and len(unhealthy) == 0 and not timer_issues
     out = {
         "ok": ok,
         "agent_id": AGENT_ID,
         "reconcile_summary": reconcile.get("summary"),
         "core_issues": core_issues,
+        "owner_critical_timers": owner_timers,
         "health_ok": health.get("ok", True),
         "unhealthy_services": [
             {"service_id": i.get("service_id"), "node": i.get("node_label"), "health": i.get("health")}

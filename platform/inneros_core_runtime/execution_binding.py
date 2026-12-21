@@ -33,6 +33,7 @@ CURSOR_INTERACTIVE_RUNNER = "cursor_interactive"
 PEER_OPS_RUNNER = "peer_ops_a2a"
 BLOCKED_RUNNER = "blocked"
 DEVICE_FABRIC_RUNNER = "device_fabric_capability"
+CAPABILITY_RUNTIME_RUNNER = "capability_runtime_local"
 CURSOR_PINNED_MODEL = __import__("os").getenv("CURSOR_OPS_PINNED_MODEL", "composer-2.5-fast").strip()
 
 # WhatsApp owner gate: only external IDE agents that spend cloud/IDE credits.
@@ -211,6 +212,19 @@ def resolve_execution_binding(envelope_dict: dict[str, Any]) -> dict[str, Any]:
             "read_only": True,
             "requires_repo": False,
             "message": "device_fabric read/capability plane (repo not required)",
+        }
+
+    if lane == "capability_runtime" or capability_plane == "capability_runtime":
+        return {
+            **base,
+            "ok": True,
+            "allowed": True,
+            "runner": CAPABILITY_RUNTIME_RUNNER,
+            "status": "ready",
+            "error": None,
+            "read_only": True,
+            "requires_repo": False,
+            "message": "capability_runtime operational plane (repo not required)",
         }
 
     task_kind = str(env.get("task_kind") or "").strip().lower()

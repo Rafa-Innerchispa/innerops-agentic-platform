@@ -1,0 +1,10 @@
+ops_independent_reviewer:
+  agent_id: AG-62_OPS_INDEPENDENT_REVIEWER
+  entrypoint: inneros_core_runtime/agents/ag62_ops_independent_reviewer.py
+  mcp_tools:
+    - invoke_agent
+    - ops_submit_review_verdict
+    - ops_run_independent_review
+    - list_ops_tasks
+    - inneros_resume_ops_task
+    - get_coordination_live

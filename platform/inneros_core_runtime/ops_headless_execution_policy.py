@@ -61,22 +61,8 @@ def headless_denial(
         return "execution_paused_for_deploy"
     if task.get("execution_stop"):
         return "owner_stopped_execution"
-    from inneros_core_runtime import ops_dispatch_policy as odp
-
-    _ide_headless = getattr(odp, "ide_headless_automation_requested", None)
-    _assignee_fn = getattr(odp, "task_assignee", None)
-    if callable(_assignee_fn):
-        _assignee = _assignee_fn(task)
-    else:
-        _assignee = str(
-            task.get("assignee") or task.get("assigned_to") or task.get("preferred_provider") or ""
-        ).strip().lower()
-    _headless_opt_in = bool(_ide_headless(task, _assignee)) if callable(_ide_headless) else False
-
-    # Interactive lanes default to IDE handoff unless owner unlocked autonomous dispatch
-    # or explicitly opted into IDE headless execution.
     if not odep.owner_autonomous_dispatch_unlocked(task):
-        if not _headless_opt_in and any(
+        if any(
             "interactive" in str(source.get("execution_lane") or "").lower()
             for source in (task, payload)
         ):
@@ -86,6 +72,11 @@ def headless_denial(
     if expected in PAID_HEADLESS_PROVIDERS:
         if not task.get("claim_token") or not task.get("owner_authorized_at"):
             return "authorization_or_claim_missing"
+    if str(task.get("review_verdict") or "").upper() == "RETRY_AUTHORIZED":
+        return ""
+    payload_retry = payload.get("review_retry_authorized_at")
+    if payload_retry and str(task.get("status") or "").lower() in {"claimed", "in_progress", "running"}:
+        return ""
     last = task.get("headless_last_result") or {}
     if last.get("completion_submitted") or last.get("completion_policy_blocked"):
         return "awaiting_completion_verification"

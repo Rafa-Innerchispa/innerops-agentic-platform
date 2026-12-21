@@ -1,0 +1,10 @@
+[Unit]
+Description=InnerOS remediation queue drainer (~45s when armed / active)
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=45s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

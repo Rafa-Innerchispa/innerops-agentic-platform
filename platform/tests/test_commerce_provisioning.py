@@ -32,3 +32,30 @@ def test_innerchispa_commerce_sku_resolves_commerce_ops() -> None:
     )
     assert out["launches"][0]["module_id"] == "commerce_ops"
     assert out["launches"][0]["status"] == "launch_context_resolved"
+
+
+def test_storefront_llc_order_provisions_innerchispa_tenant() -> None:
+    out = provision_from_order(
+        {
+            "tenant_id": "storefront",
+            "seller_entity": "ent_innerchispa",
+            "lines": [{"sku": "SKU-CONNECT-BIZ"}],
+        }
+    )
+    assert out["tenant_id"] == "innerchispa"
+    assert out["launches"][0]["module_id"] == "commerce_ops"
+    assert out["launches"][0]["tenant_id"] == "innerchispa"
+    assert out["launches"][0]["status"] == "launch_context_resolved"
+
+
+def test_storefront_real_sku_keeps_explicit_empty_module_mapping() -> None:
+    out = provision_from_order(
+        {
+            "tenant_id": "storefront",
+            "seller_entity": "ent_innerchispa",
+            "lines": [{"sku": "SKU-CONNECT-BIZ-SETUP"}],
+        }
+    )
+    assert out["tenant_id"] == "innerchispa"
+    assert out["module_ids"] == []
+    assert out["launches"] == []

@@ -231,7 +231,7 @@ def build_canonical_a2a_card(agent_id: str, protocol_version: str = "1.0", bridg
 
 
 def audit_all_agents(a2a_ids: list[str] | None = None) -> list[dict[str, Any]]:
-    """Produce real runtime inventory across all 61 A2A agents + catalog."""
+    """Produce real runtime inventory across all functional A2A agents + catalog."""
     ids = list(a2a_ids or [])
     if not ids:
         ids = sorted(set(agent_catalog.AGENT_CATALOG.keys()) | set(_STATIC_A2A_AGENTS.keys()))

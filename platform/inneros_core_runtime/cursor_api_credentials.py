@@ -40,7 +40,7 @@ def resolve_cursor_api_key() -> dict[str, Any]:
         "ok": True,
         "present": False,
         "source": "none",
-        "hint": "Mint Grok Build API key (not Grok API) at https://grok.com/dashboard → API Keys; store via scripts/inneros_store_cursor_api_key.py",
+        "hint": "Mint User API key at https://cursor.com/dashboard → API Keys; store via scripts/inneros_store_cursor_api_key.py",
     }
 
 
@@ -52,64 +52,3 @@ def cursor_api_key_status() -> dict[str, Any]:
         "source": row.get("source"),
         "hint": row.get("hint"),
     }
-
-
-def probe_cursor_api_key_auth(*, timeout: float = 8.0) -> dict[str, Any]:
-    """Read-only network probe: present vs actually authenticated (no secret logging)."""
-    import base64
-    import json
-    import urllib.error
-    import urllib.request
-
-    cred = resolve_cursor_api_key()
-    if not cred.get("present"):
-        return {
-            "ok": True,
-            "present": False,
-            "authenticated": False,
-            "error": "cursor_api_key_missing",
-            "source": cred.get("source"),
-        }
-    api_key = str(cred.get("key") or "")
-    base = (os.getenv("CURSOR_CLOUD_API_BASE") or "https://api.cursor.com").rstrip("/")
-    token = base64.b64encode(f"{api_key}:".encode()).decode()
-    req = urllib.request.Request(
-        f"{base}/v0/me",
-        headers={"Authorization": f"Basic {token}", "Accept": "application/json"},
-        method="GET",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            body = resp.read(4096).decode("utf-8", errors="replace")
-            parsed = json.loads(body) if body.strip().startswith("{") else {}
-            return {
-                "ok": True,
-                "present": True,
-                "authenticated": resp.status < 400,
-                "source": cred.get("source"),
-                "status_code": resp.status,
-                "user_id": str(parsed.get("id") or parsed.get("userId") or "")[:64] or None,
-            }
-    except urllib.error.HTTPError as exc:
-        detail = ""
-        try:
-            detail = exc.read(512).decode("utf-8", errors="replace").lower()
-        except Exception:
-            pass
-        invalid = exc.code in {401, 403} or "invalid" in detail and "api" in detail
-        return {
-            "ok": True,
-            "present": True,
-            "authenticated": False,
-            "source": cred.get("source"),
-            "status_code": exc.code,
-            "error": "cursor_api_key_invalid" if invalid else f"http_{exc.code}",
-        }
-    except Exception as exc:
-        return {
-            "ok": False,
-            "present": True,
-            "authenticated": False,
-            "source": cred.get("source"),
-            "error": str(exc)[:120],
-        }

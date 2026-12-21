@@ -55,12 +55,28 @@ def claim_admission(
     from inneros_core_runtime.ops_headless_execution_policy import PAID_HEADLESS_PROVIDERS, headless_denial
     from inneros_core_runtime.ops_local_execution_policy import local_execution_denial
 
-    # Park ONLY non-recoverable loop errors, before the manual_dispatch_only check,
-    # so a demonstrably stuck IDE task parks with an actionable reason instead of
-    # looping or being hidden behind a generic manual-only denial. Recoverable
-    # plumbing errors (e.g. worktree_create_failed / repo_not_allowlisted on a
-    # repo-optional operational task) must NOT permanently deny owner-approved
-    # auto-claim.
+    manual_only = bool(task.get("do_not_auto_dispatch")) or bool(payload.get("do_not_auto_dispatch"))
+    if manual_only and not odep.owner_autonomous_dispatch_unlocked(task):
+        return denied("manual_dispatch_only")
+
+    if odep.execution_automation_frozen(task):
+        return denied("execution_automation_frozen")
+    if task.get("execution_stop") or task.get("superseded_by"):
+        return denied("task_stopped_or_superseded")
+    local_block = local_execution_denial(task, provider=target)
+    if local_block:
+        return denied(local_block)
+    # A task whose binding resolves to the interactive IDE handoff can only be
+    # executed inside a real Cursor/Antigravity/Codex session. The headless
+    # autopilot used to claim it anyway, the spawn failed with
+    # interactive_handoff_required, the zombie reconciler released the claim, and
+    # the cycle repeated forever: four tasks reached 1,969 to 17,764 revisions
+    # without executing once.
+    #
+    # Park ONLY non-recoverable loop errors. A one-shot plumbing failure such as
+    # worktree_create_failed / repo_not_allowlisted on a repo-optional
+    # operational task must not permanently deny owner-approved auto-claim
+    # (that is exactly how DMX Antigravity tests stayed forever after ntfy OK).
     _park_claim_errors = frozenset(
         {
             "interactive_handoff_required",
@@ -85,30 +101,10 @@ def claim_admission(
                     return denied("requires_ide_session_handoff")
             except Exception:
                 pass
-
-    manual_only = bool(task.get("do_not_auto_dispatch")) or bool(payload.get("do_not_auto_dispatch"))
-    if manual_only and not odep.owner_autonomous_dispatch_unlocked(task):
-        return denied("manual_dispatch_only")
-
-    if odep.execution_automation_frozen(task):
-        return denied("execution_automation_frozen")
-    if task.get("execution_stop") or task.get("superseded_by"):
-        return denied("task_stopped_or_superseded")
-    local_block = local_execution_denial(task, provider=target)
-    if local_block:
-        return denied(local_block)
     if target in PAID_HEADLESS_PROVIDERS and status in ACTIVE:
         paid_block = headless_denial(task, provider=target, check_budget=True)
         if paid_block:
             return denied(paid_block)
-    if target in PAID_HEADLESS_PROVIDERS and status not in ACTIVE:
-        # Waiting tasks were previously admitted without checking whether the
-        # headless runner could ever spawn them; the claim then died with
-        # zombie:interactive_lane and looped. Deny structural headless blocks
-        # before claim_token/owner auth exist.
-        preclaim_block = preclaim_headless_denial(task, provider=target)
-        if preclaim_block:
-            return denied(preclaim_block)
     if status in ACTIVE:
         return denied("already_claimed" if task.get("claim_token") else "active_without_claim")
     if target in INTERNAL_ALIASES:
@@ -133,38 +129,6 @@ def _autopilot_owner_trust_enabled() -> bool:
     }
 
 
-def preclaim_headless_denial(task: dict[str, Any], *, provider: str) -> str:
-    """Block autopilot claim/trust for tasks that cannot run headless.
-
-    Unlike ``headless_denial`` this runs before claim_token/owner_authorized_at
-    exist, so it checks only the structural blockers: interactive lane without
-    an explicit IDE headless opt-in, or a binding that requires an IDE session.
-    Verified owner channels still unlock autonomous dispatch.
-    """
-    from inneros_core_runtime import ops_deploy_execution_pause as odep
-    from inneros_core_runtime.ops_headless_execution_policy import PAID_HEADLESS_PROVIDERS
-
-    target = (provider or "").strip().lower().replace("_", "-")
-    if target not in PAID_HEADLESS_PROVIDERS:
-        return ""
-    if odep.owner_autonomous_dispatch_unlocked(task):
-        return ""
-    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
-    try:
-        from inneros_core_runtime import ops_dispatch_policy as odp
-
-        if odp.ide_headless_automation_requested(task, target):
-            return ""
-    except Exception:
-        pass
-    if any(
-        "interactive" in str(source.get("execution_lane") or "").lower()
-        for source in (task, payload)
-    ):
-        return "interactive_lane"
-    return ""
-
-
 def maybe_record_autopilot_owner_auth(task: dict[str, Any], *, provider: str) -> dict[str, Any]:
     """Record owner_authorized_at for private-cluster autopilot (not a WhatsApp ACK).
 
@@ -177,16 +141,6 @@ def maybe_record_autopilot_owner_auth(task: dict[str, Any], *, provider: str) ->
         return {"ok": False, "skipped": "manual_dispatch_only"}
     if task.get("owner_authorized_at"):
         return {"ok": True, "skipped": "already_authorized", "task_id": str(task.get("task_id") or "")}
-    # Never mint autopilot_trust for a task the headless runner cannot spawn:
-    # interactive lanes without an explicit IDE headless opt-in were claimed,
-    # failed with zombie:interactive_lane, and looped forever.
-    preclaim_denial = preclaim_headless_denial(task, provider=provider)
-    if preclaim_denial:
-        return {
-            "ok": False,
-            "skipped": preclaim_denial,
-            "task_id": str(task.get("task_id") or ""),
-        }
     from inneros_core_runtime import interactive_ops_runner as ior
 
     tid = str(task.get("task_id") or "").strip()
@@ -198,45 +152,6 @@ def maybe_record_autopilot_owner_auth(task: dict[str, Any], *, provider: str) ->
         owner_actor=str(os.getenv("RALFIA_OWNER_ID") or "INNEROS_AUTOPILOT"),
         channel="autopilot_trust",
     )
-
-
-def scan_claimable_tasks(
-    *,
-    provider: str,
-    statuses: set[str] | frozenset[str] | list[str],
-    assignee_fields: tuple[str, ...],
-    seen: set[str] | None = None,
-    limit: int = 200,
-) -> list[dict[str, Any]]:
-    """Wide claimable scan to avoid starvation behind ineligible tasks.
-
-    ``list_claimable_ops_tasks`` returns only the most recent window; when that
-    window is full of manual-only / IDE-handoff tasks, an older eligible task
-    would never be inspected. This scans deeper without changing admission
-    policy (callers still run ``claim_admission`` on every candidate).
-    """
-    from inneros_core_runtime.coordination_live import OPS_TASKS_COL
-    from raphiia_openai import mongo_store
-
-    prov = (provider or "").strip().lower().replace("_", "-")
-    fields = [f for f in assignee_fields if f]
-    if not prov or not fields:
-        return []
-    status_list = sorted({str(s) for s in statuses if str(s)})
-    if not status_list:
-        return []
-    filt: dict[str, Any] = {
-        "$or": [{"status": {"$in": status_list}}],
-        "$and": [{"$or": [{field: prov} for field in fields]}],
-    }
-    rows = list(
-        mongo_store.get_db()[OPS_TASKS_COL]
-        .find(filt, {"_id": 0})
-        .sort("created_at", -1)
-        .limit(max(1, min(int(limit), 500)))
-    )
-    skip = seen or set()
-    return [r for r in rows if str(r.get("task_id") or "") not in skip]
 
 
 def pending_admission_summary(

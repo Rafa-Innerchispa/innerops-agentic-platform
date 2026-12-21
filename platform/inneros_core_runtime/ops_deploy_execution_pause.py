@@ -76,38 +76,11 @@ def owner_autonomous_dispatch_unlocked(task: dict[str, Any]) -> bool:
     """Tras autorización owner, la cola debe poder ejecutar sin empuje manual."""
     if not task.get("owner_authorized_at"):
         return False
-    from inneros_core_runtime import ops_dispatch_policy as odp
-
-    # Hard block when dispatch policy specifically requires IDE handoff (e.g. local-first Studio coding).
-    if odp.requires_ide_handoff_not_headless(task):
-        return False
-    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
     from inneros_core_runtime import ops_queue_reliability as oqr
 
-    # Verified owner authorization channel always unlocks (even with do_not_auto_dispatch).
-    ch = str(task.get("owner_authorization_channel") or "").lower()
-    if ch in oqr.OWNER_AUTH_CHANNELS:
-        return True
-    # Explicit IDE headless opt-in always unlocks (tolerant to older dispatch_policy builds).
-    _ide_headless = getattr(odp, "ide_headless_automation_requested", None)
-    _assignee_fn = getattr(odp, "task_assignee", None)
-    if callable(_ide_headless):
-        assignee = _assignee_fn(task) if callable(_assignee_fn) else str(
-            task.get("assignee") or task.get("assigned_to") or task.get("preferred_provider") or ""
-        ).strip().lower()
-        if _ide_headless(task, assignee):
-            return True
-    # A claimed task with autonomous intent/policy is unlocked for headless execution.
-    if task.get("claim_token") and (
-        str(payload.get("interaction_mode") or "").lower() == "autonomous"
-        or (isinstance(payload.get("autonomy_policy"), dict) and bool(payload.get("autonomy_policy")))
-    ):
-        return True
-    # Explicit manual-only flags beat payload interaction_mode=autonomous prose.
-    if task.get("do_not_auto_dispatch") is True or payload.get("do_not_auto_dispatch") is True:
-        return False
     if oqr.owner_dispatch_eligible(task):
         return True
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
     if str(payload.get("interaction_mode") or "").lower() == "autonomous":
         return True
     if isinstance(payload.get("autonomy_policy"), dict) and payload.get("autonomy_policy"):

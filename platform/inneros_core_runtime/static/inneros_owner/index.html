@@ -46,16 +46,35 @@
   button.primary { width:100%; margin-top:0.75rem; padding:0.7rem; border:none; border-radius:8px; background:var(--accent); color:#0c4a6e; font-weight:700; font-size:0.95rem; }
   .hint { font-size:0.78rem; color:var(--muted); margin-top:0.5rem; line-height:1.4; }
   .result { margin-top:0.75rem; font-size:0.85rem; word-break:break-word; }
+  .search-row { display:flex; gap:0.45rem; margin-bottom:0.75rem; }
+  .search-row input { flex:1; padding:0.6rem 0.65rem; border-radius:8px; border:1px solid #334155; background:#0f172a; color:var(--text); font-size:0.9rem; }
+  .search-row button { padding:0.55rem 0.85rem; border-radius:8px; border:none; background:var(--accent); color:#0c4a6e; font-weight:700; font-size:0.85rem; }
+  .card.clickable { cursor:pointer; }
+  .card.clickable:active { opacity:0.92; }
+  .card .open-hint { font-size:0.72rem; color:var(--accent); margin-top:0.35rem; }
+  .short-id { font-family: ui-monospace, monospace; font-size:0.82rem; color:#7dd3fc; }
+  details.act { margin-top:1rem; font-size:0.82rem; color:var(--muted); }
+  details.act summary { cursor:pointer; margin-bottom:0.5rem; }
+  .modal-back { position:fixed; inset:0; background:rgba(2,6,23,0.85); z-index:50; display:none; align-items:flex-end; justify-content:center; padding:0; }
+  .modal-back.open { display:flex; }
+  .modal { width:100%; max-width:28rem; max-height:92dvh; overflow:auto; background:var(--card); border-radius:16px 16px 0 0; border:1px solid #334155; padding:1rem 1.1rem 1.25rem; padding-bottom: calc(1.25rem + env(safe-area-inset-bottom)); }
+  .modal h2 { margin:0 0 0.35rem; font-size:1.05rem; }
+  .modal .close-x { float:right; border:none; background:#334155; color:var(--text); border-radius:8px; padding:0.35rem 0.65rem; font-size:0.8rem; }
+  .tl-item { border-left:2px solid #334155; padding:0.45rem 0 0.45rem 0.65rem; margin:0.35rem 0; font-size:0.8rem; }
+  .tl-item .tl-who { color:var(--accent); font-size:0.72rem; text-transform:uppercase; }
+  .banner { padding:0.65rem; border-radius:8px; margin:0.65rem 0; font-size:0.85rem; line-height:1.4; }
+  .banner.ok { background:#14532d; color:#bbf7d0; }
+  .banner.bad { background:#450a0a; color:#fecaca; }
   </style>
 </head>
 <body>
   <header>
     <h1>InnerOS Owner</h1>
-    <p class="sub">Busca la misma línea que ChatGPT: <strong>Ref · correlación · msg_… · ops_…</strong></p>
+    <p class="sub">Toca una tarjeta para ver todo · busca <strong>fe48</strong>, <strong>ops_…</strong> o correlación</p>
     <nav class="tabs" role="tablist">
       <button type="button" class="on" data-tab="pending">Pendientes</button>
       <button type="button" data-tab="active">En curso</button>
-      <button type="button" data-tab="history">Historial</button>
+      <button type="button" data-tab="tasks">Tareas</button>
       <button type="button" data-tab="request">Pedir</button>
       <button type="button" data-tab="install">Instalar</button>
     </nav>
@@ -70,9 +89,18 @@
       <div id="list-active"></div>
       <p id="empty-active" class="empty">Ninguna tarea en curso.</p>
     </section>
-    <section id="panel-history" class="panel">
-      <div id="list-history"></div>
-      <p id="empty-history" class="empty" style="display:none">Aún no hay historial. Llegará aquí cada push OPS.</p>
+    <section id="panel-tasks" class="panel">
+      <div class="search-row">
+        <input id="task-search" type="search" enterkeyhint="search" placeholder="fe48, ops_3d72…, CREATORCORE…" autocomplete="off" />
+        <button type="button" id="task-search-btn">Buscar</button>
+      </div>
+      <p class="hint" style="margin-top:0">Últimas OPS (solo órdenes, sin ruido ntfy). Toca para abrir ficha.</p>
+      <div id="list-tasks"></div>
+      <p id="empty-tasks" class="empty" style="display:none">Sin resultados. Prueba 3+ caracteres del id.</p>
+      <details class="act">
+        <summary>Actividad mixta (ntfy + eventos)</summary>
+        <div id="list-activity"></div>
+      </details>
     </section>
     <section id="panel-request" class="panel">
       <div class="card">
@@ -119,6 +147,12 @@
     </section>
     <p id="status"></p>
   </main>
-  <script src="/owner-ops/static/app.js"></script>
+  <div id="task-modal-back" class="modal-back" role="dialog" aria-modal="true">
+    <div class="modal" id="task-modal">
+      <button type="button" class="close-x" id="task-modal-close">Cerrar</button>
+      <div id="task-modal-body"><p class="hint">Cargando…</p></div>
+    </div>
+  </div>
+  <script src="/owner-ops/static/app.js?v=20261221b"></script>
 </body>
 </html>

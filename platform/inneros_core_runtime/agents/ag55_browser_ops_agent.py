@@ -54,6 +54,9 @@ DEFAULT_ALLOWLIST = (
 )
 
 BELLINI_SUBNET = ipaddress.ip_network("192.168.3.0/24")
+DEFAULT_LOOPBACK_PORTS = (8088,)
+LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+METADATA_HOSTS = {"169.254.169.254"}
 
 EVIDENCE_ROOT = Path(os.getenv(
     "BROWSER_OPS_EVIDENCE",
@@ -83,6 +86,29 @@ def _allowlist() -> tuple[str, ...]:
     return DEFAULT_ALLOWLIST
 
 
+def _loopback_ports(extra_ports: list[int] | tuple[int, ...] | None = None) -> tuple[int, ...]:
+    raw = os.getenv("BROWSER_OPS_LOOPBACK_PORTS", "")
+    ports: set[int] = set(DEFAULT_LOOPBACK_PORTS)
+    for value in [*raw.split(","), *(extra_ports or [])]:
+        try:
+            port = int(str(value).strip())
+        except (TypeError, ValueError):
+            continue
+        if 1 <= port <= 65535:
+            ports.add(port)
+    return tuple(sorted(ports))
+
+
+def _is_private_or_metadata_host(host: str) -> bool:
+    if host in METADATA_HOSTS:
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
+
+
 def _url_allowed_result(
     url: str,
     *,
@@ -95,28 +121,48 @@ def _url_allowed_result(
     try:
         parsed = urlparse(url)
         host = (parsed.hostname or "").lower()
-        port = parsed.port
-    except ValueError:
+        scheme = (parsed.scheme or "").lower()
+        port = parsed.port or (443 if scheme == "https" else 80)
+    except (ValueError, TypeError):
         return {"ok": False, "error": "invalid_url", "url": url}
 
     if not host:
         return {"ok": False, "error": "missing_host", "url": url}
 
-    # 1. Check Bellini Subnet 192.168.3.0/24 (Scope Bellini I-II read-only)
+    # Loopback (localhost / 127.0.0.1 / ::1): only allowlisted ports (default 8088).
+    if host in LOOPBACK_HOSTS:
+        ports = _loopback_ports(loopback_ports)
+        if port in ports:
+            return {
+                "ok": True,
+                "mode": "local_preview" if local_preview else "loopback_allowlist",
+                "host": host,
+                "port": port,
+                "loopback_ports": list(ports),
+            }
+        return {
+            "ok": False,
+            "error": "loopback_not_allowlisted",
+            "host": host,
+            "port": port,
+            "loopback_ports": list(ports),
+        }
+
+    # Metadata / link-local / private hosts: only Bellini subnet is authorized.
+    if host in METADATA_HOSTS:
+        return {"ok": False, "error": "private_or_metadata_host_blocked", "host": host}
     try:
         ip = ipaddress.ip_address(host)
         if ip in BELLINI_SUBNET:
             return {
                 "ok": True,
+                "mode": "bellini_read_only",
                 "host": host,
                 "scope": "bellini_read_only",
                 "subnet": "192.168.3.0/24",
                 "mutation_policy": "read_only",
             }
-        # Other private IPs are forbidden unless explicit loopback preview
-        if ip.is_private or ip.is_loopback:
-            if local_preview and host in ("127.0.0.1", "localhost") and loopback_ports and port in loopback_ports:
-                return {"ok": True, "host": host, "scope": "loopback_preview", "port": port}
+        if ip.is_private or ip.is_link_local or ip.is_reserved:
             return {
                 "ok": False,
                 "error": "private_network_forbidden",
@@ -127,16 +173,10 @@ def _url_allowed_result(
     except ValueError:
         pass
 
-    # 2. Check Domain Allowlist
+    # Domain allowlist.
     for allowed in _allowlist():
         if host == allowed or host.endswith(f".{allowed}"):
-            return {"ok": True, "host": host, "scope": "domain_allowlisted"}
-
-    # 3. Local preview check for named localhost
-    if local_preview and host in ("127.0.0.1", "localhost"):
-        if loopback_ports and port in loopback_ports:
-            return {"ok": True, "host": host, "scope": "loopback_preview", "port": port}
-        return {"ok": False, "error": "loopback_port_not_allowlisted", "host": host, "port": port}
+            return {"ok": True, "mode": "domain_allowlist", "host": host, "scope": "domain_allowlisted"}
 
     return {
         "ok": False,

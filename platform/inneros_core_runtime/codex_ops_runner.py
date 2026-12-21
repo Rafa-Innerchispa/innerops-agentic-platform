@@ -31,6 +31,8 @@ CLAIM_STATUSES = frozenset(
         "awaiting_codex_claim",
         "awaiting_cursor_claim",
         "waiting_for_model_binding",
+        "blocked",
+        "failed",
     }
 )
 

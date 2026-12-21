@@ -880,7 +880,4 @@ def register_studio_capabilities(
     ]
     for manifest, handler in specs:
         fn(manifest, handler)
-
-    from inneros_core_runtime.capability_gateway_studio_creatorcore import register_studio_creatorcore_capabilities
-
-    return len(specs) + register_studio_creatorcore_capabilities(fn)
+    return len(specs)

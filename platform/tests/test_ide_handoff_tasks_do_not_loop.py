@@ -46,11 +46,28 @@ def test_fresh_ide_task_is_not_blocked_by_the_loop_guard() -> None:
     assert res["reason"] != "requires_ide_session_handoff"
 
 
+def test_recoverable_worktree_claim_error_does_not_park_owner_approved_task() -> None:
+    """ntfy OK + one worktree miss must not freeze Antigravity forever."""
+    task = _ide_task(
+        claim_error="worktree_create_failed",
+        do_not_auto_dispatch=False,
+        payload={"repo_optional": True, "worktree_required": False, "do_not_auto_dispatch": False},
+    )
+    res = admission.claim_admission(task, provider="antigravity", ready=True)
+    assert res["reason"] != "requires_ide_session_handoff"
+    assert res["eligible"] is True
+
+
 def test_reconcile_reason_does_not_accumulate_prefixes() -> None:
     """The recorded reason must not grow by one prefix per reconcile pass."""
-    src = open(
-        "platform/inneros_core_runtime/ops_queue_reliability.py", encoding="utf-8"
-    ).read()
+    from pathlib import Path
+
+    src_path = (
+        Path(__file__).resolve().parents[1]
+        / "inneros_core_runtime"
+        / "ops_queue_reliability.py"
+    )
+    src = src_path.read_text(encoding="utf-8")
     assert 'while reason.startswith("queue_reconcile:")' in src, (
         "queue_reconcile reads claim_error and prepends again, so the field grows "
         "without bound and buries the real cause"

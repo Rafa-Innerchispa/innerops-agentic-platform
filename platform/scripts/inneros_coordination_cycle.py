@@ -95,6 +95,7 @@ def main() -> int:
             lane_reconcile = ipl.reconcile_stale_provider_lanes(dry_run=False)
         except Exception as exc:
             lane_reconcile = {"ok": False, "error": str(exc)[:200]}
+    remediation_drain = _run_script("ops_remediation_drainer.py")
     report = {
         "ok": bool(hygiene.get("ok")),
         "hygiene_apply": apply,
@@ -109,6 +110,7 @@ def main() -> int:
         "gitlab_contributorops_autonomous": gitlab_contributorops,
         "provider_lane_reconcile": lane_reconcile,
         "peer_degradation": peer_degrade,
+        "ops_remediation_drainer": remediation_drain,
     }
     out = Path(os.environ["INNEROS_CORE_ROOT"]) / "var" / "inneros_autopilot" / "last-coordination-cycle.json"
     out.parent.mkdir(parents=True, exist_ok=True)

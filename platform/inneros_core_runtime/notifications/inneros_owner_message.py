@@ -73,8 +73,12 @@ def format_owner_push(
         ref_line = corr
         pocket = tid
     msg = str(task.get("source_message_id") or "").strip()
-    title = f"{pocket} · {ev_label}"[:120]
-    if not msg:
+    work = title_raw[:72] if title_raw else (obj[:72] if obj else "")
+    if work:
+        title = f"{pocket} · {work} · {ev_label}"[:120]
+    else:
+        title = f"{pocket} · {provider} · {ev_label}"[:120]
+    if not msg and not work:
         title = f"{tid} · {provider} · {ev_label}"[:120]
     lines = [
         f"Correlación ChatGPT↔móvil: {pocket}",

@@ -23,7 +23,6 @@ from inneros_core_runtime.ops_auto_claim_admission import (
     claim_admission,
     maybe_record_autopilot_owner_auth,
     pending_admission_summary,
-    scan_claimable_tasks,
 )
 from inneros_core_runtime.coordination_live import OPS_TASKS_COL
 from inneros_core_runtime.cursor_headless_policy import headless_denial
@@ -332,16 +331,11 @@ def run(*, auto_claim: bool | None = None, execute: bool | None = None, limit: i
 
     status = lanes.lane_status()
     key_status = cac.cursor_api_key_status()
-    key_auth = cac.probe_cursor_api_key_auth() if key_status.get("present") else {"authenticated": False}
     out: dict[str, Any] = {
         "ok": True,
         "lanes": status,
         "reaped_lanes": reaped_lanes,
-        "api_key": {
-            "present": key_status.get("present"),
-            "authenticated": key_auth.get("authenticated"),
-            "source": key_status.get("source"),
-        },
+        "api_key": {"present": key_status.get("present"), "source": key_status.get("source")},
         "auto_claim": auto_claim,
         "execute": execute,
         "pinned_model": cor.CURSOR_PINNED_MODEL,
@@ -354,10 +348,6 @@ def run(*, auto_claim: bool | None = None, execute: bool | None = None, limit: i
         execute = False
         out["execute"] = False
         out["execution_blocker"] = "cursor_api_key_missing"
-    elif execute and key_status.get("present") and not key_auth.get("authenticated"):
-        out["execution_blocker"] = "cursor_api_key_invalid"
-        execute = False
-        out["execute"] = False
 
     slots = status.get("available_slots") or 0
     if execute and slots > 0:
@@ -373,28 +363,8 @@ def run(*, auto_claim: bool | None = None, execute: bool | None = None, limit: i
         full_tasks = [mongo_store.get_db()[OPS_TASKS_COL].find_one({"task_id": stub.get("task_id")}, {"_id": 0}) for stub in (listed.get("tasks") or [])]
         full_tasks = [task for task in full_tasks if task]
         out["admission"] = pending_admission_summary(full_tasks, provider="cursor", ready=bool(execute and slots > 0), not_ready_reason="cursor_api_key_missing" if not key_status.get("present") else "no_available_execution_slots")
-        # Starvation guard: recent window may be entirely ineligible; scan deeper.
-        if not any(
-            claim_admission(t, provider="cursor", ready=True).get("eligible") for t in full_tasks
-        ):
-            seen_ids = {str(t.get("task_id") or "") for t in full_tasks}
-            tail = scan_claimable_tasks(
-                provider="cursor",
-                statuses=cor.CLAIM_STATUSES,
-                assignee_fields=("assignee", "assigned_to", "preferred_provider", "owner"),
-                seen=seen_ids,
-                limit=200,
-            )
-            for full in tail:
-                tid = str(full.get("task_id") or "")
-                if not tid or tid in seen_ids:
-                    continue
-                full_tasks.append(full)
-                seen_ids.add(tid)
-            if tail:
-                out["admission"] = pending_admission_summary(full_tasks, provider="cursor", ready=bool(execute and slots > 0), not_ready_reason="cursor_api_key_missing" if not key_status.get("present") else "no_available_execution_slots")
     if auto_claim and execute and slots > 0:
-        for stub in [{"task_id": t.get("task_id")} for t in full_tasks]:
+        for stub in listed.get("tasks") or []:
             if lanes.available_slots() <= 0:
                 break
             full = mongo_store.get_db()[OPS_TASKS_COL].find_one({"task_id": stub.get("task_id")}, {"_id": 0})

@@ -7,6 +7,7 @@ PLATFORM_DIR = Path(__file__).resolve().parents[1]
 if str(PLATFORM_DIR) not in sys.path:
     sys.path.insert(0, str(PLATFORM_DIR))
 
+from inneros_core_runtime import ops_execution_class as oec
 from inneros_core_runtime import ops_task_admission as ota
 
 
@@ -24,6 +25,47 @@ def test_e2e_canary_not_home_runtime_despite_ntfy_in_objective():
     assert out["task_class"] == "verification"
     assert out["execution_lane"] == "antigravity_interactive"
     assert out["payload"]["worktree_required"] is False
+
+
+def test_creatorcore_video_mentions_stay_coding_cursor_not_delivery_media():
+    """Regression: 'video' in objective must not force Antigravity media verify on Cursor OPS."""
+    task = {
+        "title": "CreatorCore P0: recuperar contratos MCP e integrar producción audiovisual con GPU",
+        "objective": (
+            "Restaurar MCP en inneros-agentic-platform; pipelines video/GPU en producción; "
+            "pytest y worktree; sin Devpost FFmpeg."
+        ),
+        "task_class": "coding",
+        "execution_lane": "cursor_interactive",
+        "assignee": "cursor",
+        "correlation_id": "CREATORCORE-RECOVERY-20261221",
+        "repo": "Rafa-Innerchispa/inneros-agentic-platform",
+    }
+    assert oec.is_delivery_media_task(task) is False
+    out = ota.normalize_ops_admission(task)
+    assert out.get("admission_normalized", "").startswith("agentic_coding")
+    assert out["payload"].get("bounded_verify_policy") == "pytest"
+    assert out["payload"].get("execution_profile") == "coding"
+
+
+def test_delivery_media_false_positive_repair_patch():
+    task = {
+        "task_id": "ops_test_creatorcore",
+        "assignee": "cursor",
+        "task_class": "coding",
+        "execution_lane": "cursor_interactive",
+        "title": "CreatorCore MCP recovery",
+        "objective": "contratos MCP y video pipeline en platform",
+        "admission_normalized": "delivery_media_antigravity",
+        "payload": {
+            "execution_profile": "delivery_media",
+            "bounded_verify_policy": "skip_generic_pytest",
+        },
+    }
+    patch = ota.repair_misclassified_task(task)
+    assert patch is not None
+    assert patch["payload"]["execution_profile"] == "coding"
+    assert patch["admission_repair_reason"] == "delivery_media_keyword_false_positive"
 
 
 def test_ghostbridge_video_not_home_runtime():

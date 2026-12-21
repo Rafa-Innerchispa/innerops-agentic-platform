@@ -59,6 +59,42 @@ def _completion_policy_gate_error(message: str) -> bool:
     return odep.completion_policy_blocked_message(message)
 
 
+def _enrich_completion_evidence(
+    task: dict,
+    evidence: dict,
+    runner_result: dict | None,
+    *,
+    worktree: Path,
+) -> dict:
+    from inneros_core_runtime import ops_coordination_evidence_routing as ocer
+
+    ev = dict(evidence or {})
+    verify_run = ocer.run_bounded_verify_if_required(task, worktree)
+    if verify_run:
+        ev = receipts.attach_runner_test_results(ev, verify_run)
+    if not (isinstance(ev.get("test_results"), dict) and ev["test_results"].get("exit_code") is not None):
+        lifted = ocer.lift_test_results_from_worktree_files(
+            worktree, commit_sha=str(ev.get("commit_sha") or "")
+        )
+        if lifted:
+            ev["test_results"] = lifted
+    stamped = ocer.stamp_execution_plane(task, {**ev, **(runner_result or {})})
+    for key in (
+        "execution_host",
+        "observed_execution_role",
+        "target_execution_node",
+        "execution_node_route_reason",
+        "execution_node_mismatch",
+        "execution_node_mismatch_detail",
+        "effective_model",
+        "effective_transport",
+        "headless_primary",
+    ):
+        if key in stamped:
+            ev[key] = stamped[key]
+    return ev
+
+
 def _notify(text: str) -> None:
     if __import__("os").getenv("CURSOR_OPS_NOTIFY_WHATSAPP", "1") != "1":
         return
@@ -175,6 +211,7 @@ def main() -> int:
                 },
                 result,
             )
+            evidence = _enrich_completion_evidence(task, evidence, result, worktree=worktree)
             token = str(claim.get("claim_token") or "")
             if token:
                 complete = _complete_with_live_token(
@@ -219,6 +256,7 @@ def main() -> int:
             else:
                 reason = str(proof.get("error") or "no_objective_evidence")
             if evidence:
+                evidence = _enrich_completion_evidence(task, evidence, result, worktree=worktree)
                 token = str(claim.get("claim_token") or "")
                 if token:
                     complete = _complete_with_live_token(

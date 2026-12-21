@@ -302,6 +302,7 @@ def _is_dmx_device_task(task: dict[str, Any]) -> bool:
 
 def _execute_dmx_device_task(task: dict[str, Any], *, provider: str, claim_token: str) -> dict[str, Any]:
     """Start allowlisted DMX scene via AG-59, schedule blackout, complete with device evidence."""
+    import subprocess
     from datetime import datetime, timezone
 
     from inneros_core_runtime.agents import ag59_dmx_artnet_orchestrator as ag59
@@ -334,17 +335,9 @@ def _execute_dmx_device_task(task: dict[str, Any], *, provider: str, claim_token
     applied = ag59.dmx_set_scene(scene)
     if not applied.get("ok"):
         # Fall back to frenzy / warm color for the two owner test scene names.
-        fallback = (
-            "frenzy"
-            if "locura" in scene.lower()
-            else ("ambar" if "amor" in scene.lower() or "paz" in scene.lower() else "")
-        )
+        fallback = "frenzy" if "locura" in scene.lower() else ("ambar" if "amor" in scene.lower() or "paz" in scene.lower() else "")
         if fallback and fallback != scene:
-            applied = (
-                ag59.dmx_set_scene(fallback)
-                if fallback != "ambar"
-                else ag59.dmx_set_scene(color="ambar", target="todas", brightness=160)
-            )
+            applied = ag59.dmx_set_scene(fallback) if fallback != "ambar" else ag59.dmx_set_scene(color="ambar", target="todas", brightness=160)
     if not applied.get("ok"):
         complete = ior.complete_ops_task(
             provider,
@@ -569,7 +562,9 @@ def execute_claimed_task(task_id: str, provider: str) -> dict[str, Any]:
                     "unittest",
                     "tests.test_provider_ops_canary_receipt",
                 ]
-            elif verify_policy == "skip_generic_pytest" or oec.is_delivery_media_task(task):
+            elif verify_policy == "skip_generic_pytest" or (
+                oec.is_delivery_media_task(task) and not oec.is_explicit_coding_task(task)
+            ):
                 from inneros_core_runtime import ops_studio_render_routing as osr
 
                 if osr.is_studio_render_task(task):
@@ -702,47 +697,7 @@ def execute_claimed_task(task_id: str, provider: str) -> dict[str, Any]:
         test_exit_code=int(exit_code) if exit_code is not None else None,
     )
     if not built.get("ok"):
-        from inneros_core_runtime import ops_completion_policy as ocp
         from inneros_core_runtime import ops_phased_delivery as opd
-
-        # Non-commit lanes (verification canaries, operational/repo-optional work)
-        # never produce a git commit. When their tests pass, complete with the
-        # real test evidence instead of downgrading to partial for a missing commit.
-        if (
-            not ocp.requires_git_commit(task)
-            and exit_code is not None
-            and int(exit_code) == 0
-            and (test_results.get("ok") is True or exit_code == 0)
-        ):
-            evidence = {
-                "notes": f"{prov}_bounded_non_commit_completion",
-                "headless_primary": runner_result.get("primary"),
-                "execution_verification_class": EXECUTION_PROVIDER_REAL,
-                "execution_host": __import__("socket").gethostname(),
-                "configured_model": pinned,
-                "resolved_model": runner_result.get("resolved_model") or pinned,
-                "read_only_completion": True,
-                "completion_mode": "read_only_evidence",
-                "git_before_sha": before_sha,
-                "test_results": test_results,
-                "receipt_note": built.get("error"),
-            }
-            if runner_result.get("usage"):
-                evidence["model_usage"] = runner_result["usage"]
-            complete = ior.complete_ops_task(
-                prov,
-                tid,
-                claim_token=token,
-                status="completed",
-                evidence=evidence,
-            )
-            return {
-                "ok": bool(complete.get("ok")),
-                "task_id": tid,
-                "runner": runner_result,
-                "receipt": built,
-                "complete": complete,
-            }
 
         fail_evidence = {
             "git_before_sha": before_sha,

@@ -1889,13 +1889,3 @@ def get_model_policy_status() -> dict[str, Any]:
             "antigravity": {"daily": 50, "monthly": 500},
         },
     }
-
-
-# raphiia_openai.local_model_router loads the same file under a second module name
-# unless we alias it here (after guard imports are fully initialized).
-import sys as _sys
-
-if __name__ in {"inneros_core_runtime.local_model_router", "raphiia_openai.local_model_router"}:
-    _me = _sys.modules[__name__]
-    _sys.modules["raphiia_openai.local_model_router"] = _me
-    _sys.modules["inneros_core_runtime.local_model_router"] = _me

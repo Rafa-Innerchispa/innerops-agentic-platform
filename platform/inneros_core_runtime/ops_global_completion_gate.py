@@ -86,6 +86,16 @@ def shared_pre_temporal_denials(task: dict[str, Any], evidence: dict[str, Any] |
     if task.get("pending_temporal_completion"):
         reasons.append("pending_temporal_completion")
 
+    if str(task.get("review_verdict") or "").upper() == "CHANGES_REQUIRED":
+        reasons.append("reviewer_changes_required_pending")
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    if payload.get("review_cycle_active") and str(task.get("review_verdict") or "").upper() not in {
+        "PASS",
+        "RETRY_AUTHORIZED",
+    }:
+        if str(task.get("status") or "").lower() in {"verification", "changes_required", "failed"}:
+            reasons.append("reviewer_pass_or_retry_required")
+
     synth = _synthetic_provider(ev)
     if synth:
         reasons.append(synth)
@@ -97,6 +107,12 @@ def shared_pre_temporal_denials(task: dict[str, Any], evidence: dict[str, Any] |
     sha_err = _expected_main_sha_mismatch(task, ev)
     if sha_err:
         reasons.append(sha_err)
+
+    from inneros_core_runtime import ops_coordination_evidence_routing as ocer
+
+    node_err = ocer.node_mismatch_blocks_completion(task, ev)
+    if node_err:
+        reasons.append(node_err)
 
     return reasons
 

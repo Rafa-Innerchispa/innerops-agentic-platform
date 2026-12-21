@@ -118,6 +118,8 @@ def resolve_bounded_verify_command(task: dict[str, Any], *, platform_python: str
                 "--import-mode=importlib",
                 "tests/test_aws_msp_lab_plane.py",
             ]
+    if "flashops" in text or "nexus buildathon" in text or "nexus router" in text:
+        return [platform_python, "-m", "pytest", "-q", "flashops/tests"]
     if "canary" in text:
         return [
             platform_python,

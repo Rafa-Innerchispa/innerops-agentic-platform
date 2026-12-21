@@ -19,6 +19,7 @@ TASK_STATUSES = frozenset(
         "blocked",
         "awaiting_approval",
         "verification",
+        "changes_required",
         "completed",
         "partial",
         "failed",
@@ -33,7 +34,7 @@ LEGACY_STATUS_ALIASES = {
     "done": "completed",
 }
 
-TERMINAL_STATUSES = frozenset({"completed", "partial", "failed", "cancelled"})
+TERMINAL_STATUSES = frozenset({"completed", "partial", "failed", "cancelled", "blocked"})
 ACTIVE_STATUSES = TASK_STATUSES - TERMINAL_STATUSES
 
 ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
@@ -42,7 +43,9 @@ ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
     "in_progress": frozenset({"blocked", "awaiting_approval", "verification", "partial", "failed", "cancelled"}),
     "blocked": frozenset({"in_progress", "failed", "cancelled"}),
     "awaiting_approval": frozenset({"in_progress", "verification", "cancelled"}),
-    "verification": frozenset({"in_progress", "completed", "partial", "failed"}),
+    "verification": frozenset({"in_progress", "completed", "partial", "failed", "changes_required"}),
+    "changes_required": frozenset({"in_progress", "claimed", "verification", "failed", "cancelled"}),
+    "failed": frozenset({"in_progress", "claimed", "verification", "changes_required", "cancelled"}),
     "completed": frozenset(),
     "partial": frozenset(),
     "failed": frozenset(),

@@ -30,7 +30,7 @@ class AG55BrowserLoopbackTests(unittest.TestCase):
     def test_lan_ip_rejected_by_default(self):
         result = ag55._url_allowed_result("http://192.168.1.4:8088/")
         self.assertFalse(result["ok"])
-        self.assertEqual(result["error"], "private_or_metadata_host_blocked")
+        self.assertEqual(result["error"], "private_network_forbidden")
 
     def test_redirect_target_guard_rejects_non_allowlisted_host(self):
         result = ag55._url_allowed_result("http://not-allowed.invalid/")

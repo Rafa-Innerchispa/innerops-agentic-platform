@@ -193,11 +193,33 @@ def normalize_ops_admission(task: dict[str, Any]) -> dict[str, Any]:
         return doc
     if str(doc.get("execution_lane") or "").strip().lower() in _AGENTIC_PROTECTED_LANES:
         payload = dict(doc.get("payload") or {})
+        lane = str(doc.get("execution_lane") or "").strip().lower()
+        prov = str(doc.get("assignee") or doc.get("preferred_provider") or "").strip().lower()
+        if str(payload.get("admission_profile_override") or "").strip().lower() == "coding":
+            payload["execution_profile"] = "coding"
+            payload["bounded_verify_policy"] = "pytest"
+            payload.pop("verify_skip_reason", None)
+            doc["payload"] = payload
+            doc["admission_normalized"] = doc.get("admission_normalized") or "retry_coding_profile"
+            return doc
+        tclass = str(doc.get("task_class") or "").strip().lower()
+        if (
+            tclass in {"coding", "implementation"}
+            and oec.is_explicit_coding_task(doc)
+            and not oec.is_delivery_media_task(doc)
+        ):
+            payload["execution_profile"] = "coding"
+            payload["bounded_verify_policy"] = "pytest"
+            payload.pop("verify_skip_reason", None)
+            doc["payload"] = payload
+            doc["admission_normalized"] = doc.get("admission_normalized") or f"agentic_coding_{prov or lane or 'ide'}"
+            return doc
         if oec.is_delivery_media_task(doc):
             payload["execution_profile"] = "delivery_media"
             payload["bounded_verify_policy"] = "skip_generic_pytest"
             doc["payload"] = payload
-            doc["admission_normalized"] = doc.get("admission_normalized") or "delivery_media_antigravity"
+            media_prov = prov or "antigravity"
+            doc["admission_normalized"] = doc.get("admission_normalized") or f"delivery_media_{media_prov}"
         return doc
     if looks_like_home_or_runtime_ops(doc) and not str(doc.get("repo") or "").strip():
         doc["task_class"] = "operational"
@@ -233,6 +255,26 @@ def repair_misclassified_task(task: dict[str, Any]) -> dict[str, Any] | None:
     """Return Mongo $set patch when an existing task should be reclassified."""
     from inneros_core_runtime import ops_dispatch_policy as odp
     from inneros_core_runtime import ops_execution_class as oec
+
+    payload = dict(task.get("payload") or {})
+    adm = str(task.get("admission_normalized") or "")
+    if oec.is_explicit_coding_task(task) and (
+        payload.get("execution_profile") == "delivery_media"
+        or payload.get("bounded_verify_policy") == "skip_generic_pytest"
+        or adm.startswith("delivery_media")
+    ):
+        prov = str(task.get("assignee") or task.get("preferred_provider") or "cursor").lower()
+        payload["execution_profile"] = "coding"
+        payload["bounded_verify_policy"] = "pytest"
+        payload.pop("verify_skip_reason", None)
+        return {
+            "payload": payload,
+            "admission_normalized": f"agentic_coding_repair_{prov}",
+            "admission_repair_reason": "delivery_media_keyword_false_positive",
+            "claim_error": "",
+            "consecutive_claim_failures": 0,
+            "claim_backoff_until": None,
+        }
 
     if task.get("admission_normalized") == "home_runtime_ops_no_repo" and oec.is_agentic_spend_task(task):
         payload = dict(task.get("payload") or {})

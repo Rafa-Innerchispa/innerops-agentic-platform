@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import subprocess
 import time
 from datetime import datetime, timezone
@@ -153,6 +154,50 @@ def read_remote() -> dict[str, Any]:
         return last_error
 
 
+def last_known_telemetry(*, max_cache_age_seconds: int = 604800) -> tuple[dict[str, Any], str]:
+    """Fallback when Pi01 SSH is down: reader cache or SQLite history (read-only)."""
+    stale = _read_cache(max_age_seconds=max_cache_age_seconds)
+    telem = (stale or {}).get("telemetry") if isinstance(stale, dict) else None
+    if isinstance(telem, dict) and telem:
+        return telem, "reader_cache"
+
+    db_path = Path(
+        os.getenv(
+            "SOLAR_HISTORY_DB",
+            "/home/rlopez/data/ralfia/solar_xmart_history/solar_xmart_history.sqlite3",
+        )
+    )
+    if not db_path.exists():
+        return {}, ""
+    try:
+        conn = sqlite3.connect(db_path)
+        row = conn.execute(
+            """
+            SELECT battery_capacity_percent, output_active_w, pv_charging_power_w,
+                   battery_voltage_v, mode, ts_utc
+            FROM solar_samples
+            WHERE ok = 1 AND battery_capacity_percent IS NOT NULL
+            ORDER BY ts_utc DESC
+            LIMIT 1
+            """
+        ).fetchone()
+        conn.close()
+    except Exception:
+        return {}, ""
+    if not row:
+        return {}, ""
+    cap, out_w, pv_w, bv, mode, ts_utc = row
+    mapped: dict[str, Any] = {
+        "battery_capacity_percent": cap,
+        "ac_output_active_power_w": out_w,
+        "pv_charging_power_w": pv_w,
+        "battery_voltage_v": bv,
+        "history_mode": mode,
+        "history_ts_utc": ts_utc,
+    }
+    return {k: v for k, v in mapped.items() if v is not None}, "history_sqlite"
+
+
 def infer_mode(telemetry: dict[str, Any]) -> dict[str, Any]:
     grid_voltage = float(telemetry.get("grid_voltage_v") or 0)
     output_voltage = float(telemetry.get("ac_output_voltage_v") or 0)
@@ -192,7 +237,19 @@ def infer_mode(telemetry: dict[str, Any]) -> dict[str, Any]:
 def main() -> None:
     data = read_remote()
     telemetry = data.get("telemetry") or {}
-    inferred = infer_mode(telemetry)
+    telemetry_source = "live" if data.get("ok") and telemetry else ""
+    if not telemetry:
+        fallback, telemetry_source = last_known_telemetry()
+        if fallback:
+            telemetry = fallback
+            data = {
+                **data,
+                "ok": True,
+                "telemetry": telemetry,
+                "stale_telemetry": True,
+                "telemetry_source": telemetry_source,
+            }
+    inferred = infer_mode(telemetry) if telemetry else infer_mode({})
     common = {
         "friendly_name": "InnerOS Pi01 Solar Status",
         "device_model": data.get("device_model") or "Xmart XSI-BB-120-3K-24-MPP",
@@ -204,12 +261,13 @@ def main() -> None:
         "raw_field_count": telemetry.get("field_count"),
         "mode_inferred": inferred,
     }
-    status = "online" if data.get("ok") else "error"
+    status = "degraded" if data.get("stale_telemetry") else ("online" if data.get("ok") else "error")
     posted = [_state("sensor.inneros_pi01_solar_status", status, {**common, "reader": data})]
     sensor_map = {
         "battery_voltage_v": ("sensor.inneros_pi01_solar_battery_voltage", "V", "voltage"),
         "battery_capacity_percent": ("sensor.inneros_pi01_solar_battery_capacity", "%", "battery"),
         "ac_output_active_power_w": ("sensor.inneros_pi01_solar_output_power", "W", "power"),
+        "pv_charging_power_w": ("sensor.inneros_pi01_solar_input_power", "W", "power"),
         "output_load_percent": ("sensor.inneros_pi01_solar_load", "%", None),
         "pv_input_voltage_v": ("sensor.inneros_pi01_solar_pv_voltage", "V", "voltage"),
         "inverter_heat_sink_temperature_c": ("sensor.inneros_pi01_solar_temperature", "°C", "temperature"),

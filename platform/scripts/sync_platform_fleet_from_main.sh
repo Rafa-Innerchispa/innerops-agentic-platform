@@ -49,9 +49,7 @@ else
   systemctl --user enable --now inneros-telegram-ops-poll.service 2>/dev/null || true
   "$PLATFORM/venv/bin/python3" "$PLATFORM/scripts/refresh_mcp_profile.py"
   if ssh -o BatchMode=yes -o ConnectTimeout=8 "$AMD" "exit 0" 2>/dev/null; then
-    # AMD may not have a platform venv; fall back to system python3 so the
-    # fleet sync does not fail with 127 after Intel has already been updated.
-    ssh -o BatchMode=yes "$AMD" "export INNEROS_NODE_ROLE=amd; cd '$PLATFORM' && ./scripts/ensure_systemd_user_units.sh && ./scripts/apply_canonical_temporal_worker.sh && if [ -x '$PLATFORM/venv/bin/python3' ]; then PY='$PLATFORM/venv/bin/python3'; else PY=python3; fi && \"\$PY\" '$PLATFORM/scripts/refresh_mcp_profile.py'"
+    ssh -o BatchMode=yes "$AMD" "export INNEROS_NODE_ROLE=amd; cd '$PLATFORM' && ./scripts/ensure_systemd_user_units.sh && ./scripts/apply_canonical_temporal_worker.sh && '$PLATFORM/venv/bin/python3' '$PLATFORM/scripts/refresh_mcp_profile.py'"
   fi
 fi
 
