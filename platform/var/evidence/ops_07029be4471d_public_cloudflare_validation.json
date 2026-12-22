@@ -1,0 +1,113 @@
+{
+  "schema": "inneros.devstudio.public_cloudflare_validation.v1",
+  "task_id": "ops_07029be4471d",
+  "recorded_at": "2026-12-22T18:43:12.743171+00:00",
+  "urls": {
+    "development_studio": "https://devstudio.pcdoctor.ai",
+    "main_launchpad": "https://inicio.pcdoctor.ai"
+  },
+  "cloudflare": {
+    "zone": "pcdoctor.ai",
+    "tunnel_name": "inneros-devstudio",
+    "tunnel_id": "5820c36a-829e-42cc-84d6-cf3d4926195b",
+    "dns": "CNAME proxied -> 5820c36a-829e-42cc-84d6-cf3d4926195b.cfargotunnel.com for both hostnames",
+    "waf": "existing custom skip rule extended to devstudio.pcdoctor.ai + inicio.pcdoctor.ai; origin auth remains enforced",
+    "tls": "Cloudflare edge certificate verified ssl_verify_result=0"
+  },
+  "origin_services": {
+    "inneros-opencode-owner-proxy.service": "active :8788 loopback/LAN/Tailscale",
+    "inneros-launchpad.service": "active loopback :8798",
+    "inneros-devstudio-cloudflared.service": "active dedicated tunnel"
+  },
+  "launchpad": {
+    "title": "Inicio · InnerChispa / InnerOS",
+    "sections": 3,
+    "links": 17,
+    "screenshot": "outputs/evidence/p0_05_launchpad_public.png",
+    "public_no_credentials_or_internal_ips": true
+  },
+  "public_https_windows_httpx": {
+    "passed": 9,
+    "total": 9,
+    "exit_code": 0,
+    "checks": [
+      {
+        "name": "public_root_redirects_to_login",
+        "ok": true,
+        "detail": "303"
+      },
+      {
+        "name": "public_login_page",
+        "ok": true,
+        "detail": "200"
+      },
+      {
+        "name": "public_invalid_credentials_401",
+        "ok": true,
+        "detail": "401"
+      },
+      {
+        "name": "public_valid_login_303",
+        "ok": true,
+        "detail": "303"
+      },
+      {
+        "name": "public_cookie_secure_httponly_samesite",
+        "ok": true,
+        "detail": "True"
+      },
+      {
+        "name": "public_api_info_after_sso",
+        "ok": true,
+        "detail": "200"
+      },
+      {
+        "name": "public_qwen_model_active",
+        "ok": true,
+        "detail": "['qwen3-coder-30b']"
+      },
+      {
+        "name": "public_mcp_connected_25",
+        "ok": true,
+        "detail": "[{'name': 'inneros_mcp_router', 'status': {'status': 'connected'}, 'integrationID': 'mcp_d0ff0dca6a9e3f63'}]"
+      },
+      {
+        "name": "public_opencode_ui_served",
+        "ok": true,
+        "detail": "15094"
+      }
+    ]
+  },
+  "public_https_windows_chrome": {
+    "login_url": "https://devstudio.pcdoctor.ai/login?next=/",
+    "after_login_url": "https://devstudio.pcdoctor.ai/",
+    "title": "OpenCode",
+    "body_excerpt": "Inicio Buscar sesiones Automatizaciones Nueva sesión",
+    "api_info_via_public": {
+      "status": 200,
+      "version": "2.6.6"
+    },
+    "session_cookie_secure": true,
+    "session_cookie_http_only": true,
+    "session_cookie_same_site": "Lax",
+    "console_errors": [],
+    "page_errors": [],
+    "screenshots": [
+      "outputs/evidence/p0_03_public_login_cloudflare.png",
+      "outputs/evidence/p0_04_public_studio_cloudflare.png"
+    ]
+  },
+  "reliability_check": {
+    "devstudio_login_10_of_10_http_200": true,
+    "devstudio_api_unauth_10_of_10_401": true,
+    "devstudio_healthz_10_of_10_200": true,
+    "launchpad_healthz_10_of_10_200": true,
+    "root_cause_of_transient_404": "initial connector was attached to pre-existing ollama-tunnel due tunnel-name ambiguity; corrected to dedicated tunnel 5820... and DNS records patched; repeated checks then 100% stable"
+  },
+  "temporary_accounts": "public smoke user deleted and sessions revoked",
+  "innerchispa_homepage_link": {
+    "status": "source change prepared in deploy/innerchispa-site/shell.py; NOT YET PUBLISHED",
+    "blocker": "legacy FTP credentials in upload scripts rejected 530; SFTP default identity absent on Intel; cPanel API token challenge from non-browser client. Requires valid innerchispa.us hosting deployment credential or manual publish."
+  },
+  "verdict": "PUBLIC_CLOUDFLARE_ENTRY_AND_LAUNCHPAD_OPERATIVOS; link on live innerchispa.us homepage pending hosting credential"
+}

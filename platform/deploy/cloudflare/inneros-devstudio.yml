@@ -1,0 +1,11 @@
+# InnerOS Development Studio public entry + Launchpad. Dedicated named Cloudflare Tunnel.
+# Credentials are private (0600) under ~/.cloudflared and never committed.
+tunnel: 5820c36a-829e-42cc-84d6-cf3d4926195b
+credentials-file: /home/rlopez/.cloudflared/5820c36a-829e-42cc-84d6-cf3d4926195b.json
+protocol: auto
+ingress:
+  - hostname: devstudio.pcdoctor.ai
+    service: http://127.0.0.1:8788
+  - hostname: inicio.pcdoctor.ai
+    service: http://127.0.0.1:8798
+  - service: http_status:404

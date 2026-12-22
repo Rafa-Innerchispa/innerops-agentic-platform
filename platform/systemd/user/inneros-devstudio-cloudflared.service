@@ -1,0 +1,15 @@
+[Unit]
+Description=Cloudflare Tunnel for InnerOS Development Studio and Launchpad (devstudio.pcdoctor.ai / inicio.pcdoctor.ai)
+After=network-online.target inneros-opencode-owner-proxy.service inneros-launchpad.service
+Wants=network-online.target inneros-opencode-owner-proxy.service inneros-launchpad.service
+[Service]
+ExecStart=/usr/local/bin/cloudflared --no-autoupdate --config %h/.cloudflared/inneros-devstudio.yml tunnel run
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+MemoryMax=192M
+[Install]
+WantedBy=default.target
