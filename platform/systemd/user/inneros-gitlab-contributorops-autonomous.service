@@ -1,5 +1,5 @@
 [Unit]
-Description=GitLab ContributorOps autonomous tick (email + watch-once + manifest)
+Description=Repo forge agent tick (GitHub + GitLab mirror, ContributorOps, owner ntfy)
 ConditionPathExists=/home/rlopez/inneros/inneros_core/platform/scripts/gitlab_contributorops_autonomous_tick.py
 
 [Service]

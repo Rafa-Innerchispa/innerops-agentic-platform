@@ -1,4 +1,4 @@
-"""Entrega multicanal ContributorOps — WhatsApp con failover + correo owner."""
+"""Entrega owner agente forja dual (GitHub + GitLab): ntfy primero, luego WA/correo."""
 
 from __future__ import annotations
 
@@ -9,7 +9,11 @@ OWNER_EMAIL = os.environ.get("RALFIA_OWNER_ALERT_EMAIL", "rafagye@gmail.com").st
 
 
 def _ntfy_enabled() -> bool:
-    return os.environ.get("GITLAB_CONTRIBUTOROPS_NTFY", "1").strip().lower() in {"1", "true", "yes", "on"}
+    for key in ("REPO_FORGE_AGENT_NTFY", "GITLAB_CONTRIBUTOROPS_NTFY"):
+        v = os.environ.get(key, "1").strip().lower()
+        if v in {"0", "false", "no", "off"}:
+            return False
+    return True
 
 
 def deliver_owner_ntfy(message: str, *, severity: str = "S2", dedupe_key: str | None = None) -> dict[str, Any]:
@@ -23,14 +27,14 @@ def deliver_owner_ntfy(message: str, *, severity: str = "S2", dedupe_key: str | 
         if not ntfy.configured():
             return {"ok": False, "skipped": "ntfy_not_configured"}
         prio = "max" if severity.upper() in {"S0", "S1", "AUTH"} else "high" if severity.upper() == "S2" else "default"
-        title = f"GitLab · {severity}"
+        title = f"GitHub+GitLab · {severity}"
         out = ntfy.publish(
             text[:3800],
             title=title,
-            tags=["gitlab", "gear"],
+            tags=["github", "gitlab", "gear"],
             priority=prio,
-            click=os.environ.get("GITLAB_CONTRIBUTOROPS_NTFY_CLICK", "https://gitlab.com/rafagye"),
-            extras={"channel": "gitlab_contributorops", "dedupe_key": dedupe_key or ""},
+            click=os.environ.get("REPO_FORGE_NTFY_CLICK", os.environ.get("GITLAB_CONTRIBUTOROPS_NTFY_CLICK", "https://gitlab.com/rafagye")),
+            extras={"channel": "repo_forge_agent", "dedupe_key": dedupe_key or ""},
         )
         return out
     except Exception as exc:

@@ -1,4 +1,4 @@
-"""Un tick autónomo: WA guardian + correo GitLab + ContributorOps watch + notificaciones."""
+"""Agente forja dual: GitHub (canónico) + GitLab (espejo, MR ContributorOps, correo)."""
 
 from __future__ import annotations
 
@@ -26,7 +26,23 @@ def run_autonomous_tick(*, poll_email: bool = True, watch_gitlab: bool = True) -
     os.environ.setdefault("CONTRIBUTOROPS_EMAIL_INGRESS", "1")
     os.environ.setdefault("INNEROS_GMAIL_INTEGRATION", "1")
     os.environ.setdefault("GITLAB_CONTRIBUTOROPS_AUTO_REREVIEW", "1")
-    out: dict[str, Any] = {"ok": True, "steps": {}}
+    out: dict[str, Any] = {"ok": True, "agent": "repo_forge_dual", "steps": {}}
+
+    try:
+        from inneros_core_runtime import repo_forge_agent as forge
+
+        out["steps"]["forge_status"] = forge.forge_status_summary()
+    except Exception as exc:
+        out["steps"]["forge_status"] = {"ok": False, "error": str(exc)[:200]}
+
+    auto_main = os.environ.get("REPO_FORGE_AUTO_PUSH_MAIN", "0").strip().lower() in {"1", "true", "yes", "on"}
+    if auto_main:
+        try:
+            from inneros_core_runtime import repo_forge_agent as forge
+
+            out["steps"]["main_github_gitlab"] = forge.github_gitlab_main_alignment(auto_push=True)
+        except Exception as exc:
+            out["steps"]["main_github_gitlab"] = {"ok": False, "error": str(exc)[:200]}
 
     try:
         from inneros_core_runtime import evolution_session_guardian as esg
@@ -90,21 +106,40 @@ def run_autonomous_tick(*, poll_email: bool = True, watch_gitlab: bool = True) -
     try:
         from inneros_core_runtime import local_gitlab_plane as gl
 
-        out["steps"]["gitlab_mirror_inventory"] = gl.prepare_github_mirrors(
+        create_gl = os.environ.get("REPO_FORGE_CREATE_GITLAB_PROJECTS", "0").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }
+        out["steps"]["forge_mirror_inventory"] = gl.prepare_github_mirrors(
             namespace="rafagye",
-            create_missing=False,
+            create_missing=create_gl,
             configure_remotes=True,
             push=False,
             dry_run=False,
         )
     except Exception as exc:
-        out["steps"]["gitlab_mirror_inventory"] = {"ok": False, "error": str(exc)[:200]}
+        out["steps"]["forge_mirror_inventory"] = {"ok": False, "error": str(exc)[:200]}
 
     try:
         from inneros_core_runtime import gitlab_contributorops_notify as gl_notify
 
-        lines = ["GitLab ContributorOps — ciclo autónomo"]
+        fs = out.get("steps", {}).get("forge_status") or {}
+        gh = (fs.get("github") or {}) if isinstance(fs, dict) else {}
+        gl_st = (fs.get("gitlab") or {}) if isinstance(fs, dict) else {}
+        align = (fs.get("main_alignment") or {}) if isinstance(fs, dict) else {}
+        lines = [
+            "Agente forja · GitHub + GitLab",
+            f"• GitHub auth: {'ok' if gh.get('ok') else 'revisar'}",
+            f"• GitLab auth: {'ok' if gl_st.get('auth_ok') else 'revisar'}",
+        ]
+        if align.get("origin_main_sha"):
+            tag = "alineados" if align.get("aligned") else "main distinto"
+            lines.append(f"• main innerops: {tag} ({str(align.get('origin_main_sha'))[:12]}…)")
         for step_name, step in out.get("steps", {}).items():
+            if step_name in {"forge_status", "main_github_gitlab"}:
+                continue
             if not isinstance(step, dict):
                 continue
             ok = step.get("ok", step.get("skipped") is not None)
