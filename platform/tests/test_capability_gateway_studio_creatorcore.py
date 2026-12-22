@@ -25,12 +25,13 @@ EXPECTED_CREATORCORE_CAPABILITIES = {
     "studio.documentary.v1",
     "studio.voice_compare.v1",
     "studio.assets.v1",
+    "studio.design_pack.v1",
 }
 
 ALL_STUDIO = EXPECTED_STUDIO_CAPABILITIES | EXPECTED_CREATORCORE_CAPABILITIES
 
 
-def test_fifteen_studio_capabilities_registered_and_describable() -> None:
+def test_sixteen_studio_capabilities_registered_and_describable() -> None:
     for cap_id in sorted(ALL_STUDIO):
         desc = capability_describe(cap_id)
         assert desc.get("ok") is True, f"Missing capability: {cap_id}"
@@ -39,7 +40,7 @@ def test_fifteen_studio_capabilities_registered_and_describable() -> None:
         assert manifest.get("domain") == "audiovisual_studio"
 
 
-def test_capability_search_studio_finds_all_fifteen() -> None:
+def test_capability_search_studio_finds_all_sixteen() -> None:
     found: set[str] = set()
     res = capability_search("studio", max_results=30)
     assert res.get("ok") is True

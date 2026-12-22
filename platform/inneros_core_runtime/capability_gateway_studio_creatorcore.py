@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Callable, Optional
 
-from inneros_core_runtime.capability_gateway_studio import _spec, _studio_http
+from inneros_core_runtime import studio_design_pack as sdp
+from inneros_core_runtime.capability_gateway_studio import _media_generate_handler, _spec, _studio_http
 from inneros_core_runtime.studio_gpu_arbiter import gpu_switch_status, request_amd_mode_switch
 
 
@@ -203,6 +204,46 @@ def _assets_handler(parameters: dict[str, Any], context: dict[str, Any]) -> dict
     return _studio_result(_studio_http("GET", "/api/assets"))
 
 
+def _design_pack_handler(parameters: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+    action = str(parameters.get("action") or "get_pack").strip().lower()
+    if action == "get_pack":
+        return {"ok": True, "pack": sdp.STUDIO_DESIGN_PACK_V5}
+    if action == "propose_storyboard":
+        body = sdp.merge_storyboard_propose(
+            title=str(parameters.get("title") or ""),
+            brief=str(parameters.get("brief") or ""),
+            format_=parameters.get("format"),
+            art_style=parameters.get("art_style"),
+        )
+        if not body["brief"]:
+            return {"ok": False, "error": "brief_required"}
+        proposed = _studio_result(
+            _studio_http("POST", "/api/storyboards/propose", body=body, timeout=120.0)
+        )
+        if isinstance(proposed, dict):
+            proposed.setdefault("design_pack", sdp.PACK_ID)
+        return proposed
+    if action == "queue_hero_image":
+        merged = sdp.merge_comfy_image_params(parameters)
+        if not merged["prompt"]:
+            return {"ok": False, "error": "prompt_required"}
+        if not parameters.get("owner_approved"):
+            return {"ok": False, "error": "owner_approved_required_for_comfy_queue"}
+        img_params = {
+            "kind": "image",
+            "prompt": merged["prompt"],
+            "steps": merged["steps"],
+            "width": merged["width"],
+            "height": merged["height"],
+        }
+        out = _media_generate_handler(img_params, context)
+        if out.get("ok"):
+            out["design_pack"] = sdp.PACK_ID
+            out["checkpoint"] = merged["checkpoint"]
+        return out
+    return {"ok": False, "error": f"UNKNOWN_ACTION:{action}"}
+
+
 def register_studio_creatorcore_capabilities(
     register_fn: Optional[Callable[[dict[str, Any], Optional[Callable[..., Any]]], None]] = None,
 ) -> int:
@@ -380,6 +421,35 @@ def register_studio_creatorcore_capabilities(
                 required_scopes=["ralfia:read"],
             ),
             _assets_handler,
+        ),
+        (
+            _spec(
+                "studio.design_pack.v1",
+                title="Local Design Studio V5 editorial pack",
+                description="Read V5 presets (ComfyUI RealVisXL, storyboard styles); propose storyboards or queue hero frames with owner approval.",
+                keywords=["design_pack", "v5", "editorial", "realvisxl", "creatorcore"],
+                mode="mutation",
+                properties={
+                    "action": {
+                        "type": "string",
+                        "enum": ["get_pack", "propose_storyboard", "queue_hero_image"],
+                        "default": "get_pack",
+                    },
+                    "title": {"type": "string"},
+                    "brief": {"type": "string"},
+                    "format": {"type": "string"},
+                    "art_style": {"type": "string"},
+                    "prompt": {"type": "string"},
+                    "steps": {"type": "integer"},
+                    "width": {"type": "integer"},
+                    "height": {"type": "integer"},
+                    "checkpoint": {"type": "string"},
+                    "owner_approved": {"type": "boolean", "default": False},
+                },
+                required=[],
+                required_scopes=["ralfia:read"],
+            ),
+            _design_pack_handler,
         ),
     ]
     for manifest, handler in specs:
