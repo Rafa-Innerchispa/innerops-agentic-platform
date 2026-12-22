@@ -1,0 +1,164 @@
+{
+  "task_id": "ops_78b2bac33edd",
+  "vllm_tool_call": {
+    "ok": true,
+    "tool_calls": [
+      {
+        "id": "chatcmpl-tool-a04bf021d6b0caa6",
+        "type": "function",
+        "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\": \"Quito\"}"
+        }
+      }
+    ],
+    "model": "QuantTrio/Qwen3-Coder-30B-A3B-Instruct-AWQ"
+  },
+  "mcp_chatgpt_compact_25": {
+    "ok": true,
+    "mode": "profile_static_oauth_gate",
+    "profile_tool_count": 25,
+    "live_error": "unhandled errors in a TaskGroup (1 sub-exception)",
+    "auth_probe": "{\"ok\":false,\"error\":\"authentication_required\",\"resource_metadata\":\"https://mcp.pcdoctor.ai/router/mcp/.well-known/oauth-protected-resource\"}",
+    "note": "25-tool chatgpt_compact unchanged in mcp_profiles; live list needs owner OAuth session"
+  },
+  "browser_sandbox": {
+    "status": {
+      "ok": true,
+      "agent_id": "AG-55_BROWSER_OPS",
+      "playwright": {
+        "ok": true,
+        "package": "playwright"
+      },
+      "headless": true,
+      "allowlist": [
+        "linkedin.com",
+        "www.linkedin.com",
+        "brightdata.com",
+        "brightdata.io",
+        "devpost.com",
+        "lablab.ai",
+        "cloud.google.com",
+        "console.cloud.google.com",
+        "aws.amazon.com",
+        "developer.amazon.com",
+        "amazon.com",
+        "portal.azure.com",
+        "notion.so",
+        "docs.google.com",
+        "github.com",
+        "pcdoctor.ai",
+        "mcp.pcdoctor.ai",
+        "google.com",
+        "accounts.google.com",
+        "myaccount.google.com",
+        "gmail.com",
+        "mail.google.com",
+        "microsoft.com",
+        "login.microsoftonline.com",
+        "login.live.com",
+        "outlook.live.com",
+        "gwn.cloud",
+        "www.gwn.cloud",
+        "grandstream.com",
+        "www.grandstream.com"
+      ],
+      "allowed_subnets": [
+        "192.168.3.0/24"
+      ],
+      "evidence_dir": "/home/rlopez/data/ralfia/browser_ops/evidence",
+      "recent_runs": [
+        {
+          "file": "20261222_040221_screenshot.json",
+          "task": "screenshot",
+          "url": "http://127.0.0.1:8771",
+          "at": "2026-12-22T04:02:20.009554+00:00",
+          "ok": true
+        },
+        {
+          "file": "20261222_040151_screenshot.json",
+          "task": "screenshot",
+          "url": "http://127.0.0.1:8771",
+          "at": "2026-12-22T04:01:49.255384+00:00",
+          "ok": true
+        },
+        {
+          "file": "20261222_040123_screenshot.json",
+          "task": "screenshot",
+          "url": "http://127.0.0.1:8771",
+          "at": "2026-12-22T04:01:21.324689+00:00",
+          "ok": true
+        },
+        {
+          "file": "20261222_040112_screenshot.json",
+          "task": "screenshot",
+          "url": "http://127.0.0.1:8771",
+          "at": "2026-12-22T04:01:09.254876+00:00",
+          "ok": true
+        },
+        {
+          "file": "20261222_035958_screenshot.json",
+          "task": "screenshot",
+          "url": "http://127.0.0.1:8771",
+          "at": "2026-12-22T03:59:48.292953+00:00",
+          "ok": true
+        },
+        {
+          "file": "20261215_193208_screenshot.json",
+          "task": "screenshot",
+          "url": "https://github.com",
+          "at": "2026-12-15T19:32:02.200966+00:00",
+          "ok": true
+        },
+        {
+          "file": "20261215_192956_extract.json",
+          "task": "extract",
+          "url": "http://127.0.0.1:18999/form",
+          "at": "2026-12-15T19:29:54.835055+00:00",
+          "ok": true
+        },
+        {
+          "file": "20261215_192954_fill_form.json",
+          "task": "fill_form",
+          "url": "http://127.0.0.1:18999/form",
+          "at": "2026-12-15T19:29:53.199522+00:00",
+          "ok": true
+        },
+        {
+          "file": "20261215_185745_screenshot.json",
+          "task": "screenshot",
+          "url": "https://github.com",
+          "at": "2026-12-15T18:57:39.646142+00:00",
+          "ok": true
+        },
+        {
+          "file": "20261022_231028_navigate.json",
+          "task": "navigate",
+          "url": "https://192.168.3.1",
+          "at": "2026-10-22T23:10:25.217586+00:00",
+          "ok": true
+        }
+      ],
+      "mission": "Automatizaci\u00f3n puntual en navegador (formularios, capturas) \u2014 local, sin cloud",
+      "entry_tools": [
+        "agent_browser_run_task",
+        "browser_session_start",
+        "dispatch_local_agent task_kind=browser"
+      ]
+    },
+    "run": {
+      "ok": true,
+      "evidence": null,
+      "error": null
+    },
+    "ok": true
+  },
+  "opencode_ui": {
+    "ok": true,
+    "url": "http://127.0.0.1:8787"
+  },
+  "qwen_iterative": {
+    "skipped": true
+  },
+  "ok": true
+}

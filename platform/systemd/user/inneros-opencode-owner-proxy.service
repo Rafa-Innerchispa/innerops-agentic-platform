@@ -1,0 +1,19 @@
+[Unit]
+Description=InnerOS OpenCode owner bearer proxy (LAN :8788, no public exposure)
+After=inneros-opencode-intel.service
+Requires=inneros-opencode-intel.service
+
+[Service]
+Type=simple
+Environment=PYTHONPATH=/home/rlopez/inneros/inneros_core/workspaces/innerops-agentic-platform/platform
+Environment=INNEROS_OPENCODE_UPSTREAM=http://127.0.0.1:8787
+Environment=INNEROS_OPENCODE_PROXY_BIND=192.168.1.4
+Environment=INNEROS_OPENCODE_PROXY_PORT=8788
+EnvironmentFile=-/home/rlopez/data/ralfia/secrets/inneros-opencode.env
+ExecStart=/home/rlopez/inneros/inneros_core/workspaces/innerops-agentic-platform/platform/venv/bin/python3 \
+  /home/rlopez/inneros/inneros_core/workspaces/innerops-agentic-platform/platform/scripts/inneros_opencode_owner_proxy.py
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

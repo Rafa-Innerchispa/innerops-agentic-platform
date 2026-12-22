@@ -1,0 +1,18 @@
+[Unit]
+Description=OpenCode private coding UI (Intel loopback :8787, Qwen via AMD tunnel)
+After=network-online.target inneros-amd-vllm-tunnel.service
+Wants=inneros-amd-vllm-tunnel.service
+
+[Service]
+Type=simple
+Environment=PATH=/home/rlopez/.opencode/bin:/home/rlopez/.local/bin:/usr/bin:/bin
+Environment=INNEROS_VLLM_API_KEY=local-inneros
+EnvironmentFile=-/home/rlopez/data/ralfia/secrets/inneros-opencode.env
+ExecStartPre=/home/rlopez/.opencode/bin/opencode service set port 8787
+ExecStart=/home/rlopez/.opencode/bin/opencode service start
+ExecStop=/home/rlopez/.opencode/bin/opencode service stop
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

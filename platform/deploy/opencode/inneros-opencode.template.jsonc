@@ -1,0 +1,49 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // InnerOS private stack — Qwen vLLM via Intel→AMD tunnel, no public cloud models.
+  "model": "inneros-qwen/qwen3-coder-30b",
+  "update": "notify",
+  "snapshots": true,
+  "worktree": {
+    "directory": "/home/rlopez/inneros/inneros_core/var/local_execution/worktrees"
+  },
+  "permissions": [
+    { "action": "shell", "resource": "git push *", "effect": "ask" },
+    { "action": "shell", "resource": "curl *", "effect": "ask" },
+    { "action": "edit", "resource": "*", "effect": "allow" }
+  ],
+  "policies": [
+    { "action": "provider.use", "resource": "*", "effect": "deny" },
+    { "action": "provider.use", "resource": "inneros-qwen", "effect": "allow" }
+  ],
+  "providers": {
+    "inneros-qwen": {
+      "name": "InnerOS Qwen vLLM (private AMD tunnel)",
+      "env": ["INNEROS_VLLM_API_KEY"],
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "http://127.0.0.1:18000/v1"
+      },
+      "models": {
+        "qwen3-coder-30b": {
+          "name": "Qwen3 Coder 30B AWQ",
+          "modelID": "QuantTrio/Qwen3-Coder-30B-A3B-Instruct-AWQ",
+          "limit": { "context": 120000, "output": 8192 }
+        }
+      }
+    }
+  },
+  "mcp": {
+    "timeout": 120,
+    "servers": {
+      "inneros_mcp_router": {
+        "type": "remote",
+        "url": "http://127.0.0.1:8250/router/mcp",
+        "headers": {
+          "X-API-Key": "{env:INNEROS_MCP_ROUTER_KEY}",
+          "X-MCP-Profile": "chatgpt_compact"
+        }
+      }
+    }
+  }
+}
