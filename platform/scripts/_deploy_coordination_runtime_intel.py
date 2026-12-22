@@ -9,13 +9,13 @@ import sys
 from pathlib import Path
 
 PLATFORM = Path(__file__).resolve().parents[1]
-_REPO_ROOT = Path(
-    os.environ.get(
-        "INNEROS_REPO_ROOT",
-        "/home/rlopez/inneros/inneros_core/var/local_execution/worktrees/"
-        "Rafa-Innerchispa__innerops-agentic-platform/cursor__resilience-langgraph-20261221",
-    )
+_DEFAULT_INTEL_WORKTREE = (
+    "/home/rlopez/inneros/inneros_core/var/local_execution/worktrees/"
+    "Rafa-Innerchispa__innerops-agentic-platform/cursor__resilience-langgraph-20261221"
 )
+_REPO_ROOT = Path(os.environ.get("INNEROS_REPO_ROOT") or str(PLATFORM.parent))
+if not (_REPO_ROOT / ".git").is_dir() and os.environ.get("INNEROS_REPO_ROOT") is None:
+    _REPO_ROOT = Path(_DEFAULT_INTEL_WORKTREE)
 
 
 def _git_head_sha() -> str:
@@ -39,6 +39,9 @@ def _run_pytest() -> dict:
         "tests/test_ops_independent_reviewer.py",
         "tests/test_ops_remediation_agent.py",
         "tests/test_ops_task_review_cycle.py",
+        "tests/test_capability_gateway_studio_creatorcore.py",
+        "tests/test_capability_gateway_ops_supervisor.py",
+        "tests/test_studio_gpu_arbiter.py",
         "-q",
         "--tb=no",
     ]

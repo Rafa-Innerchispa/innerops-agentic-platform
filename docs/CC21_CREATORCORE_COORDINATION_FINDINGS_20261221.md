@@ -30,6 +30,8 @@ Re-evaluación con `evaluate_global_completion` → **FAIL** (`required evidence
 
 Distinguir herramientas de coding entregadas en commit vs conteo total perfil MCP (8/15 live vs 15 reportados) — verificar con inventario `capability_describe` / tests en worktree `d256c5a`, no con receipt temporal legacy.
 
+**Fix gateway (post-FE48):** `main` `68c69971+` registra CreatorCore + supervisor al importar (`capability_gateway.py` / `capability_gateway_studio.py`). Tests: `test_capability_gateway_studio_creatorcore.py` (15 caps), `test_capability_gateway_ops_supervisor.py` (5 caps).
+
 ## OPS activa relacionada
 
 `ops_bdac6c9876f4` — supervisor memoria persistente (este worktree `cursor/supervisor-memory-20261221`).
