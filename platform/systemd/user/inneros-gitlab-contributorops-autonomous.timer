@@ -3,7 +3,7 @@ Description=GitLab ContributorOps autonomous tick every 15 minutes
 
 [Timer]
 OnBootSec=4min
-OnUnitActiveSec=15min
+OnCalendar=*:0/15
 Persistent=true
 
 [Install]
