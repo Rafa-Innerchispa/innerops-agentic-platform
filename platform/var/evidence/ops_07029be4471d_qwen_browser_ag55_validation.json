@@ -1,0 +1,50 @@
+{
+  "schema": "inneros.devstudio.qwen_browser_ag55_validation.v1",
+  "task_id": "ops_07029be4471d",
+  "recorded_at": "2026-12-22T19:35:57.432417+00:00",
+  "model": {
+    "id": "qwen3-coder-30b",
+    "providerID": "inneros-qwen",
+    "runtime": "OpenCode 2.6.6 -> vLLM AMD local"
+  },
+  "browser_agent": "AG-55_BROWSER_OPS Playwright Chromium",
+  "sandbox": "http://127.0.0.1:18091/ loopback controlado; perfil aislado ops_07029be4471d_qwen_browser",
+  "elapsed_sec": 67.63,
+  "tool_calls": [
+    {
+      "tool": "shell",
+      "status": "completed",
+      "command": "cd /home/rlopez/inneros/inneros_core/platform && PYTHONPATH=. venv/bin/python3 /home/rlopez/inneros/inneros_core/var/local_execution/worktrees/Rafa-Innerchispa__innerops-agentic-platform/cursor__ops-78b2bac33edd/platform/scripts/inneros_browser_ops_cli.py fill_form --url http://127.0.0.1:18091/ --profile ops_07029be4471d_qwen_browser --local-preview --loopback-port 18091 --values '{\"#name\":\"Rafael Qwen\",\"#email\":\"qwen@inneros.test\"}' && cd /home/rlopez/inneros/inneros_core/platform && PYTHONPATH=. venv/bin/python3 /home/rlopez/inneros/inneros_core/var/local_execution/worktrees/Rafa-Innerchispa__innerops-agentic-platform/cursor__ops-78b2bac33edd/platform/scripts/inneros_browser_ops_cli.py extract --url http://127.0.0.1:18091/ --profile ops_07029be4471d_qwen_browser --local-preview --loopback-port 18091 --extract-selector '#result'",
+      "output_contains_FORMOk": true,
+      "output_contains_arg_error": false,
+      "output_excerpt": "[{\"type\": \"text\", \"text\": \"{\\\"ok\\\": true, \\\"agent_id\\\": \\\"AG-55_BROWSER_OPS\\\", \\\"task\\\": \\\"fill_form\\\", \\\"url\\\": \\\"http://127.0.0.1:18091/\\\", \\\"profile\\\": \\\"ops_07029be4471d_qwen_browser\\\", \\\"at\\\": \\\"2026-12-22T19:35:11.720073+00:00\\\", \\\"dry_run\\\": false, \\\"url_guard\\\": {\\\"ok\\\": true, \\\"mode\\\": \\\"local_preview\\\", \\\"host\\\": \\\"127.0.0.1\\\", \\\"port\\\": 18091, \\\"loopback_ports\\\": [8088, 18091]}, \\\"filled\\\": [\\\"#name\\\", \\\"#email\\\"], \\\"evidence_file\\\": \\\"/home/rlopez/data/ralfia/browser_ops/evidence/20261222_193512_fill_form.json\\\"}\\n{\\\"ok\\\": true, \\\"agent_id\\\": \\\"AG-55_BROWSER_OPS\\\", \\\"task\\\": \\\"extract\\\", \\\"url\\\": \\\"http://127.0.0.1:18091/\\\", \\\"profile\\\": \\\"ops_07029be4471d_qwen_browser\\\", \\\"at\\\": \\\"2026-12-22T19:35:13.704591+00:00\\\", \\\"dry_run\\\": false, \\\"url_guard\\\": {\\\"ok\\\": true, \\\"mode\\\": \\\"local_preview\\\", \\\"host\\\": \\\"127.0.0.1\\\", \\\"port\\\": 18091, \\\"loopback_ports\\\": [8088, 18091]}, \\\"te"
+    },
+    {
+      "tool": "shell",
+      "status": "completed",
+      "command": "cd /home/rlopez/inneros/inneros_core/platform && PYTHONPATH=. venv/bin/python3 /home/rlopez/inneros/inneros_core/var/local_execution/worktrees/Rafa-Innerchispa__innerops-agentic-platform/cursor__ops-78b2bac33edd/platform/scripts/inneros_browser_ops_cli.py fill_form --url http://127.0.0.1:18091/ --profile ops_07029be4471d_qwen_browser --local-preview --loopback-port 18091 --values '{\"#name\":\"Rafael Qwen\",\"#email\":\"qwen@inneros.test\"}' && cd /home/rlopez/inneros/inneros_core/platform && PYTHONPATH=. venv/bin/python3 /home/rlopez/inneros/inneros_core/var/local_execution/worktrees/Rafa-Innerchispa__innerops-agentic-platform/cursor__ops-78b2bac33edd/platform/scripts/inneros_browser_ops_cli.py extract --url http://127.0.0.1:18091/ --profile ops_07029be4471d_qwen_browser --local-preview --loopback_loopback-port 18091 --extract-selector '#result'",
+      "output_contains_FORMOk": false,
+      "output_contains_arg_error": true,
+      "output_excerpt": "[{\"type\": \"text\", \"text\": \"{\\\"ok\\\": true, \\\"agent_id\\\": \\\"AG-55_BROWSER_OPS\\\", \\\"task\\\": \\\"fill_form\\\", \\\"url\\\": \\\"http://127.0.0.1:18091/\\\", \\\"profile\\\": \\\"ops_07029be4471d_qwen_browser\\\", \\\"at\\\": \\\"2026-12-22T19:34:37.502407+00:00\\\", \\\"dry_run\\\": false, \\\"url_guard\\\": {\\\"ok\\\": true, \\\"mode\\\": \\\"local_preview\\\", \\\"host\\\": \\\"127.0.0.1\\\", \\\"port\\\": 18091, \\\"loopback_ports\\\": [8088, 18091]}, \\\"filled\\\": [\\\"#name\\\", \\\"#email\\\"], \\\"evidence_file\\\": \\\"/home/rlopez/data/ralfia/browser_ops/evidence/20261222_193450_fill_form.json\\\"}\\nusage: inneros_browser_ops_cli.py [-h] [--url URL] [--profile PROFILE]\\n                                  [--values VALUES] [--selectors SELECTORS]\\n                                  [--extract-selector EXTRACT_SELECTOR]\\n                                  [--click-selector CLICK_SELECTOR]\\n                                  [--local-preview]\\n                        "
+    }
+  ],
+  "observations": {
+    "qwen_used_shell_tool": true,
+    "first_attempt_had_cli_typo": true,
+    "qwen_self_corrected_and_retried": true,
+    "successful_retry_filled_fields": [
+      "#name",
+      "#email"
+    ],
+    "successful_retry_extract_text": "FORM_OK | Rafael Qwen | qwen@inneros.test",
+    "final_assistant_text": "FORM_OK | Rafael Qwen | qwen@inneros.test",
+    "outcome": "succeeded"
+  },
+  "screenshot": {
+    "path": "outputs/evidence/p3_qwen_ag55_sandbox_form.png",
+    "note": "capturada con AG-55 tras el ciclo autónomo de Qwen usando el mismo perfil aislado"
+  },
+  "ok": true,
+  "scope": "Qwen dirigió autónomamente la ejecución de tareas AG-55 reales (fill_form + extract), cometió un error de sintaxis en la primera llamada, lo corrigió y verificó el resultado. El sandbox y el helper CLI fueron preparados por Codex; no es aún navegación abierta en Internet ni envío de formularios reales. Control humano visible/MFA/CAPTCHA pendientes.",
+  "verdict": "P3_PARCIAL_QWEN_DIRIGE_AG55_Y_SE_AUTOCORRIGE_OK"
+}
