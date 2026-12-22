@@ -69,7 +69,7 @@ echo "NOTE: no services are restarted by this script"
 # that actually start services on this node and on the AMD peer. Leaving it out
 # meant a config committed to main could never reach the host that needs it, so
 # containers kept running flags that existed only in someone's shell history.
-for directory in inneros_core_runtime scripts systemd deploy; do
+for directory in inneros_core_runtime scripts systemd deploy tests; do
   rsync -acni --exclude='.env' --exclude='venv/' --exclude='var/' \
     --exclude='__pycache__/' --exclude='*.pyc' \
     "$WS/$directory/" "$RT/$directory/"
@@ -81,8 +81,8 @@ fi
 
 # Fail safely before the first write when free storage cannot accommodate a
 # source+runtime backup. No storage pruning or global package install here.
-SOURCE_KB="$(du -sk "$WS/inneros_core_runtime" "$WS/scripts" "$WS/systemd" "$WS/deploy" | awk '{sum += $1} END {print sum+0}')"
-RUNTIME_KB="$(du -sk "$RT/inneros_core_runtime" "$RT/scripts" "$RT/systemd" "$RT/deploy" 2>/dev/null | awk '{sum += $1} END {print sum+0}')"
+SOURCE_KB="$(du -sk "$WS/inneros_core_runtime" "$WS/scripts" "$WS/systemd" "$WS/deploy" "$WS/tests" | awk '{sum += $1} END {print sum+0}')"
+RUNTIME_KB="$(du -sk "$RT/inneros_core_runtime" "$RT/scripts" "$RT/systemd" "$RT/deploy" "$RT/tests" 2>/dev/null | awk '{sum += $1} END {print sum+0}')"
 FREE_KB="$(df -Pk "$RT" | awk 'END {print $4+0}')"
 MIN_KB=$(( 1024 * 1024 ))
 NEEDED_KB=$(( (SOURCE_KB + RUNTIME_KB) * 2 + MIN_KB ))
@@ -97,15 +97,15 @@ ARCHIVE="$BACKUPS/runtime-before-$STAMP-$HEAD.tar.gz"
 tar -C "$RT" -czf "$ARCHIVE" \
   --exclude='.env' --exclude='venv' --exclude='var' \
   --exclude='__pycache__' --exclude='*.pyc' \
-  inneros_core_runtime scripts systemd deploy 2>/dev/null || \
+  inneros_core_runtime scripts systemd deploy tests 2>/dev/null || \
 tar -C "$RT" -czf "$ARCHIVE" \
   --exclude='.env' --exclude='venv' --exclude='var' \
   --exclude='__pycache__' --exclude='*.pyc' \
-  inneros_core_runtime scripts systemd
+  inneros_core_runtime scripts systemd tests
 test -s "$ARCHIVE" || { echo "BLOCKED: runtime backup empty" >&2; exit 7; }
 echo "BACKUP=$ARCHIVE"
 
-for directory in inneros_core_runtime scripts systemd deploy; do
+for directory in inneros_core_runtime scripts systemd deploy tests; do
   rsync -ac --exclude='.env' --exclude='venv/' --exclude='var/' \
     --exclude='__pycache__/' --exclude='*.pyc' \
     "$WS/$directory/" "$RT/$directory/" || {
