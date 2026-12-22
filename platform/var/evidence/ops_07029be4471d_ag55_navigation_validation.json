@@ -1,0 +1,44 @@
+{
+  "schema": "inneros.devstudio.ag55_browser_validation.v1",
+  "task_id": "ops_07029be4471d",
+  "recorded_at": "2026-12-22T19:32:15.598523+00:00",
+  "agent": "AG-55_BROWSER_OPS",
+  "runtime": "Playwright Chromium existente en Intel",
+  "sandbox": {
+    "url": "http://127.0.0.1:18091/",
+    "isolated_profile": "ops_07029be4471d_sandbox",
+    "loopback_guard": "local_preview loopback port18091",
+    "temporary_server_and_profile_removed_after_test": true
+  },
+  "steps": [
+    {
+      "task": "fill_form",
+      "ok": true,
+      "filled": [
+        "#name",
+        "#email"
+      ],
+      "evidence_file": "/home/rlopez/data/ralfia/browser_ops/evidence/20261222_193131_fill_form.json"
+    },
+    {
+      "task": "extract",
+      "ok": true,
+      "selector": "#result",
+      "text": "FORM_OK | Rafael InnerOS | rafael@inneros.test",
+      "evidence_file": "/home/rlopez/data/ralfia/browser_ops/evidence/20261222_193132_extract.json"
+    },
+    {
+      "task": "screenshot",
+      "ok": true,
+      "title": "InnerOS AG-55 Sandbox Form",
+      "screenshot": "outputs/evidence/p3_ag55_sandbox_form.png",
+      "evidence_file": "/home/rlopez/data/ralfia/browser_ops/evidence/20261222_193145_screenshot.json"
+    }
+  ],
+  "assertion": {
+    "form_filled_and_persisted_in_isolated_profile": true,
+    "observed": "FORM_OK | Rafael InnerOS | rafael@inneros.test"
+  },
+  "scope": "Demuestra reutilización real de AG-55/Chromium para navegar, rellenar dos campos y verificar el resultado en sandbox loopback con perfil aislado. No demuestra aún que Qwen dirija autónomamente el navegador, ni formulario real enviado, ni navegador visible/control humano MFA/CAPTCHA. Prueba C completa y control humano visible siguen pendientes.",
+  "verdict": "P3_PARCIAL_AG55_FORMULARIO_SANDBOX_OK; agente Qwen-navegador y control humano pendientes"
+}
