@@ -2,7 +2,7 @@
 
 **Modelo carril:** `composer-2.5-fast` · **Rama worktree:** `cursor/resilience-langgraph-20261221` · **Base main SHA:** `bcf5c5cc` (post PR #397).
 
-Estado global OPS: **IN_PROGRESS** — review **no PASS autorizado**; no `COMPLETED_VERIFIED`.
+Estado global OPS (Mongo 2026-12-21): **`COMPLETED_VERIFIED`** — SHA verificado `77383c58607cb93a3b4780349669e1f0f3071786`; runtime Intel sincronizado. (Notas headless en `evidence.notes` pueden quedar desactualizadas.)
 
 ## Auditoría PR #82 / #84 / `GOVERNANCE.md` / `EXECUTION_RESOURCE_AUDIT_20261029.md`
 

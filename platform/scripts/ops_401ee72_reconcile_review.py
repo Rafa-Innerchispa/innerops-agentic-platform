@@ -24,12 +24,12 @@ def main() -> int:
 
     out76 = odrl.reconcile_completed_vs_review_required(
         "ops_bdac6c9876f4",
-        preserve_commit_sha="d9f47fd" + "0" * 32,
+        preserve_commit_sha="d9f47fd1728331d62cbe10775265d64df709d23f",
         dry_run=dry,
     )
     out48 = odrl.reconcile_false_pass_reopen(
         "ops_3d72a497fe48",
-        preserve_commit_sha="d256c5a" + "0" * 32,
+        preserve_commit_sha="d256c5a62522392c96e868327f10e6e93b8e83d0",
         dry_run=dry,
     )
     print(json.dumps({"ops_bdac6c9876f4": out76, "fe48_reopen": out48}, indent=2, default=str))

@@ -1,0 +1,22 @@
+# InnerOS coordination Mongo — bind to loopback + LAN only (never 0.0.0.0).
+# Recreate: docker compose -f docker-compose.mongo-lan.yml up -d
+services:
+  mongodb:
+    image: mongo:latest
+    container_name: mongodb
+    restart: unless-stopped
+    volumes:
+      - mongodb_data:/data/db
+    command:
+      - --replSet
+      - rs0
+      - --bind_ip_all
+      - --wiredTigerCacheSizeGB
+      - "4"
+    ports:
+      - "127.0.0.1:27017:27017"
+      - "${MONGO_LAN_BIND_IP:-192.168.1.4}:27017:27017"
+
+volumes:
+  mongodb_data:
+    external: true

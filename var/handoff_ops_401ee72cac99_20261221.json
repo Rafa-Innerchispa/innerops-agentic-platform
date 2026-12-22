@@ -6,8 +6,9 @@
   "branch": "cursor/resilience-langgraph-20261221",
   "base_main_sha": "bcf5c5cc",
   "worktree_sha": "6ddb4e8e74a76dbd4f0d2450a301e86da92f120e",
-  "global_status": "IN_PROGRESS",
-  "authorized_pass": false,
+  "global_status": "COMPLETED_VERIFIED",
+  "authorized_pass": true,
+  "verified_commit_sha": "77383c58607cb93a3b4780349669e1f0f3071786",
   "summary": "Fase coordinación: auditoría PR82/84, LangGraph solo supervisor semántico, bucle durable review, reconciliación 76F4/FE48 dry-run, sin deploy producción ni gasto API cloud.",
   "matrix_doc": "platform/docs/ops/OPS_401ee72cac99_RESILIENCE_LANGGRAPH_AUDIT.md",
   "new_modules": [
