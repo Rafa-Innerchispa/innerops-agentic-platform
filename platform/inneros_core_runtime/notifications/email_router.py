@@ -7,6 +7,7 @@ confirmados en Mongo (ralfia_email_routing_learned).
 from __future__ import annotations
 
 import json
+import os
 import re
 from datetime import datetime, timezone
 from typing import Any
@@ -15,6 +16,63 @@ from raphiia_openai import mongo_store
 
 ACTIONS_COL = "ralfia_email_actions"
 LEARNED_COL = "ralfia_email_routing_learned"
+
+
+def notify_email_owner_ntfy(
+    doc: dict[str, Any],
+    analysis: dict[str, Any],
+    routing: dict[str, Any],
+    *,
+    task_id: str | None = None,
+) -> dict[str, Any]:
+    """Push ntfy al owner cuando el correo es urgente u oportunidad (hackathon, high, human routing)."""
+    if os.getenv("NOTIFY_EMAIL_OWNER_NTFY", "1").strip().lower() not in {"1", "true", "yes", "on"}:
+        return {"ok": False, "skipped": "NOTIFY_EMAIL_OWNER_NTFY=0"}
+    priority = str(routing.get("priority") or analysis.get("priority") or "normal").lower()
+    subject = str(doc.get("subject") or "(sin asunto)")[:200]
+    from_addr = str(doc.get("from_addr") or "")[:120]
+    module = str(routing.get("module") or "")
+    agent_id = str(routing.get("agent_id") or "")
+    blob = f"{subject} {module}".lower()
+    noteworthy = (
+        priority in {"high", "critical", "urgent"}
+        or routing.get("needs_human_routing")
+        or "hackathon" in blob
+        or "devpost" in blob
+        or analysis.get("category") in {"hackathon", "funding", "incident", "security"}
+    )
+    if not noteworthy:
+        return {"ok": False, "skipped": "not_noteworthy", "priority": priority}
+
+    from inneros_core_runtime.notifications import inneros_ntfy_client as ntfy
+    from inneros_core_runtime.owner_push_tokens import public_base_url
+
+    if priority in {"high", "critical", "urgent"} or routing.get("needs_human_routing"):
+        title = "InnerOS · Correo urgente"
+        pri = "max"
+        tags = ["mailbox", "rotating_light"]
+    else:
+        title = "InnerOS · Oportunidad correo"
+        pri = "high"
+        tags = ["mailbox", "sparkles"]
+
+    lines = [
+        subject,
+        f"De: {from_addr}",
+        f"Módulo: {module or '?'} · {agent_id}",
+        str(routing.get("next_step") or "")[:400],
+    ]
+    if task_id:
+        lines.append(f"OPS: {task_id}")
+    mail_id = str(doc.get("mail_id") or "")
+    click = f"{public_base_url()}/owner-ops/?q={mail_id}" if mail_id else ""
+    return ntfy.publish(
+        "\n".join(x for x in lines if x),
+        title=title,
+        priority=pri,
+        tags=tags,
+        click=click,
+    )
 
 # category → agente, módulo, assignee ops, si crear tarea automática
 CATEGORY_ROUTES: dict[str, dict[str, Any]] = {
@@ -403,6 +461,13 @@ def apply_routing(
         except Exception as exc:
             task_result = {"ok": False, "error": str(exc)[:180]}
 
+    task_id = None
+    if isinstance(task_result, dict) and task_result.get("task_id"):
+        task_id = str(task_result["task_id"])
+    elif action.get("task_id"):
+        task_id = str(action.get("task_id"))
+    ntfy_out = notify_email_owner_ntfy(doc, analysis, routing, task_id=task_id)
+
     return {
         "ok": True,
         "action_id": str(action_oid) if action_oid else None,
@@ -410,6 +475,7 @@ def apply_routing(
         "agent_id": routing.get("agent_id"),
         "module": routing.get("module"),
         "task": task_result,
+        "owner_ntfy": ntfy_out,
     }
 
 

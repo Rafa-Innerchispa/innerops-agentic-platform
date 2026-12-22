@@ -88,9 +88,14 @@ def main() -> int:
         )
         report["task_id"] = tid
         report["notify"] = notify
+        push = notify.get("inneros_push") if isinstance(notify.get("inneros_push"), dict) else {}
+        ntfy_out = push.get("ntfy") if isinstance(push.get("ntfy"), dict) else notify.get("result") or {}
+        report["ntfy_ok"] = bool(ntfy_out.get("ok")) or bool(ntfy_out.get("id"))
         tg_out = notify.get("telegram") or {}
         report["ok"] = bool(notify.get("ok")) and (
-            bool(tg_out.get("ok")) or "telegram" in str(notify.get("delivery_mode") or "")
+            report["ntfy_ok"]
+            or bool(tg_out.get("ok"))
+            or "inneros_ntfy" in str(notify.get("delivery_mode") or "")
         )
     out_dir = REPO / "var"
     out_dir.mkdir(parents=True, exist_ok=True)
