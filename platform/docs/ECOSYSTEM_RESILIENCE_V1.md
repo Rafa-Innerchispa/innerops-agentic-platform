@@ -9,6 +9,8 @@ Objetivo: si un componente falla (ntfy, Temporal, timer, runtime desactualizado)
 | **Código canónico** | GitHub `main` |
 | **Runtime Intel** | `sync_platform_fleet_from_main.sh` (timer `inneros-platform-fleet-sync`) |
 | **Espacio AMD** | rsync desde Intel si el peer responde; si no, modo degradado solo Intel |
+| **Paridad código** | Tras rsync, `sync_platform_fleet_from_main.sh` escribe `.runtime_git_sha` en ambos nodos y falla si AMD ≠ Intel |
+| **Forja GitLab** | Timer solo en **Intel** (`ensure_repo_forge_timers.sh`); AMD recibe el mismo `platform/` por rsync, sin tick duplicado |
 | **OPS** | AG-61 remediación + drainer · AG-62 revisor · `inneros_coordination_cycle` |
 | **Owner visible** | ntfy `:2586` → fallback Telegram si ntfy falla · PWA `inneros-owner-push` |
 | **Autoreparación** | `inneros-ecosystem-self-heal.timer` (cada 3 min): dirs ntfy, probe POST, audit timers críticos |

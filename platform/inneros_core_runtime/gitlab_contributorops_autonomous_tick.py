@@ -63,6 +63,13 @@ def run_autonomous_tick(*, poll_email: bool = True, watch_gitlab: bool = True) -
             out["steps"]["gmail"] = {"ok": False, "error": str(exc)[:200]}
 
     try:
+        from inneros_core_runtime import gitlab_contributorops_opportunity_scout as scout
+
+        out["steps"]["opportunity_scout"] = scout.capture_opportunities(limit=15)
+    except Exception as exc:
+        out["steps"]["opportunity_scout"] = {"ok": False, "error": str(exc)[:200]}
+
+    try:
         from inneros_core_runtime import gitlab_contributorops_manifest_sync as ms
 
         out["steps"]["manifest_sync"] = ms.sync_manifest_from_email_and_api(limit=20)
@@ -137,6 +144,11 @@ def run_autonomous_tick(*, poll_email: bool = True, watch_gitlab: bool = True) -
         if align.get("origin_main_sha"):
             tag = "alineados" if align.get("aligned") else "main distinto"
             lines.append(f"• main innerops: {tag} ({str(align.get('origin_main_sha'))[:12]}…)")
+        scout = out.get("steps", {}).get("opportunity_scout") or {}
+        if isinstance(scout, dict) and scout.get("queued"):
+            lines.append(f"• scout: {len(scout.get('queued') or [])} issue(s) encoladas")
+        if isinstance(scout, dict) and scout.get("started"):
+            lines.append(f"• scout: {len(scout.get('started') or [])} bootstrap(s) lanzados")
         for step_name, step in out.get("steps", {}).items():
             if step_name in {"forge_status", "main_github_gitlab"}:
                 continue

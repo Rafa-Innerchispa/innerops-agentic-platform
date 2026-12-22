@@ -97,3 +97,34 @@ local_exec_acquire_lock → local_exec_prepare_repo → local_exec_create_worktr
 | `repo_not_allowlisted` / `repo_owner_not_allowlisted` | Repo lógico no mapeado | Usar `gitlab-org/gitlab` o `gitlab-community/gitlab-org/gitlab` |
 | `upstream_push_forbidden` | Intento de push a upstream | Push solo a `origin` (fork) |
 | `duplicate_work_on_issue` | MR abierto del autor en el issue | Reusar rama/MR existente |
+
+## Fase 1 — Captura de oportunidades (scout)
+
+Módulo: `gitlab_contributorops_opportunity_scout.capture_opportunities`.
+
+1. Lista issues abiertos en `gitlab-org/gitlab` (`GITLAB_CONTRIBUTOROPS_SCOUT_SEARCH` / `SCOUT_LABELS`).
+2. Filtra: sin MR ajeno abierto (`issue_competition_check`) ni MR propio duplicado.
+3. Añade a `contributions.json` con `phase: queued`, `source: scout`.
+4. Si `GITLAB_CONTRIBUTOROPS_SCOUT_AUTO_START=1`, arranca **hasta** `SCOUT_AUTO_START_MAX` issues con `bootstrap_quick_win_issue`.
+
+Handbook Notion: `docs/GITLAB_CONTRIBUTOROPS_AGENT_NOTION_20261222.md` → `python3 platform/scripts/push_gitlab_contributorops_notion.py`.
+
+## Tick autónomo (Intel, cada ~15 min)
+
+**Unit:** `inneros-gitlab-contributorops-autonomous.timer` → `repo_forge_dual` (`gitlab_contributorops_autonomous_tick.py`).
+
+**Sí hace siempre (mientras el timer esté activo y vault GitLab/Gmail responda):**
+
+- Estado forja GitHub + GitLab + digest ntfy (sin pedir aprobación).
+- Sincronía manifiesto `contributions.json`, correo, `watch-once` sobre MRs/issues del manifiesto.
+- Reparación automática de MRs **ya tuyos** cuando el watch marca `auto_action=repair` (ramas `chatgpt/*`, `codex/*`, …) vía Dev Swarm.
+- Comentario re-review cuando CI vuelve a verde (`GITLAB_CONTRIBUTOROPS_AUTO_REREVIEW`).
+
+**No hace:**
+
+- No vacía la cola general de `ops_*` de InnerOS (311+ tareas); eso es AG-61/62, Cursor, Codex, etc.
+- No abre issues upstream al azar: solo issues en manifiesto / email / eventos GitLab ya vinculados.
+- No crea proyectos vacíos en GitLab salvo `REPO_FORGE_CREATE_GITLAB_PROJECTS=1`.
+- No empuja `main` a GitLab salvo `REPO_FORGE_AUTO_PUSH_MAIN=1` (riesgo; default off).
+
+**AMD:** recibe el mismo código `platform/` por fleet rsync; el tick corre **solo en Intel** para no duplicar ntfy ni Gmail.

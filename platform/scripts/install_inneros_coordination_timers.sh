@@ -24,6 +24,10 @@ UNITS=(
   inneros-execution-resource-audit.timer
   inneros-platform-fleet-sync.service
   inneros-platform-fleet-sync.timer
+  inneros-gitlab-contributorops-autonomous.service
+  inneros-gitlab-contributorops-autonomous.timer
+  inneros-repo-gitlab-sync.service
+  inneros-repo-gitlab-sync.timer
   inneros-ecosystem-self-heal.service
   inneros-ecosystem-self-heal.timer
   inneros-cloud-continuity-export.service
@@ -60,7 +64,6 @@ TIMERS=(
   inneros-cursor-inbox-consumer.timer
   inneros-coordination-cycle.timer
   inneros-execution-resource-audit.timer
-  inneros-platform-fleet-sync.timer
   inneros-ecosystem-self-heal.timer
   inneros-cloud-continuity-export.timer
   inneros-ops-remediation.timer
@@ -83,6 +86,17 @@ for t in "${TIMERS[@]}"; do
   systemctl --user restart "$t" 2>/dev/null || true
   echo "enabled $t"
 done
+
+# Intel-primary: fleet pull + repo forja (evitar doble tick en AMD)
+if hostname 2>/dev/null | grep -qi amd || [[ "${INNEROS_NODE_ROLE:-}" == "amd" ]]; then
+  echo "skip intel-primary timers on amd"
+  systemctl --user disable --now inneros-platform-fleet-sync.timer 2>/dev/null || true
+  systemctl --user disable --now inneros-gitlab-contributorops-autonomous.timer 2>/dev/null || true
+  systemctl --user disable --now inneros-repo-gitlab-sync.timer 2>/dev/null || true
+else
+  systemctl --user enable --now inneros-platform-fleet-sync.timer
+  bash "$ROOT/scripts/ensure_repo_forge_timers.sh" || true
+fi
 
 if systemctl --user cat ralfia-external-repair-agent.service >/dev/null 2>&1; then
   systemctl --user enable --now ralfia-external-repair-agent.service || true

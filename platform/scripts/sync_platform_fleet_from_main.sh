@@ -35,6 +35,12 @@ if ssh -o BatchMode=yes -o ConnectTimeout=8 "$AMD" "exit 0" 2>/dev/null; then
   echo "FLEET_RSYNC → ${AMD}:${PLATFORM}"
   rsync -az "${RSYNC_EX[@]}" "$PLATFORM/" "${AMD}:${PLATFORM}/"
   ssh -o BatchMode=yes "$AMD" "printf '%s\n' '$HEAD' > '${PLATFORM}/.runtime_git_sha'"
+  AMD_SHA="$(ssh -o BatchMode=yes "$AMD" "cat '${PLATFORM}/.runtime_git_sha' 2>/dev/null" || true)"
+  if [[ -n "$AMD_SHA" && "$AMD_SHA" != "$HEAD" ]]; then
+    echo "FLEET_AMD_SHA_MISMATCH intel=$HEAD amd=$AMD_SHA" >&2
+    exit 6
+  fi
+  echo "FLEET_AMD_SHA_OK $HEAD"
 else
   echo "FLEET_AMD_SKIP peer unreachable (Intel-only degrade mode; runtime SHA still pinned on Intel)"
 fi
@@ -45,6 +51,7 @@ if [[ "$RUN_MIRROR" == "1" ]]; then
 else
   export INNEROS_NODE_ROLE=intel
   "$PLATFORM/scripts/ensure_systemd_user_units.sh" >/dev/null
+  bash "$PLATFORM/scripts/ensure_repo_forge_timers.sh" >/dev/null || true
   "$PLATFORM/scripts/apply_canonical_temporal_worker.sh" >/dev/null
   systemctl --user enable --now inneros-telegram-ops-poll.service 2>/dev/null || true
   "$PLATFORM/venv/bin/python3" "$PLATFORM/scripts/refresh_mcp_profile.py"

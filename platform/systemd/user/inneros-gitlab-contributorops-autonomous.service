@@ -8,6 +8,9 @@ WorkingDirectory=/home/rlopez/inneros/inneros_core/platform
 Environment=PYTHONPATH=/home/rlopez/inneros/inneros_core/platform
 Environment=CONTRIBUTOROPS_INNEROS_BRIDGE=1
 Environment=GITLAB_CONTRIBUTOROPS_AUTOPILOT=1
+Environment=GITLAB_CONTRIBUTOROPS_SCOUT=1
+Environment=GITLAB_CONTRIBUTOROPS_SCOUT_AUTO_START=1
+Environment=GITLAB_CONTRIBUTOROPS_SCOUT_AUTO_START_MAX=1
 Environment=CONTRIBUTOROPS_EMAIL_INGRESS=1
 EnvironmentFile=-/home/rlopez/inneros/inneros_core/platform/.env
 ExecStart=/home/rlopez/inneros/inneros_core/platform/venv/bin/python3 /home/rlopez/inneros/inneros_core/platform/scripts/gitlab_contributorops_autonomous_tick.py

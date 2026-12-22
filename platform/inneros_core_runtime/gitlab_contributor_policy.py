@@ -240,6 +240,65 @@ def issue_work_duplicate_check(project: str, issue_iid: int, *, author_username:
     }
 
 
+_BOT_AUTHORS = frozenset({"ghost", "gitlab-bot", "groupbot", "support-bot"})
+
+
+def issue_competition_check(
+    project: str,
+    issue_iid: int,
+    *,
+    author_username: str = "rafagye",
+) -> dict[str, Any]:
+    """True when another contributor likely owns the issue (open MR or assignee)."""
+    from inneros_core_runtime import local_gitlab_plane as gl
+
+    if project != UPSTREAM_PROJECT:
+        return {"ok": False, "error": "project_not_supported", "project": project}
+
+    issue = gl.get_issue(project, int(issue_iid))
+    if not issue.get("ok"):
+        return issue
+
+    body = issue.get("issue") or {}
+    assignees = [str(a.get("username") or "") for a in (body.get("assignees") or []) if isinstance(a, dict)]
+    blocked_assignee = bool(assignees and author_username not in assignees)
+
+    related = gl._request(
+        "GET",
+        f"/projects/{gl.project_api_path(project)}/issues/{int(issue_iid)}/related_merge_requests",
+    )
+    related_rows = related.get("data") if related.get("ok") and isinstance(related.get("data"), list) else []
+    foreign_open: list[dict[str, Any]] = []
+    for mr in related_rows:
+        if not isinstance(mr, dict) or mr.get("state") != "opened":
+            continue
+        author = str((mr.get("author") or {}).get("username") or "").lower()
+        if author in _BOT_AUTHORS:
+            continue
+        if author and author != author_username.lower():
+            foreign_open.append(
+                {
+                    "iid": mr.get("iid"),
+                    "author": author,
+                    "web_url": mr.get("web_url"),
+                    "source_branch": mr.get("source_branch"),
+                }
+            )
+
+    contested = bool(blocked_assignee or foreign_open)
+    return {
+        "ok": True,
+        "project": project,
+        "issue_iid": int(issue_iid),
+        "author_username": author_username,
+        "assignees": assignees,
+        "blocked_assignee": blocked_assignee,
+        "foreign_open_mrs": foreign_open,
+        "contested": contested,
+        "safe_to_claim": not contested,
+    }
+
+
 def contributorops_preflight(
     *,
     issue_iid: int | None = None,
