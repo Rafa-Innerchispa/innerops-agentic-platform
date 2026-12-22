@@ -1,0 +1,151 @@
+{
+  "schema": "inneros.devstudio.creatorcore_capabilities_validation.v1",
+  "task_id": "ops_07029be4471d",
+  "recorded_at": "2026-12-22T19:40:14.614773+00:00",
+  "studio": {
+    "url_local": "http://127.0.0.1:8767",
+    "public_link": "https://studio-privado.creatorcore.ai",
+    "service_ok": true,
+    "review_mode": "private_only",
+    "publish_allowed": false,
+    "renderer_ready": true,
+    "voice_engines": {
+      "qwen3_tts": true,
+      "chatterbox": true,
+      "xtts_v2": true,
+      "kokoro": true,
+      "piper": true
+    },
+    "comfyui": {
+      "ok": true,
+      "checkpoint": "RealVisXL_V5.0_fp16.safetensors",
+      "installed_models": [
+        "RealVisXL_V5.0_fp16.safetensors",
+        "sd_xl_turbo_1.0_fp16.safetensors"
+      ],
+      "gpu": "cuda:0 NVIDIA GeForce RTX 3060 : cudaMallocAsync",
+      "vram_total_gb": 11.63,
+      "vram_free_gb": 0.65,
+      "active_jobs": 0,
+      "queued_jobs": 0
+    }
+  },
+  "seven_capabilities": {
+    "storyboard": {
+      "ok": true,
+      "existing_storyboards": 5,
+      "source": "GET /api/storyboards",
+      "execution": "read-only inventory"
+    },
+    "animation_3d": {
+      "ok": true,
+      "templates": [
+        "earth_orbit_network",
+        "decentralized_network",
+        "neural_tokens",
+        "data_architecture",
+        "alife_ecosystem"
+      ],
+      "director_templates_3d": [
+        "earth_orbit_network",
+        "decentralized_network",
+        "neural_tokens",
+        "data_architecture",
+        "alife_ecosystem"
+      ],
+      "source": "GET /api/animations/templates + /api/director/capabilities"
+    },
+    "gpu_profile": {
+      "ok": true,
+      "active_profile": "automatic",
+      "locked": false,
+      "supported_profiles": [
+        "ai_inference",
+        "image_production",
+        "video_production",
+        "hybrid_light",
+        "automatic"
+      ],
+      "intel_vram_free_gb": 0.65,
+      "amd_vllm_ok": true,
+      "note": "GET only; no GPU profile change executed"
+    },
+    "storage": {
+      "ok": true,
+      "preflight_1gb_ok": true,
+      "creatorcore_dirs": [
+        "models",
+        "projects",
+        "assets",
+        "audio",
+        "images",
+        "video",
+        "renders",
+        "cache",
+        "exports",
+        "archive",
+        "manifests"
+      ],
+      "source": "GET /api/storage/inventory"
+    },
+    "documentary": {
+      "ok": true,
+      "stages": 15,
+      "projects": 1,
+      "source": "GET /api/documentaries"
+    },
+    "voice_compare": {
+      "ok": true,
+      "samples": 6,
+      "engines_ready": {
+        "qwen3_tts": true,
+        "chatterbox": true,
+        "xtts_v2": true,
+        "kokoro": true,
+        "piper": true
+      },
+      "default_voice": "kokoro:em_santa",
+      "source": "GET /api/voice/compare"
+    },
+    "assets": {
+      "ok": true,
+      "brands": [
+        "innerchispa_labs",
+        "innerchispa",
+        "innerspark",
+        "pc_doctor",
+        "inneros_evolution",
+        "inneros_buildings",
+        "inneros_mycelium",
+        "creatorcore"
+      ],
+      "styles": [
+        "cinematic_tech_doc",
+        "deep_blue_cyan_amber",
+        "editorial_laboratory",
+        "data_center_realism",
+        "artificial_life_microscopy"
+      ],
+      "source": "GET /api/assets"
+    }
+  },
+  "other_live_checks": {
+    "motion_capabilities": {
+      "ok": false,
+      "error": "[Errno 111] Connection refused",
+      "node": "amd-1.5",
+      "modes": [
+        "t2v",
+        "i2v"
+      ],
+      "note": "AMD ComfyUI/LTX no disponible en este momento; no se forzó GPU"
+    },
+    "dev_models": {
+      "ok": true,
+      "default_provider": "qwen_amd_local",
+      "models_count": 9
+    }
+  },
+  "mcp_note": "Las siete capacidades se comprobaron contra la API viva del CreatorCore Local Studio existente. No se modificó GPU, ComfyUI, vLLM ni modelos. No se generó todavía asset pesado ni se modificó producción.",
+  "verdict": "P4_PARCIAL_CAPACIDADES_CREATORCORE_INVENTARIADAS_Y_RESPONDEN; generación de asset y uso en app de prueba pendientes"
+}
