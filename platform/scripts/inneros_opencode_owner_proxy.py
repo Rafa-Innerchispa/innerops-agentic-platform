@@ -429,6 +429,13 @@ async def _proxy_http(request: web.Request, sess: dict[str, Any]) -> web.StreamR
 
 async def handle_all(request: web.Request) -> web.StreamResponse:
     path = request.path
+    if path in {"/panel", "/panel/"} and request.method in {"GET", "HEAD"}:
+        try:
+            from inneros_launchpad import render as _render_launchpad
+            return web.Response(body=_render_launchpad(), content_type="text/html", charset="utf-8", headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
+        except Exception as exc:
+            LOG.error("launchpad_render_failed error=%s", type(exc).__name__)
+            return web.Response(status=503, text="Panel temporalmente no disponible")
     is_ws = request.headers.get("Upgrade", "").lower() == "websocket"
     sess = _get_session(request)
     if not sess:
