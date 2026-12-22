@@ -36,4 +36,4 @@ PYTHONPATH=. venv/bin/python3 scripts/studio_live_smoke.py
 PYTHONPATH=. venv/bin/python3 scripts/studio_live_smoke.py "Brief de diseño para documental InnerOS"
 ```
 
-Notion doc_id: **`inneros_local_design_studio_v5_20261221`** (sync vía `scripts/push_all_coordination_notion.py`).
+Notion doc_id: **`inneros_local_design_studio_v5_20261221`** · https://app.notion.com/p/Local-Design-Studio-V5-studio-design_pack-v1-43ecb2deeb0f81d99b54c68bc0993441 (sync: `scripts/push_studio_v5_notion.py`).
