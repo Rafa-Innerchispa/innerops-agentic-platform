@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily GitHub→GitLab repo sovereignty sync
+
+[Timer]
+OnCalendar=*-*-* 04:15:00
+RandomizedDelaySec=20min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

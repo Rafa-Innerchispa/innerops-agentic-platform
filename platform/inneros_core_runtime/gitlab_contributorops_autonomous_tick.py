@@ -87,6 +87,40 @@ def run_autonomous_tick(*, poll_email: bool = True, watch_gitlab: bool = True) -
         else:
             out["steps"]["watch_once"] = {"ok": False, "stderr": (proc.stderr or "")[:500]}
 
+    try:
+        from inneros_core_runtime import local_gitlab_plane as gl
+
+        out["steps"]["gitlab_mirror_inventory"] = gl.prepare_github_mirrors(
+            namespace="rafagye",
+            create_missing=False,
+            configure_remotes=True,
+            push=False,
+            dry_run=False,
+        )
+    except Exception as exc:
+        out["steps"]["gitlab_mirror_inventory"] = {"ok": False, "error": str(exc)[:200]}
+
+    try:
+        from inneros_core_runtime import gitlab_contributorops_notify as gl_notify
+
+        lines = ["GitLab ContributorOps — ciclo autónomo"]
+        for step_name, step in out.get("steps", {}).items():
+            if not isinstance(step, dict):
+                continue
+            ok = step.get("ok", step.get("skipped") is not None)
+            lines.append(f"• {step_name}: {'ok' if ok else 'revisar'}")
+        wo = out.get("steps", {}).get("watch_once") or {}
+        if isinstance(wo, dict) and wo.get("events_seen"):
+            lines.append(f"• MR/eventos vistos: {wo.get('events_seen')}")
+        digest = gl_notify.deliver_owner_message(
+            "\n".join(lines)[:3500],
+            severity="S3",
+            dedupe_key=f"contribops-tick:{int(__import__('time').time()) // 900}",
+        )
+        out["owner_notify"] = digest
+    except Exception as exc:
+        out["owner_notify"] = {"ok": False, "error": str(exc)[:200]}
+
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     (STATE_DIR / "last-autonomous-tick.json").write_text(json.dumps(out, indent=2, default=str), encoding="utf-8")
     out["ok"] = all(

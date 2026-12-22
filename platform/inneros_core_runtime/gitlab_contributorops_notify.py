@@ -8,6 +8,35 @@ from typing import Any
 OWNER_EMAIL = os.environ.get("RALFIA_OWNER_ALERT_EMAIL", "rafagye@gmail.com").strip()
 
 
+def _ntfy_enabled() -> bool:
+    return os.environ.get("GITLAB_CONTRIBUTOROPS_NTFY", "1").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def deliver_owner_ntfy(message: str, *, severity: str = "S2", dedupe_key: str | None = None) -> dict[str, Any]:
+    """Mismo canal que OPS GitHub (ntfy → PWA/Alexa lifecycle opcional)."""
+    text = (message or "").strip()
+    if not text or not _ntfy_enabled():
+        return {"ok": False, "skipped": "ntfy_off_or_empty"}
+    try:
+        from inneros_core_runtime.notifications import inneros_ntfy_client as ntfy
+
+        if not ntfy.configured():
+            return {"ok": False, "skipped": "ntfy_not_configured"}
+        prio = "max" if severity.upper() in {"S0", "S1", "AUTH"} else "high" if severity.upper() == "S2" else "default"
+        title = f"GitLab · {severity}"
+        out = ntfy.publish(
+            text[:3800],
+            title=title,
+            tags=["gitlab", "gear"],
+            priority=prio,
+            click=os.environ.get("GITLAB_CONTRIBUTOROPS_NTFY_CLICK", "https://gitlab.com/rafagye"),
+            extras={"channel": "gitlab_contributorops", "dedupe_key": dedupe_key or ""},
+        )
+        return out
+    except Exception as exc:
+        return {"ok": False, "error": type(exc).__name__}
+
+
 def deliver_owner_message(message: str, *, severity: str = "S2", dedupe_key: str | None = None) -> dict[str, Any]:
     """Intenta WhatsApp (primary→amd); si falla, correo SMTP vía email_accounts."""
     text = (message or "").strip()
@@ -15,6 +44,10 @@ def deliver_owner_message(message: str, *, severity: str = "S2", dedupe_key: str
         return {"ok": False, "error": "empty_message"}
 
     channels: dict[str, Any] = {}
+    ntfy_out = deliver_owner_ntfy(text, severity=severity, dedupe_key=dedupe_key)
+    channels["inneros_ntfy"] = ntfy_out
+    if ntfy_out.get("ok"):
+        return {"ok": True, "channel": "inneros_ntfy", "ntfy": ntfy_out}
     try:
         from raphiia_openai.notifications.evolution_client import send_alert_whatsapp
 
