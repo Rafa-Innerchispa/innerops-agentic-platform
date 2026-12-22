@@ -1,0 +1,127 @@
+{
+  "schema": "inneros.portal.general_home_validation.v1",
+  "task_id": "ops_07029be4471d",
+  "recorded_at": "2026-12-22T20:46:01.090306+00:00",
+  "url": "https://inneros.creatorcore.ai",
+  "implementation": {
+    "service": "ralfia-portal.service :2002 actualizado en producción autorizada",
+    "root": "nuevo home minimalista orientado a tareas",
+    "classic": "/clasico panel antiguo completo solo admin",
+    "auth_fix": "login acepta hashes scrypt canónicos y SHA-256 legacy con auto-upgrade; registro nuevo usa scrypt; cookie HttpOnly SameSite=Lax",
+    "catalog": "home_catalog.py filtra secciones server-side por rol"
+  },
+  "role_matrix": {
+    "admin": {
+      "level": "admin",
+      "items": 14,
+      "sections": [
+        "create",
+        "work",
+        "servers",
+        "ecosystem"
+      ],
+      "classic": [
+        200,
+        true
+      ]
+    },
+    "tech": {
+      "level": "tech",
+      "items": 11,
+      "sections": [
+        "create",
+        "work",
+        "ecosystem"
+      ],
+      "classic": [
+        303,
+        false
+      ]
+    },
+    "user": {
+      "level": "user",
+      "items": 9,
+      "sections": [
+        "create",
+        "work",
+        "ecosystem"
+      ],
+      "classic": [
+        303,
+        false
+      ]
+    },
+    "viewer": {
+      "level": "viewer",
+      "items": 3,
+      "sections": [
+        "ecosystem"
+      ],
+      "classic": [
+        303,
+        false
+      ]
+    }
+  },
+  "browser_admin": {
+    "title": "Inicio · InnerOS",
+    "cards": 14,
+    "sections": [
+      "Crear",
+      "Trabajar con IA",
+      "Servidores y administración",
+      "Ecosistema"
+    ],
+    "classic_status": 200,
+    "classic_title": "Ralphi IA — Control Center",
+    "screenshot": "outputs/evidence/p9_home_general_admin.png",
+    "classic_screenshot": "outputs/evidence/p9_portal_clasico_admin.png"
+  },
+  "published_review": {
+    "verified_public": [
+      {
+        "name": "InnerOS Development Studio",
+        "url": "https://devstudio.pcdoctor.ai",
+        "role": "user+/tech"
+      },
+      {
+        "name": "Asistente InnerOS",
+        "url": "https://devstudio.pcdoctor.ai/panel",
+        "role": "user+"
+      },
+      {
+        "name": "CreatorCore Studio/Editor/Web Builder",
+        "url": "https://studio-privado.creatorcore.ai / editor-privado / web-privado",
+        "role": "user+"
+      },
+      {
+        "name": "Archivos",
+        "url": "https://archivos.pcdoctor.ai",
+        "role": "user+"
+      },
+      {
+        "name": "Infrastructure Guardian",
+        "url": "https://guardian.creatorcore.ai",
+        "role": "admin"
+      },
+      {
+        "name": "Ralfi MCP",
+        "url": "https://mcp.pcdoctor.ai",
+        "role": "admin/avanzado"
+      },
+      {
+        "name": "InnerChispa/Lab/CreatorCore",
+        "url": "públicas",
+        "role": "viewer+"
+      }
+    ],
+    "not_published_in_main_menu": [
+      "guardian.pcdoctor.ai y inneros-act3.creatorcore.ai: 502 al revisar",
+      "meta-guardian.pcdoctor.ai: challenge/403 desde cliente automático",
+      "servicios internos de puertos 5173/8100/9090/cockpit/portainer/mongodb/postgres: no exponer en menú general; quedan en panel clásico admin o acceso interno",
+      "cualquier servicio no verificado"
+    ]
+  },
+  "cleanup": "4 cuentas temporales y sesiones eliminadas",
+  "verdict": "HOME_GENERAL_ROLE_AWARE_OPERATIVO; panel clásico preservado solo admin"
+}
