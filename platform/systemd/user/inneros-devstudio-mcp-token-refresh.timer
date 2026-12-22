@@ -1,0 +1,11 @@
+[Unit]
+Description=InnerOS DevStudio MCP OAuth renewal schedule (every 6h, only within 24h of expiry)
+
+[Timer]
+OnBootSec=5min
+OnCalendar=*-*-* 00,06,12,18:17:00 UTC
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

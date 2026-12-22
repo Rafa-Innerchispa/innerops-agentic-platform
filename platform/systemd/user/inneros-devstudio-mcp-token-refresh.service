@@ -1,0 +1,11 @@
+[Unit]
+Description=InnerOS DevStudio MCP OAuth renewal (refresh token -> OpenCode env + controlled restart)
+After=network-online.target inneros-opencode-intel.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=PYTHONPATH=/home/rlopez/inneros/inneros_core/platform
+Environment=INNEROS_DEVSTUDIO_OAUTH_STATE=/home/rlopez/.config/inneros/devstudio-mcp-oauth.json
+Environment=INNEROS_OPENCODE_ENV=/home/rlopez/data/ralfia/secrets/inneros-opencode.env
+ExecStart=/home/rlopez/inneros/inneros_core/platform/venv/bin/python3 /home/rlopez/inneros/inneros_core/var/local_execution/worktrees/Rafa-Innerchispa__innerops-agentic-platform/cursor__ops-78b2bac33edd/platform/scripts/inneros_devstudio_mcp_oauth.py refresh --if-needed --window-hours 24 --write-env --restart-opencode

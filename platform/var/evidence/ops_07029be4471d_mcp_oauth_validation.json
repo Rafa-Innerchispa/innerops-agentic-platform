@@ -1,0 +1,115 @@
+{
+  "schema": "inneros.devstudio.mcp_oauth_validation.v1",
+  "task_id": "ops_07029be4471d",
+  "recorded_at": "2026-12-22T18:00:55.951450+00:00",
+  "root_causes_fixed": [
+    "INNEROS_MCP_ROUTER_KEY estaba vacío en inneros-opencode.env: OpenCode enviaba X-API-Key vacío y el router oauth_passthrough solo acepta Authorization: Bearer.",
+    "No existía una sesión OAuth activa para OpenCode. Se registró cliente OAuth owner-authorized 'InnerOS Development Studio (OpenCode)' y se emitió token con scopes ralfia:read ralfia:write ralfia:agents mediante oauth_store canónico; estado y env materializados con modo 0600.",
+    "OpenCode 2.6.6 usa sonda moderna server/discover con timeout 120ms y el router/FastMCP habla protocolo legacy 2025-11-25. Se fijó versionNegotiation.mode=legacy para el servidor MCP.",
+    "mcp.timeout=120 se interpretaba como 120ms para catálogo. Se configuró timeout startup=30000, catalog=30000, execution=120000 ms."
+  ],
+  "configuration": {
+    "opencode_mcp": {
+      "type": "remote",
+      "url": "http://127.0.0.1:8250/router/mcp",
+      "versionNegotiation": {
+        "mode": "legacy"
+      },
+      "authorization": "Bearer <from INNEROS_MCP_ROUTER_ACCESS_TOKEN server-side>"
+    },
+    "router": "8250 oauth_passthrough -> inneros_compact 8112/mcp",
+    "profile": "chatgpt_compact (25 tools)",
+    "secret_files": "~/.config/inneros/devstudio-mcp-oauth.json (0600) y ~/data/ralfia/secrets/inneros-opencode.env (0600); valores nunca versionados ni impresos"
+  },
+  "oauth_client": {
+    "client_name": "InnerOS Development Studio (OpenCode)",
+    "client_id": "ralfia_EBq6yxme5m6oMhJcn9Vyfsts",
+    "owner": "rlopez",
+    "scope": "ralfia:read ralfia:write ralfia:agents",
+    "access_ttl_sec": 604800,
+    "refresh_ttl_sec": 2592000
+  },
+  "opencode_status_after_fix": {
+    "connected": true,
+    "tools_discovered": 25,
+    "api_mcp_status": "connected"
+  },
+  "direct_authenticated_mcp": {
+    "url": "http://127.0.0.1:8250/router/mcp",
+    "auth_mode": "OAuth Bearer access token (owner-authorized client ralfia_EBq6yxme5m6oMhJcn9Vyfsts)",
+    "unauthenticated_tools_list_status": 401,
+    "initialize_ms": 102,
+    "tools_list_ms": 195,
+    "tool_count": 25,
+    "tool_names": [
+      "a2a_status",
+      "a2a_agent_cards",
+      "create_agent_message",
+      "poll_agent_inbox",
+      "project_runtime_bootstrap",
+      "list_mcp_tool_profiles",
+      "route_mcp_tools",
+      "capability_search",
+      "capability_describe",
+      "capability_invoke",
+      "capability_execution",
+      "mcp_version",
+      "diagnose_mcp_session",
+      "get_coordination_live",
+      "create_ops_task",
+      "list_ops_tasks",
+      "bootstrap_context",
+      "dev_swarm_scope_status",
+      "dev_swarm_launch_task",
+      "dev_swarm_scheduler_status",
+      "device_fabric_providers",
+      "device_fabric_discover",
+      "device_fabric_inventory",
+      "device_fabric_health",
+      "device_fabric_get"
+    ],
+    "tools_call": {
+      "name": "mcp_version",
+      "is_error": false,
+      "latency_ms": 87,
+      "content_excerpt": "{\"ok\":true,\"timestamp\":\"2026-12-22T17:59:25.937828+00:00\",\"server_version\":\"3.5.0\",\"bridge_version\":\"2.70.0\",\"manifest_version\":\"fa8ff28d27f3\",\"catalog_version\":\"2.70.0\",\"catalog_tool_count\":25,\"runtime_tool_count\":25,\"manifest_hash\":\"fa8ff28d27f32fd8049777999baa988cd1ff257a5625787fe80c814c3d8ea9ce\",\"tool_names\":[\"a2a_agent_cards\",\"a2a_status\",\"bootstrap_context\",\"capability_describe\",\"capability_execution\",\"capability_invoke\",\"capability_search\",\"create_agent_message\",\"create_ops_task\",\"dev_swarm_launch_task\",\"dev_swarm_scheduler_status\",\"dev_swarm_scope_status\",\"device_fabric_discover\",\"device_fabric_get\",\"device_fabric_health\",\"device_fabric_inventory\",\"device_fabric_providers\",\"diagnose_"
+    },
+    "ok": true
+  },
+  "qwen_via_opencode_mcp_invocation": {
+    "elapsed_sec": 12.56,
+    "outcome": "succeeded",
+    "tool_call": {
+      "tool": "execute",
+      "status": "completed",
+      "input": {
+        "code": "  const result = await tools[\"inneros_mcp_router\"][\"mcp_version\"]({});\n  return result;"
+      },
+      "output_excerpt": "[{\"type\": \"text\", \"text\": \"{\\\"ok\\\":true,\\\"timestamp\\\":\\\"2026-12-22T17:59:44.410626+00:00\\\",\\\"server_version\\\":\\\"3.5.0\\\",\\\"bridge_version\\\":\\\"2.70.0\\\",\\\"manifest_version\\\":\\\"fa8ff28d27f3\\\",\\\"catalog_version\\\":\\\"2.70.0\\\",\\\"catalog_tool_count\\\":25,\\\"runtime_tool_count\\\":25,\\\"manifest_hash\\\":\\\"fa8ff28d27f32fd8049777999baa988cd1ff257a5625787fe80c814c3d8ea9ce\\\",\\\"tool_names\\\":[\\\"a2a_agent_cards\\\",\\\"a2a_status\\\",\\\"bootstrap_context\\\",\\\"capability_describe\\\",\\\"capability_execution\\\",\\\"capability_invoke\\"
+    },
+    "final_text_mentions": {
+      "server_version_3_5_0": true,
+      "runtime_tool_count_25": true
+    }
+  },
+  "renewal_test": {
+    "refresh_command_ok": true,
+    "opencode_restarted": true,
+    "new_access_valid": true,
+    "opencode_reconnected_tools": 25,
+    "refresh_skipped_when_more_than_24h_remaining": true,
+    "timer": "inneros-devstudio-mcp-token-refresh.timer active, next elapse verified"
+  },
+  "evidence_integrity": {
+    "no_access_token_or_refresh_token_in_file": true,
+    "unauthenticated_tools_list_status": 401,
+    "tool_call_is_error": false
+  },
+  "known_limits": [
+    "El router responde 405 a DELETE de sesión MCP; OpenCode lo registra como warning de limpieza pero la conexión y las 25 tools funcionan.",
+    "La renovación usa refresh token y reinicio controlado de OpenCode; el timer solo renueva dentro de las 24h previas al vencimiento.",
+    "Los scopes OAuth son amplios de lectura/escritura/agentes para el runtime; falta matriz fina por herramienta/proyecto (P10).",
+    "Prueba G de descubrimiento e invocación real: OK. Resto de integraciones MCP/creativas y pruebas B-F,H-J siguen pendientes."
+  ],
+  "verdict": "P6_PARCIAL_OAUTH_TOOLS_LIST_Y_TOOLS_CALL_REALES_OK; gateway compacto 25 tools conectado a OpenCode y Qwen"
+}

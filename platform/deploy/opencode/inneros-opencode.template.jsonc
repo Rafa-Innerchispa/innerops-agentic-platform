@@ -34,13 +34,14 @@
     }
   },
   "mcp": {
-    "timeout": 120,
+    "timeout": { "startup": 30000, "catalog": 30000, "execution": 120000 },
     "servers": {
       "inneros_mcp_router": {
         "type": "remote",
+        "versionNegotiation": { "mode": "legacy" },
         "url": "http://127.0.0.1:8250/router/mcp",
         "headers": {
-          "X-API-Key": "{env:INNEROS_MCP_ROUTER_KEY}",
+          "Authorization": "Bearer {env:INNEROS_MCP_ROUTER_ACCESS_TOKEN}",
           "X-MCP-Profile": "chatgpt_compact"
         }
       }
