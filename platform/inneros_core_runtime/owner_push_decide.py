@@ -67,6 +67,17 @@ def apply_owner_push_decision(
             inbox.record_decision(task_id=task_id, decision=decision, channel=channel, ok=True)
         except Exception:
             pass
+        try:
+            from inneros_core_runtime.notifications import inneros_owner_lifecycle as life
+
+            life.notify_lifecycle(
+                task_row,
+                event="authorized",
+                detail="Tarea aprobada — reintento misma OPS.",
+                force=True,
+            )
+        except Exception:
+            pass
         return {
             "ok": True,
             "decision_applied": True,

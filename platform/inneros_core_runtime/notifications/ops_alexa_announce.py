@@ -18,15 +18,15 @@ LOCK_COL = "ralfia_alexa_announce_lock"
 INTERNAL_ID_RE = re.compile(r"\b(?:ops|msg)_[a-z0-9]+\b", re.IGNORECASE)
 
 EVENT_SPOKEN_ES = {
-    "auth_request": "necesita tu autorización",
-    "authorized": "fue autorizada",
-    "authorized_pending_claim": "autorizada, esperando al agente",
-    "authorized_pending_peer": "autorizada, esperando el otro servidor",
+    "auth_request": "pendiente de autorización",
+    "authorized": "tarea aprobada",
+    "authorized_pending_claim": "tarea aprobada, esperando al agente",
+    "authorized_pending_peer": "tarea aprobada, esperando el otro servidor",
     "claimed": "fue tomada por el agente",
     "in_progress": "está en ejecución",
     "running": "está en ejecución",
-    "completed": "terminó correctamente",
-    "failed": "falló",
+    "completed": "tarea finalizada",
+    "failed": "tarea fallida",
     "failed_pipeline": "falló en el pipeline",
     "blocked": "quedó bloqueada",
     "blocked_owner_action": "espera una acción tuya",
@@ -34,7 +34,7 @@ EVENT_SPOKEN_ES = {
     "stalled": "está atascada, sin avance",
     "verification": "está en verificación",
     "created": "acaba de crearse",
-    "owner_authorized": "fue autorizada",
+    "owner_authorized": "tarea aprobada",
     "awaiting_cursor_claim": "espera que Cursor la tome",
     "awaiting_codex_claim": "espera que Codex la tome",
     "awaiting_antigravity_claim": "espera que Anti Gravity la tome",
@@ -88,7 +88,34 @@ EVENT_PRIORITY = {
 
 
 def speech_english() -> bool:
-    return os.getenv("INNEROS_ALEXA_SPEECH_LANGUAGE", "en").strip().lower().startswith("en")
+    return os.getenv("INNEROS_ALEXA_SPEECH_LANGUAGE", "es").strip().lower().startswith("en")
+
+
+def lifecycle_events_for_alexa() -> frozenset[str]:
+    raw = os.getenv(
+        "INNEROS_ALEXA_LIFECYCLE_EVENTS",
+        "auth_request,authorized,owner_authorized,completed,failed,failed_pipeline",
+    )
+    return frozenset(x.strip().lower() for x in raw.split(",") if x.strip())
+
+
+def should_announce_lifecycle_event(event: str) -> bool:
+    return (event or "").strip().lower() in lifecycle_events_for_alexa()
+
+
+def mirror_lifecycle_to_alexa(
+    task: dict[str, Any],
+    *,
+    event: str,
+    detail: str = "",
+    force: bool = False,
+) -> dict[str, Any]:
+    """Hook desde ntfy lifecycle / owner push."""
+    if not enabled():
+        return {"ok": False, "skipped": "alexa_announce_off"}
+    if not should_announce_lifecycle_event(event):
+        return {"ok": False, "skipped": "alexa_event_muted", "event": event}
+    return announce_ops_event(task, event=event, detail=detail, force=force)
 
 
 def event_spoken_label(event: str) -> str:
@@ -198,7 +225,17 @@ def format_spoken(task: dict[str, Any], *, event: str, detail: str = "") -> str:
                 bits.append(f"Objective: {obj}.")
         bits.append(f"Agent {provider_speak}.")
     else:
-        bits = [f"InnerOS. {spoken_ev.capitalize()}."]
+        ev_key = (ev or "").strip().lower()
+        if ev_key in {"authorized", "owner_authorized"}:
+            bits = ["Rafael, tarea aprobada."]
+        elif ev_key == "completed":
+            bits = ["Rafael, tarea finalizada."]
+        elif ev_key in {"failed", "failed_pipeline"}:
+            bits = ["Rafael, atención, tarea fallida."]
+        elif ev_key == "auth_request":
+            bits = ["Rafael, hay una tarea pendiente de autorización."]
+        else:
+            bits = [f"InnerOS. {spoken_ev.capitalize()}."]
         if suffix_speak:
             bits.append(f"Operación terminación {suffix_speak}.")
         if alias:

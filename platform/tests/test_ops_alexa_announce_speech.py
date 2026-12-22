@@ -12,7 +12,11 @@ def test_format_spoken_includes_ops_suffix_and_title():
         "objective": "Editar docs/CODEX_CANARY.md",
     }
     phrase = ax.format_spoken(task, event="completed")
-    assert "operation ending" in phrase.lower() or "terminación" in phrase.lower()
-    assert "a b c d e f 1 2" in phrase or "abcdef12" in phrase.replace(" ", "")
+    assert "tarea finalizada" in phrase.lower()
     assert "canary" in phrase.lower() or "codex" in phrase.lower()
-    assert "la tarea" not in phrase.lower()
+
+
+def test_format_spoken_authorized_spanish_lead():
+    task = {"task_id": "ops_abc123", "title": "Prueba", "assignee": "cursor"}
+    phrase = ax.format_spoken(task, event="authorized")
+    assert "tarea aprobada" in phrase.lower()

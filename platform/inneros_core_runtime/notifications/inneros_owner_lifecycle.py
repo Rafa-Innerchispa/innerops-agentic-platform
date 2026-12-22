@@ -152,4 +152,12 @@ def notify_lifecycle(
         _dedupe_mark_sent(tid, ev, ntfy_id=str(out.get("id") or ""), publish_ok=True)
     out["publish_ok"] = publish_ok
     out["dedupe_committed"] = publish_ok
+    if publish_ok or force:
+        try:
+            from inneros_core_runtime.notifications import ops_alexa_announce as alexa
+
+            ax = alexa.mirror_lifecycle_to_alexa(task, event=ev, detail=detail, force=force)
+            out["alexa_announce"] = ax
+        except Exception as exc:
+            out["alexa_announce"] = {"ok": False, "error": type(exc).__name__}
     return out

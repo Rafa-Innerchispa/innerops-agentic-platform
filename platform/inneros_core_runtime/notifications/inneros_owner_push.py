@@ -92,6 +92,16 @@ def notify_ops_owner_authorization(
             )
         except Exception:
             pass
+        try:
+            from inneros_core_runtime.notifications import ops_alexa_announce as alexa
+
+            alexa.mirror_lifecycle_to_alexa(
+                task,
+                event="auth_request",
+                detail=body[:120] if body else "",
+            )
+        except Exception:
+            pass
     ha_out: dict[str, Any] = {"ok": False, "skipped": "inneros_push_primary"}
     if ha_fallback_enabled():
         ha_out = ops_ha.notify_ops_owner_ha_authorization(task, summary=summary, headline=headline, body=body)
