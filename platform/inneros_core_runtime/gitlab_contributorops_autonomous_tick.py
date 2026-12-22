@@ -131,7 +131,7 @@ def run_autonomous_tick(*, poll_email: bool = True, watch_gitlab: bool = True) -
         align = (fs.get("main_alignment") or {}) if isinstance(fs, dict) else {}
         lines = [
             "Agente forja · GitHub + GitLab",
-            f"• GitHub auth: {'ok' if gh.get('ok') else 'revisar'}",
+            f"• GitHub auth: {'ok' if gh.get('gh_auth_ok') or gh.get('env_token_present') else 'revisar'}",
             f"• GitLab auth: {'ok' if gl_st.get('auth_ok') else 'revisar'}",
         ]
         if align.get("origin_main_sha"):
