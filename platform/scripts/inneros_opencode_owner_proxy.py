@@ -427,14 +427,112 @@ async def _proxy_http(request: web.Request, sess: dict[str, Any]) -> web.StreamR
         return web.json_response({"ok": False, "error": "upstream_unavailable"}, status=502)
 
 
+def _panel_headers(script: bool = False) -> dict[str, str]:
+    csp = "default-src 'none'; " + ("script-src 'self'; connect-src 'self'; " if script else "") + "style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    return {"Content-Security-Policy": csp, "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
+
+
+def _panel_role_ok(sess: dict[str, Any]) -> bool:
+    role = _effective_role(sess)
+    return role in ALLOWED_ROLES or role in {"admin", "owner"}
+
+
+async def panel_js(request: web.Request) -> web.Response:
+    from inneros_devstudio_home import PANEL_JS
+    return web.Response(body=PANEL_JS, content_type="application/javascript", charset="utf-8", headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+async def panel_advanced(request: web.Request) -> web.Response:
+    from inneros_launchpad import render as _render_advanced
+    return web.Response(body=_render_advanced(), content_type="text/html", charset="utf-8", headers=_panel_headers(False))
+
+
+async def panel_ask(request: web.Request) -> web.Response:
+    sess = _get_session(request)
+    if not sess:
+        return web.json_response({"ok": False, "error": "authentication_required", "login": "/login?next=/panel"}, status=401)
+    if not _panel_role_ok(sess):
+        return web.json_response({"ok": False, "error": "role_not_allowed"}, status=403)
+    try:
+        data = await request.json()
+        prompt = str((data or {}).get("prompt") or "").strip()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    if not prompt or len(prompt) > 4000:
+        return web.json_response({"ok": False, "error": "prompt_required_max_4000"}, status=400)
+    workspace = "/home/rlopez/inneros/inneros_core/var/devstudio_panel_workspace"
+    try:
+        __import__("pathlib").Path(workspace).mkdir(parents=True, exist_ok=True)
+        headers = {"Authorization": _upstream_authorization(), "Content-Type": "application/json", "Origin": UPSTREAM}
+        title = "Panel · " + " ".join(prompt.split())[:70]
+        async with request.app["client"].post(UPSTREAM + "/api/session", headers=headers, json={"title": title, "location": {"directory": workspace}}) as r:
+            if r.status != 200:
+                return web.json_response({"ok": False, "error": "session_create_failed", "upstream_status": r.status}, status=502)
+            created = await r.json()
+        sid = str(((created.get("data") or {}).get("id")) or "")
+        if not sid.startswith("ses_"):
+            return web.json_response({"ok": False, "error": "session_id_missing"}, status=502)
+        async with request.app["client"].post(UPSTREAM + f"/api/session/{sid}/prompt", headers=headers, json={"text": prompt}) as r:
+            if r.status != 200:
+                return web.json_response({"ok": False, "error": "prompt_dispatch_failed", "upstream_status": r.status, "session_id": sid}, status=502)
+        _audit("panel_prompt", user=sess.get("username"), role=_effective_role(sess), session=sid, chars=len(prompt))
+        return web.json_response({"ok": True, "session_id": sid})
+    except Exception as exc:
+        LOG.warning("panel_ask_error error=%s", type(exc).__name__)
+        return web.json_response({"ok": False, "error": "assistant_unavailable"}, status=502)
+
+
+async def panel_result(request: web.Request) -> web.Response:
+    sess = _get_session(request)
+    if not sess:
+        return web.json_response({"ok": False, "error": "authentication_required"}, status=401)
+    if not _panel_role_ok(sess):
+        return web.json_response({"ok": False, "error": "role_not_allowed"}, status=403)
+    sid = request.query.get("session_id", "").strip()
+    if not sid.startswith("ses_") or len(sid) > 80 or not all(c.isalnum() or c in "_-" for c in sid):
+        return web.json_response({"ok": False, "error": "invalid_session_id"}, status=400)
+    try:
+        headers = {"Authorization": _upstream_authorization(), "Origin": UPSTREAM}
+        async with request.app["client"].get(UPSTREAM + f"/api/session/{sid}/message", headers=headers) as r:
+            if r.status != 200:
+                return web.json_response({"ok": False, "error": "result_lookup_failed", "upstream_status": r.status}, status=502)
+            payload = await r.json()
+        messages = payload.get("data") or []
+        done = False
+        outcome = None
+        texts: list[str] = []
+        tools: list[str] = []
+        for m in messages if isinstance(messages, list) else []:
+            if not isinstance(m, dict):
+                continue
+            if m.get("type") == "idle":
+                done = True
+                outcome = m.get("outcome")
+            elif m.get("type") == "assistant":
+                for part in m.get("content") or []:
+                    if not isinstance(part, dict):
+                        continue
+                    if part.get("type") == "text" and str(part.get("text") or "").strip():
+                        texts.append(str(part.get("text")))
+                    elif part.get("type") == "tool":
+                        state = part.get("state") or {}
+                        label = f"{part.get('name') or 'tool'}: {state.get('status') or 'requested'}"
+                        if label not in tools:
+                            tools.append(label)
+        return web.json_response({"ok": True, "done": done, "outcome": outcome, "text": texts[-1] if texts else "", "tools": tools})
+    except Exception as exc:
+        LOG.warning("panel_result_error error=%s", type(exc).__name__)
+        return web.json_response({"ok": False, "error": "assistant_unavailable"}, status=502)
+
+
 async def handle_all(request: web.Request) -> web.StreamResponse:
     path = request.path
     if path in {"/panel", "/panel/"} and request.method in {"GET", "HEAD"}:
         try:
-            from inneros_launchpad import render as _render_launchpad
-            return web.Response(body=_render_launchpad(), content_type="text/html", charset="utf-8", headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
+            from inneros_devstudio_home import render_home as _render_home
+            return web.Response(body=_render_home(), content_type="text/html", charset="utf-8", headers={"Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'", "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
         except Exception as exc:
-            LOG.error("launchpad_render_failed error=%s", type(exc).__name__)
+            LOG.error("home_render_failed error=%s", type(exc).__name__)
             return web.Response(status=503, text="Panel temporalmente no disponible")
     is_ws = request.headers.get("Upgrade", "").lower() == "websocket"
     sess = _get_session(request)
@@ -477,6 +575,10 @@ def create_app() -> web.Application:
     app.router.add_get("/__inneros/whoami", whoami)
     app.router.add_get("/__inneros/logout", logout_get)
     app.router.add_post("/__inneros/logout", logout_post)
+    app.router.add_get("/panel/app.js", panel_js)
+    app.router.add_get("/panel/avanzado", panel_advanced)
+    app.router.add_post("/panel/api/ask", panel_ask)
+    app.router.add_get("/panel/api/result", panel_result)
     app.router.add_route("*", "/{tail:.*}", handle_all)
     return app
 
