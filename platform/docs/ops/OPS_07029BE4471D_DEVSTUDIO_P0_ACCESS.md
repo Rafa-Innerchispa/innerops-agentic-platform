@@ -63,7 +63,7 @@
 - **HTTPS tailnet:** `GET https://ralphi-ia-intel.tailea0e01.ts.net:8789/healthz` con `curl --resolve ...:100.94.99.12` → HTTP 200, `ssl_verify_result=0`, `remote_ip=100.94.99.12`. El resolver Windows de este cliente no resolvió MagicDNS; el acceso por IP Tailscale sí funciona.
 - **Streaming/WebSocket:** 7/7 checks, exit 0. SSE `/api/event` respondió `200 text/event-stream` y entregó `server.connected` + eventos incrementales en ~1.5 s. PTY `/api/pty` creado vía gateway; WebSocket autenticado `/api/pty/{id}/connect` hizo round-trip `echo OPS_WS_GATEWAY_OK_07029BE4` (3 frames: texto/binario/texto); WebSocket sin cookie rechazado 401; PTY eliminado 204.
 - **Navegador real Windows:** Google Chrome headless (Playwright) abrió LAN, mostró login InnerOS, autenticó y renderizó OpenCode con selector `Qwen3 Coder 30B AWQ Medium`, sin errores de consola ni de página. Capturas: `outputs/evidence/p0_01_login_windows.png`, `outputs/evidence/p0_02_studio_windows.png`.
-- **Qwen/OpenCode:** `/api/model` vía gateway lista `qwen3-coder-30b`, provider `inneros-qwen`, `status=active`, `capabilities.tools=true`; UI lo muestra seleccionado. Esto prueba configuración/disponibilidad, **no** un ciclo agéntico iterativo completo (pendiente P2).
+- **Qwen/OpenCode (parcial P2):** `/api/model` vía gateway lista `qwen3-coder-30b`, provider `inneros-qwen`, `status=active`, `capabilities.tools=true`; UI lo muestra seleccionado. Además, mediante API loopback de OpenCode contra vLLM AMD por el túnel: (1) inferencia real texto → `INNEROS_OK`, `finish=stop`, 4 tokens salida, ~2 s; (2) tool call nativo `shell` → ejecutó `printf OPS_QWEN_TOOL_OK_07029BE4`, `exit=0`, salida verificada y respuesta final del asistente igual al marcador, `outcome=succeeded`, ~4 s. Evidencia: `platform/var/evidence/ops_07029be4471d_qwen_runtime_probe.json`. **No** demuestra aún el ciclo agéntico completo con edición de repo, tests, corrección y commit (Prueba B pendiente).
 - **MCP:** `/api/mcp` reporta `inneros_mcp_router` `needs_auth`/`Unauthorized`; P6 sigue pendiente y no se declara resuelto.
 
 Evidencia versionable: `platform/var/evidence/ops_07029be4471d_p0_gateway_validation.json`.
@@ -93,7 +93,7 @@ tailscale serve --https=8789 off
 
 ## 6. Limitaciones pendientes (no certificado)
 
-- P1 editor visual code-server/terminal completo/LSP/Git UX, P2 ciclo agéntico Qwen con edición+tests reales, P3 navegación autónoma con formularios sandbox/control humano visible, P4 CreatorCore, P5 documentos, P6 OAuth MCP real, P7 proveedores/Nexus, P8 continuidad entre proveedores, P9 UI unificada, P10 seguridad multiusuario completa: **pendientes**.
+- P1 editor visual code-server/terminal completo/LSP/Git UX, P2 ciclo agéntico iterativo Qwen con edición de repo+tests+corrección+commit (solo inferencia y tool call aislado demostrados), P3 navegación autónoma con formularios sandbox/control humano visible, P4 CreatorCore, P5 documentos, P6 OAuth MCP real, P7 proveedores/Nexus, P8 continuidad entre proveedores, P9 UI unificada, P10 seguridad multiusuario completa: **pendientes**.
 - El login reutiliza usuarios y sesiones InnerOS; federación OIDC completa de OpenCode, permisos por proyecto y por herramienta, aislamiento multiusuario de workspaces y cuotas de recursos requieren trabajo adicional.
 - HTTPS directo en LAN requeriría certificado confiable; por ahora LAN es HTTP privado y HTTPS se ofrece vía Tailscale Serve tailnet-only.
 - El acceso a terminal/archivos lo controla hoy el rol a nivel de gateway/OpenCode; no existe aún sandbox por proyecto para usuarios no confiables.

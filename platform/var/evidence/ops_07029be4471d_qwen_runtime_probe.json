@@ -1,0 +1,99 @@
+{
+  "schema": "inneros.devstudio.qwen_runtime_probe.v1",
+  "task_id": "ops_07029be4471d",
+  "recorded_at": "2026-12-22T17:37:09.096163+00:00",
+  "execution_host": "Intel ralphi-ia-ver-10 via OpenCode 2.6.6 loopback API -> tunnel 127.0.0.1:18000 -> AMD vLLM",
+  "model_listed_by_vllm": "QuantTrio/Qwen3-Coder-30B-A3B-Instruct-AWQ (max_model_len 262144)",
+  "opencode_provider": "inneros-qwen",
+  "opencode_model": "qwen3-coder-30b",
+  "probe_1_text_only": {
+    "prompt": "Responde exactamente con la palabra INNEROS_OK y nada más. No uses herramientas.",
+    "assistant_text": "INNEROS_OK",
+    "finish": "stop",
+    "model": {
+      "id": "qwen3-coder-30b",
+      "providerID": "inneros-qwen"
+    },
+    "tokens": {
+      "input": 6516,
+      "output": 4
+    },
+    "cost": 0,
+    "elapsed_sec": 2.02
+  },
+  "probe_2_tool_call": {
+    "prompt": "Usa la herramienta de terminal (bash) para ejecutar exactamente el comando: printf OPS_QWEN_TOOL_OK_07029BE4. Después responde únicamente con la salida obtenida. No edites archivos.",
+    "session_deleted_after_probe": true,
+    "elapsed_sec": 4.03,
+    "idle_outcome": "succeeded",
+    "assistant_steps": [
+      {
+        "model": {
+          "id": "qwen3-coder-30b",
+          "providerID": "inneros-qwen"
+        },
+        "finish": "stop",
+        "tokens": {
+          "input": 6612,
+          "output": 15,
+          "reasoning": 0,
+          "cache": {
+            "read": 0,
+            "write": 0
+          }
+        }
+      },
+      {
+        "model": {
+          "id": "qwen3-coder-30b",
+          "providerID": "inneros-qwen"
+        },
+        "finish": "tool-calls",
+        "tokens": {
+          "input": 6548,
+          "output": 36,
+          "reasoning": 0,
+          "cache": {
+            "read": 0,
+            "write": 0
+          }
+        }
+      }
+    ],
+    "tool_calls": [
+      {
+        "id": "chatcmpl-tool-ab5657c67c4346a0",
+        "name": "shell",
+        "executed": false,
+        "state": {
+          "status": "completed",
+          "input": {
+            "command": "printf OPS_QWEN_TOOL_OK_07029BE4"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "OPS_QWEN_TOOL_OK_07029BE4"
+            }
+          ],
+          "metadata": {
+            "status": "completed",
+            "truncated": false,
+            "exit": 0
+          }
+        }
+      }
+    ],
+    "final_assistant_text": "OPS_QWEN_TOOL_OK_07029BE4"
+  },
+  "tool_call_proven": {
+    "tool": "shell",
+    "command": "printf OPS_QWEN_TOOL_OK_07029BE4",
+    "exit_code": 0,
+    "executed": true,
+    "output_matches_marker": true,
+    "assistant_final_equals_output": true
+  },
+  "scope": "Prueba real de inferencia local y de un tool call nativo de OpenCode (shell) con Qwen. NO demuestra todavía el ciclo agéntico completo P2 (planificar, explorar repo, editar, probar, corregir error, checkpoint, commit) ni la Prueba B.",
+  "verdict": "P2_PARCIAL_INFERENCIA_Y_TOOL_CALL_REALES; ciclo iterativo completo pendiente"
+}
