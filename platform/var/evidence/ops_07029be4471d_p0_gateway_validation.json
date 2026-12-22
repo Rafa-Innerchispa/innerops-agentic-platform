@@ -1,0 +1,417 @@
+{
+  "schema": "inneros.devstudio.p0_gateway_validation.v1",
+  "task_id": "ops_07029be4471d",
+  "supersedes_task_id": "ops_78b2bac33edd",
+  "recorded_at": "2026-12-22T17:34:04.678535+00:00",
+  "operator": "codex",
+  "client": "Windows PCDLAP01 (distinct from Intel server)",
+  "server": "ralphi-ia-ver-10 / 192.168.1.4 / tailscale 100.94.99.12",
+  "scope": "P0 recuperar acceso gráfico privado; evidencia específica, no certificación total P0-P10",
+  "root_cause_fixed": [
+    "inneros-opencode-intel.service used Type=simple with `opencode service start` (daemonizes and exits); systemd marked it dead and stopped the child. Switched to foreground `opencode serve --service --hostname 127.0.0.1 --port 8787`; service active and loopback listener verified.",
+    "Old proxy only accepted bearer/X-Owner-Token, returned 401 to browsers and buffered responses. Replaced by aiohttp gateway with InnerOS SSO login form, central oauth_sso_sessions, HttpOnly SameSite=Lax cookie, logout+CSRF, login throttling, RBAC fail-closed, upstream credential injection, streaming and WebSocket tunneling."
+  ],
+  "urls": {
+    "lan_http": "http://192.168.1.4:8788",
+    "tailscale_http": "http://100.94.99.12:8788",
+    "tailscale_https": "https://ralphi-ia-intel.tailea0e01.ts.net:8789 (tailnet-only Tailscale Serve -> 127.0.0.1:8788)",
+    "internal_upstream": "http://127.0.0.1:8787 (loopback only, Basic service credential held server-side)"
+  },
+  "lan_from_windows": {
+    "passed": 30,
+    "total": 30,
+    "exit_code": 0,
+    "checks": [
+      {
+        "name": "healthz_from_windows",
+        "ok": true,
+        "detail": "{\"ok\": true, \"service\": \"inneros-development-studio-gateway\", \"auth\": \"inneros-sso\", \"upstream\": \"ok\", \"version\": \"2.0\"}"
+      },
+      {
+        "name": "root_redirects_to_login",
+        "ok": true,
+        "detail": "/login?next=/"
+      },
+      {
+        "name": "login_page_renders",
+        "ok": true,
+        "detail": "200"
+      },
+      {
+        "name": "login_csp_frame_ancestors",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "name": "api_requires_auth",
+        "ok": true,
+        "detail": "401"
+      },
+      {
+        "name": "sse_requires_auth",
+        "ok": true,
+        "detail": "401"
+      },
+      {
+        "name": "whoami_requires_auth",
+        "ok": true,
+        "detail": "401"
+      },
+      {
+        "name": "invalid_password_rejected",
+        "ok": true,
+        "detail": "401"
+      },
+      {
+        "name": "viewer_role_forbidden",
+        "ok": true,
+        "detail": "403"
+      },
+      {
+        "name": "admin_login_303",
+        "ok": true,
+        "detail": "303"
+      },
+      {
+        "name": "cookie_hardening",
+        "ok": true,
+        "detail": "inneros_devstudio_session=<redacted>; HttpOnly; Max-Age=43200; Path=/; SameSite=Lax"
+      },
+      {
+        "name": "session_id_not_in_body",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "name": "whoami_admin",
+        "ok": true,
+        "detail": "{\"ok\": true, \"username\": \"smoke-admin\", \"display_name\": \"DevStudio Smoke admin\", \"role\": \"admin\"}"
+      },
+      {
+        "name": "opencode_ui_html",
+        "ok": true,
+        "detail": "200 bytes=15094"
+      },
+      {
+        "name": "opencode_boot_asset",
+        "ok": true,
+        "detail": "200 bytes=77221"
+      },
+      {
+        "name": "api_info_via_sso",
+        "ok": true,
+        "detail": "200 version=2.6.6"
+      },
+      {
+        "name": "qwen_model_listed",
+        "ok": true,
+        "detail": "['qwen3-coder-30b']"
+      },
+      {
+        "name": "admin_can_reach_credentials_api",
+        "ok": true,
+        "detail": "200"
+      },
+      {
+        "name": "logout_page_has_csrf",
+        "ok": true,
+        "detail": "200"
+      },
+      {
+        "name": "logout_bad_csrf_rejected",
+        "ok": true,
+        "detail": "403"
+      },
+      {
+        "name": "logout_303",
+        "ok": true,
+        "detail": "303"
+      },
+      {
+        "name": "logout_clears_cookie",
+        "ok": true,
+        "detail": "401"
+      },
+      {
+        "name": "logout_notice_shown",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "name": "revoked_session_replay_rejected",
+        "ok": true,
+        "detail": "401"
+      },
+      {
+        "name": "open_redirect_blocked",
+        "ok": true,
+        "detail": "/"
+      },
+      {
+        "name": "whoami_tech",
+        "ok": true,
+        "detail": "{\"ok\": true, \"username\": \"smoke-tech\", \"display_name\": \"DevStudio Smoke tech\", \"role\": \"tech\"}"
+      },
+      {
+        "name": "tech_can_use_studio",
+        "ok": true,
+        "detail": "200"
+      },
+      {
+        "name": "tech_denied_credential_vault",
+        "ok": true,
+        "detail": "403"
+      },
+      {
+        "name": "tech_denied_secret_api",
+        "ok": true,
+        "detail": "403"
+      },
+      {
+        "name": "tech_denied_config_mutation",
+        "ok": true,
+        "detail": "403"
+      }
+    ]
+  },
+  "tailscale_ip_from_windows": {
+    "passed": 30,
+    "total": 30,
+    "exit_code": 0,
+    "checks": [
+      {
+        "name": "healthz_from_windows",
+        "ok": true,
+        "detail": "{\"ok\": true, \"service\": \"inneros-development-studio-gateway\", \"auth\": \"inneros-sso\", \"upstream\": \"ok\", \"version\": \"2.0\"}"
+      },
+      {
+        "name": "root_redirects_to_login",
+        "ok": true,
+        "detail": "/login?next=/"
+      },
+      {
+        "name": "login_page_renders",
+        "ok": true,
+        "detail": "200"
+      },
+      {
+        "name": "login_csp_frame_ancestors",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "name": "api_requires_auth",
+        "ok": true,
+        "detail": "401"
+      },
+      {
+        "name": "sse_requires_auth",
+        "ok": true,
+        "detail": "401"
+      },
+      {
+        "name": "whoami_requires_auth",
+        "ok": true,
+        "detail": "401"
+      },
+      {
+        "name": "invalid_password_rejected",
+        "ok": true,
+        "detail": "401"
+      },
+      {
+        "name": "viewer_role_forbidden",
+        "ok": true,
+        "detail": "403"
+      },
+      {
+        "name": "admin_login_303",
+        "ok": true,
+        "detail": "303"
+      },
+      {
+        "name": "cookie_hardening",
+        "ok": true,
+        "detail": "inneros_devstudio_session=<redacted>; HttpOnly; Max-Age=43200; Path=/; SameSite=Lax"
+      },
+      {
+        "name": "session_id_not_in_body",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "name": "whoami_admin",
+        "ok": true,
+        "detail": "{\"ok\": true, \"username\": \"smoke-admin\", \"display_name\": \"DevStudio Smoke admin\", \"role\": \"admin\"}"
+      },
+      {
+        "name": "opencode_ui_html",
+        "ok": true,
+        "detail": "200 bytes=15094"
+      },
+      {
+        "name": "opencode_boot_asset",
+        "ok": true,
+        "detail": "200 bytes=77221"
+      },
+      {
+        "name": "api_info_via_sso",
+        "ok": true,
+        "detail": "200 version=2.6.6"
+      },
+      {
+        "name": "qwen_model_listed",
+        "ok": true,
+        "detail": "['qwen3-coder-30b']"
+      },
+      {
+        "name": "admin_can_reach_credentials_api",
+        "ok": true,
+        "detail": "200"
+      },
+      {
+        "name": "logout_page_has_csrf",
+        "ok": true,
+        "detail": "200"
+      },
+      {
+        "name": "logout_bad_csrf_rejected",
+        "ok": true,
+        "detail": "403"
+      },
+      {
+        "name": "logout_303",
+        "ok": true,
+        "detail": "303"
+      },
+      {
+        "name": "logout_clears_cookie",
+        "ok": true,
+        "detail": "401"
+      },
+      {
+        "name": "logout_notice_shown",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "name": "revoked_session_replay_rejected",
+        "ok": true,
+        "detail": "401"
+      },
+      {
+        "name": "open_redirect_blocked",
+        "ok": true,
+        "detail": "/"
+      },
+      {
+        "name": "whoami_tech",
+        "ok": true,
+        "detail": "{\"ok\": true, \"username\": \"smoke-tech\", \"display_name\": \"DevStudio Smoke tech\", \"role\": \"tech\"}"
+      },
+      {
+        "name": "tech_can_use_studio",
+        "ok": true,
+        "detail": "200"
+      },
+      {
+        "name": "tech_denied_credential_vault",
+        "ok": true,
+        "detail": "403"
+      },
+      {
+        "name": "tech_denied_secret_api",
+        "ok": true,
+        "detail": "403"
+      },
+      {
+        "name": "tech_denied_config_mutation",
+        "ok": true,
+        "detail": "403"
+      }
+    ]
+  },
+  "streaming_and_websocket_from_windows": {
+    "passed": 7,
+    "total": 7,
+    "exit_code": 0,
+    "sse_elapsed_sec": 1.547,
+    "checks": [
+      {
+        "name": "sse_status_and_content_type",
+        "ok": true,
+        "detail": "200 text/event-stream"
+      },
+      {
+        "name": "sse_streams_incrementally",
+        "ok": true,
+        "detail": "lines=3 elapsed=1.547s first=data: {\"id\":\"evt_29ecee2e00019tkbHNv8SS4V0D\",\"type\":\"server.connected\",\"data\":{\"stream\":\"a6475980-4244-493e-af12-6455126"
+      },
+      {
+        "name": "sse_trigger_session_api",
+        "ok": true,
+        "detail": "{'status': 200, 'id': 'ses_d613118d5ffebWXvTjloUwliPT', 'delete': 204}"
+      },
+      {
+        "name": "pty_created_via_gateway",
+        "ok": true,
+        "detail": "200 pty_29ecee8df001aXXLKIdx40CgY0"
+      },
+      {
+        "name": "ws_requires_auth",
+        "ok": true,
+        "detail": "401"
+      },
+      {
+        "name": "ws_pty_echo_roundtrip",
+        "ok": true,
+        "detail": "frames=3 types=['str', 'bytes', 'str'] err="
+      },
+      {
+        "name": "pty_deleted",
+        "ok": true,
+        "detail": "204"
+      }
+    ]
+  },
+  "windows_browser": {
+    "browser": "Google Chrome (Windows, Playwright headless)",
+    "login_url": "http://192.168.1.4:8788/login?next=/",
+    "after_login_url": "http://192.168.1.4:8788/",
+    "after_login_title": "OpenCode",
+    "body_text_excerpt": "Inicio Buscar sesiones Automatizaciones Nueva sesión",
+    "console_errors": [],
+    "page_errors": [],
+    "screenshots": [
+      "outputs/evidence/p0_01_login_windows.png",
+      "outputs/evidence/p0_02_studio_windows.png"
+    ]
+  },
+  "tailscale_https_probe_from_windows": {
+    "url": "https://ralphi-ia-intel.tailea0e01.ts.net:8789/healthz",
+    "http": 200,
+    "tls_verify_result": 0,
+    "remote_ip": "100.94.99.12",
+    "note": "Windows resolver did not resolve MagicDNS name; verified with curl --resolve to Intel tailnet IP. HTTP 8788 via tailnet IP also verified."
+  },
+  "security_checks": [
+    "no-auth API 401",
+    "viewer role login 403 (not allowed)",
+    "tech role allowed but credential/secret endpoints and config mutation 403",
+    "admin role reaches studio APIs",
+    "invalid password 401",
+    "logout requires CSRF token",
+    "logout revokes central session; replay of old cookie 401",
+    "open redirect //evil.example normalized to /",
+    "WebSocket without cookie rejected 401",
+    "temporary smoke accounts removed after validation"
+  ],
+  "known_limits": [
+    "P1-P10 no certificados en esta iteración",
+    "Login propio del gateway reutiliza usuarios InnerOS y sesiones SSO centrales; federación OIDC completa para OpenCode y permisos por proyecto/herramienta siguen pendientes.",
+    "HTTPS directo LAN no configurado con certificado local; Tailscale Serve ofrece HTTPS tailnet-only. Cookie Secure=auto (no Secure en HTTP LAN, Secure cuando TLS/forwarded proto).",
+    "OpenCode MCP remoto continúa needs_auth/Unauthorized: P6 pendiente.",
+    "Pruebas B-J (Qwen iterativo, navegador autónomo, CreatorCore, documentos, proveedores, continuidad) no certificadas."
+  ],
+  "verdict": "P0_PARCIAL_ACCESO_GRAFICO_OPERATIVO; no certificación total"
+}

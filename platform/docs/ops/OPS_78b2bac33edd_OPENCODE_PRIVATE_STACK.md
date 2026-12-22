@@ -1,3 +1,4 @@
+> **2026-12-22 — SUPERSEDED by Codex ops_07029be4471d.** See OPS_07029BE4471D_DEVSTUDIO_P0_ACCESS.md. The bearer-only proxy described below was replaced by an InnerOS SSO browser gateway.
 # ops_78b2bac33edd — OpenCode + Qwen vLLM + Playwright (privado Intel)
 
 **Modelo de ejecución:** composer-2.5-fast (bootstrap Cursor). **Inferencia:** Qwen local vía túnel AMD (`127.0.0.1:18000`).  

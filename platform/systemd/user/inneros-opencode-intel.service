@@ -1,5 +1,5 @@
 [Unit]
-Description=OpenCode private coding UI (Intel loopback :8787, Qwen via AMD tunnel)
+Description=InnerOS OpenCode private coding UI (Intel loopback :8787, Qwen via AMD tunnel)
 After=network-online.target inneros-amd-vllm-tunnel.service
 Wants=inneros-amd-vllm-tunnel.service
 
@@ -8,11 +8,14 @@ Type=simple
 Environment=PATH=/home/rlopez/.opencode/bin:/home/rlopez/.local/bin:/usr/bin:/bin
 Environment=INNEROS_VLLM_API_KEY=local-inneros
 EnvironmentFile=-/home/rlopez/data/ralfia/secrets/inneros-opencode.env
+# v2.6.6: `service start` daemonizes and returns, so systemd considered the
+# unit dead and ExecStop killed the real server. `serve --service` stays in
+# the foreground and reuses the persisted service.json password/port config.
 ExecStartPre=/home/rlopez/.opencode/bin/opencode service set port 8787
-ExecStart=/home/rlopez/.opencode/bin/opencode service start
-ExecStop=/home/rlopez/.opencode/bin/opencode service stop
+ExecStart=/home/rlopez/.opencode/bin/opencode serve --service --hostname 127.0.0.1 --port 8787
 Restart=on-failure
 RestartSec=5
+TimeoutStopSec=20
 
 [Install]
 WantedBy=default.target
