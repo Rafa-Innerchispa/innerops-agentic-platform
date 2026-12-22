@@ -41,6 +41,14 @@ DOC_PUSHES = [
             Path("/home/rlopez/inneros/inneros_core/docs/INNEROS_COORDINATION_AUTOMATION_HANDOFF_20261221.md"),
         ],
     ),
+    (
+        "inneros_local_design_studio_v5_20261221",
+        "Local Design Studio V5 — studio.design_pack.v1",
+        [
+            ROOT / "docs" / "LOCAL_DESIGN_STUDIO_V5_PACK.md",
+            Path("/home/rlopez/inneros/inneros_core/docs/LOCAL_DESIGN_STUDIO_V5_PACK.md"),
+        ],
+    ),
 ]
 
 

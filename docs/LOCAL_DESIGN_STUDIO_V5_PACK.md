@@ -26,3 +26,14 @@
 cd platform && PYTHONPATH=. python -m pytest tests/test_studio_design_pack.py \
   tests/test_capability_gateway_studio_creatorcore.py -q
 ```
+
+## Smoke en Intel
+
+```bash
+cd ~/inneros/inneros_core/platform
+PYTHONPATH=. venv/bin/python3 scripts/studio_live_smoke.py
+# Con propuesta real (requiere Studio + modelo Qwen):
+PYTHONPATH=. venv/bin/python3 scripts/studio_live_smoke.py "Brief de diseño para documental InnerOS"
+```
+
+Notion doc_id: **`inneros_local_design_studio_v5_20261221`** (sync vía `scripts/push_all_coordination_notion.py`).

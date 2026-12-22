@@ -32,7 +32,27 @@ from raphiia_openai import mongo_store  # noqa: E402
 
 
 def main() -> int:
+    dry = "--dry-run" in sys.argv or os.getenv("AG_NOTIFY_CANARY_DRY_RUN", "").strip().lower() in ("1", "true", "yes")
     sha_file = RUNTIME / "var" / "deployed_main_sha.txt"
+    if dry:
+        report = {
+            "phase": "C_ag_notify_canary",
+            "dry_run": True,
+            "ok": True,
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "host": socket.gethostname(),
+            "runtime_sha": sha_file.read_text().strip() if sha_file.is_file() else None,
+            "telegram_configured": bool(tg.telegram_enabled() and tg._bot_token() and tg.configured()),
+            "env": {
+                "NOTIFY_OPS_TELEGRAM_DIRECT_ON_CREATE": os.getenv("NOTIFY_OPS_TELEGRAM_DIRECT_ON_CREATE"),
+                "NOTIFY_OPS_AUTH_HA": os.getenv("NOTIFY_OPS_AUTH_HA"),
+                "NOTIFY_OPS_TELEGRAM": os.getenv("NOTIFY_OPS_TELEGRAM"),
+            },
+            "hint": "Re-run without --dry-run to create ops canary + notify (owner action on Telegram/Alexa).",
+        }
+        print(json.dumps(report, indent=2, default=str))
+        return 0
+
     cid = "ag-notify-canary-" + uuid.uuid4().hex[:8]
     created = cl.create_ops_task(
         assignee="antigravity",
