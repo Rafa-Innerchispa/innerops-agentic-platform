@@ -26,6 +26,7 @@ from inneros_core_runtime.temporal_activities import (
     activity_publish_nats_event,
     activity_validate_completion_gate,
     activity_schedule_ops_remediation,
+    activity_durable_supervisor_review,
 )
 
 logger = logging.getLogger("temporal_worker")
@@ -72,6 +73,7 @@ async def main():
                 activity_publish_nats_event,
                 activity_validate_completion_gate,
                 activity_schedule_ops_remediation,
+                activity_durable_supervisor_review,
             ],
         )
         workers.append(worker)

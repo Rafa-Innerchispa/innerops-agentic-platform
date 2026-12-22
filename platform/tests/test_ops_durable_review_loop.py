@@ -94,6 +94,34 @@ class TestDurableReviewLoop(unittest.TestCase):
         self.assertEqual(out["proposal"]["target_patch"]["status"], "changes_required")
 
 
+class TestOwnerResumeSameTask(unittest.TestCase):
+    @patch("inneros_core_runtime.ops_durable_review_loop.authorize_review_retry")
+    @patch("inneros_core_runtime.ops_durable_review_loop.mongo_store")
+    def test_owner_routes_changes_required_to_retry(self, mock_mongo, mock_auth):
+        mock_auth.return_value = {"ok": True, "task_id": "ops_x", "status": "in_progress"}
+        db = MagicMock()
+        db.__getitem__.return_value.find_one.return_value = {
+            "task_id": "ops_x",
+            "status": "changes_required",
+            "review_recoverable": True,
+        }
+        mock_mongo.get_db.return_value = db
+        out = odrl.owner_approve_resume_same_task(
+            "ops_x", owner_actor="RAFAEL", nonce="n1", channel="telegram",
+        )
+        self.assertTrue(out.get("ok"))
+        mock_auth.assert_called_once()
+
+    @patch("inneros_core_runtime.ops_durable_review_loop.mongo_store")
+    def test_owner_skips_when_not_changes_required(self, mock_mongo):
+        db = MagicMock()
+        db.__getitem__.return_value.find_one.return_value = {"task_id": "ops_x", "status": "queued"}
+        mock_mongo.get_db.return_value = db
+        out = odrl.owner_approve_resume_same_task("ops_x", owner_actor="RAFAEL", nonce="n1", channel="push")
+        self.assertFalse(out.get("ok"))
+        self.assertFalse(out.get("routed", True))
+
+
 class TestLangGraphSupervisor(unittest.TestCase):
     def test_deterministic_supervisor_without_langgraph(self):
         from inneros_core_runtime.langgraph_supervisor_reasoning import run_semantic_supervisor_review

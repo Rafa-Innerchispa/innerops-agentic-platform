@@ -277,6 +277,20 @@ def handle_owner_reply(
             "action": "auth_late_duplicate",
         }
 
+    from inneros_core_runtime import ops_durable_review_loop as odrl
+
+    resume = odrl.owner_approve_resume_same_task(
+        tid, owner_actor=owner_actor, nonce=nonce, channel="telegram",
+    )
+    if resume.get("ok"):
+        return {
+            "ok": True,
+            "text": f"✅ `{tid}` · reintento autorizado en la *misma* tarea (sin duplicar OPS).",
+            "task_id": tid,
+            "action": "durable_review_retry",
+            "temporal": resume.get("temporal"),
+        }
+
     provider = eb.normalize_provider(task.get("preferred_provider") or task.get("assignee"))
     binding = eb.resolve_execution_binding(task)
     if not eb.requires_external_owner_authorization(task, binding):

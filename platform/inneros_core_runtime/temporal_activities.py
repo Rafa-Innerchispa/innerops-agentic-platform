@@ -1211,6 +1211,30 @@ async def activity_sync_mongo_mirror(envelope_dict: Dict[str, Any], status: str,
 
 
 @activity.defn
+async def activity_durable_supervisor_review(
+    envelope_dict: Dict[str, Any],
+    agent_res: Dict[str, Any],
+    attempt: int,
+) -> Dict[str, Any]:
+    """Semantic review (same task_id); may set Mongo changes_required — never auto-complete."""
+    from inneros_core_runtime import ops_durable_review_loop as odrl
+
+    tid = str(envelope_dict.get("task_id") or "").strip()
+    if not tid:
+        return {"ok": False, "error": "task_id_required"}
+    evidence = dict(agent_res or {})
+    evidence["workflow_attempt"] = int(attempt)
+    return odrl.record_supervisor_review(
+        tid,
+        evidence=evidence,
+        task_class=str(envelope_dict.get("task_class") or "coding"),
+        actor="temporal_supervisor",
+        idempotency_key=f"temporal-review-{tid}-attempt-{int(attempt)}",
+        use_langgraph=False,
+    )
+
+
+@activity.defn
 async def activity_schedule_ops_remediation(
     task_id: str,
     reason: str = "gate_denied",

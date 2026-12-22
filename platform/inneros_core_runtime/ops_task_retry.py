@@ -68,7 +68,12 @@ def retry_ops_task(
     reason: str = "owner_retry",
     from_agent: str = "owner",
 ) -> dict[str, Any]:
-    """Crea una OPS nueva que reemplaza una terminal fallida/cancelada (supersedes link)."""
+    """Crea una OPS **nueva** con `supersedes_task_id` (último recurso).
+
+    Si la tarea está en `changes_required` con `review_recoverable`, usar
+    `ops_durable_review_loop.authorize_review_retry` o approve owner para reanudar
+    la misma `task_id` vía Temporal (sin duplicar).
+    """
     tid = (task_id or "").strip()
     prior = mongo_store.get_db()[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or {}
     if not prior:

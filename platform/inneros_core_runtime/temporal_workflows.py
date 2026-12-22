@@ -23,6 +23,7 @@ with workflow.unsafe.imports_passed_through():
         activity_publish_nats_event,
         activity_validate_completion_gate,
         activity_schedule_ops_remediation,
+        activity_durable_supervisor_review,
     )
 
 _GATE_RECOVERABLE_MARKERS = (
@@ -30,6 +31,7 @@ _GATE_RECOVERABLE_MARKERS = (
     "pending_temporal_completion",
     "required evidence missing",
 )
+_MAX_DURABLE_ATTEMPTS = 3
 
 STANDARD_RETRY_POLICY = RetryPolicy(
     initial_interval=timedelta(seconds=2),
@@ -62,6 +64,48 @@ class OpsTaskWorkflow:
         self.candidate_result = ""
         self.cursor_handoff: Dict[str, Any] = {}
         self.cursor_completion: Dict[str, Any] = {}
+        self.review_retry_authorized = False
+        self.review_resume_token = ""
+
+    async def _wait_review_retry_authorization(
+        self,
+        envelope_dict: Dict[str, Any],
+        *,
+        review_out: Dict[str, Any],
+    ) -> bool:
+        """Block workflow until owner authorizes retry on same task_id (Mongo + signal)."""
+        self.phase = "awaiting_review_retry"
+        self.status = "changes_required"
+        self.evidence = {
+            **self.evidence,
+            "awaiting_review_retry_at": workflow.now().isoformat(),
+            "supervisor_review": review_out,
+        }
+        await workflow.execute_activity(
+            activity_sync_mongo_mirror,
+            args=[envelope_dict, "changes_required", self.evidence],
+            start_to_close_timeout=timedelta(seconds=30),
+            retry_policy=STANDARD_RETRY_POLICY,
+        )
+        self.review_retry_authorized = False
+        got = await workflow.wait_condition(
+            lambda: bool(self.review_retry_authorized),
+            timeout=timedelta(days=14),
+        )
+        if not got:
+            self.status = "pending_human_review"
+            self.phase = "review_retry_timeout"
+            await workflow.execute_activity(
+                activity_sync_mongo_mirror,
+                args=[envelope_dict, "pending_human_review", self.evidence],
+                start_to_close_timeout=timedelta(seconds=30),
+                retry_policy=STANDARD_RETRY_POLICY,
+            )
+            return False
+        self.review_retry_authorized = False
+        self.phase = "review_retry_resuming"
+        self.status = "in_progress"
+        return True
 
     async def _finalize_agent_result(
         self,
@@ -93,6 +137,16 @@ class OpsTaskWorkflow:
                     )
                     if gate_res.get("passed"):
                         break
+
+        review_res = await workflow.execute_activity(
+            activity_durable_supervisor_review,
+            args=[envelope_dict, {**(agent_res or {}), "gate_verification": gate_res}, self.attempt],
+            start_to_close_timeout=timedelta(seconds=60),
+            retry_policy=STANDARD_RETRY_POLICY,
+        )
+        if str(review_res.get("status") or "").lower() == "changes_required" and self.attempt < _MAX_DURABLE_ATTEMPTS:
+            if await self._wait_review_retry_authorization(envelope_dict, review_out=review_res):
+                return {"status": "_workflow_retry", "attempt": self.attempt, "review": review_res}
 
         if not gate_res.get("passed"):
             task_id = str(envelope_dict.get("task_id") or "")
@@ -394,39 +448,67 @@ class OpsTaskWorkflow:
 
         # 6. Run LangGraph / Agent Execution
         self.phase = "agent_execution"
-        try:
-            agent_res = await workflow.execute_activity(
-                activity_execute_agent_graph,
-                args=[envelope_dict, wt],
-                start_to_close_timeout=timedelta(seconds=300),
-                heartbeat_timeout=timedelta(seconds=60),
-                retry_policy=STANDARD_RETRY_POLICY,
-            )
-        except ActivityError as ae:
-            self.status = "pending_human_review"
-            self.phase = "circuit_breaker"
-            self.evidence = {
-                "failed_at": workflow.now().isoformat(),
-                "workflow_id": workflow.info().workflow_id,
-                "run_id": workflow.info().run_id,
-                "circuit_breaker_reason": str(ae),
-                "review_required": True,
-            }
-            await workflow.execute_activity(
-                activity_publish_nats_event,
-                args=["circuit_breaker.triggered", envelope_dict, "pending_human_review", self.evidence],
-                start_to_close_timeout=timedelta(seconds=15),
-                retry_policy=STANDARD_RETRY_POLICY,
-            )
-            await workflow.execute_activity(
-                activity_sync_mongo_mirror,
-                args=[envelope_dict, "pending_human_review", self.evidence],
-                start_to_close_timeout=timedelta(seconds=30),
-                retry_policy=STANDARD_RETRY_POLICY,
-            )
-            return {"status": "pending_human_review", "evidence": self.evidence}
+        while self.attempt <= _MAX_DURABLE_ATTEMPTS:
+            try:
+                agent_res = await workflow.execute_activity(
+                    activity_execute_agent_graph,
+                    args=[envelope_dict, wt],
+                    start_to_close_timeout=timedelta(seconds=300),
+                    heartbeat_timeout=timedelta(seconds=60),
+                    retry_policy=STANDARD_RETRY_POLICY,
+                )
+            except ActivityError as ae:
+                self.status = "pending_human_review"
+                self.phase = "circuit_breaker"
+                self.evidence = {
+                    "failed_at": workflow.now().isoformat(),
+                    "workflow_id": workflow.info().workflow_id,
+                    "run_id": workflow.info().run_id,
+                    "circuit_breaker_reason": str(ae),
+                    "review_required": True,
+                }
+                await workflow.execute_activity(
+                    activity_publish_nats_event,
+                    args=["circuit_breaker.triggered", envelope_dict, "pending_human_review", self.evidence],
+                    start_to_close_timeout=timedelta(seconds=15),
+                    retry_policy=STANDARD_RETRY_POLICY,
+                )
+                await workflow.execute_activity(
+                    activity_sync_mongo_mirror,
+                    args=[envelope_dict, "pending_human_review", self.evidence],
+                    start_to_close_timeout=timedelta(seconds=30),
+                    retry_policy=STANDARD_RETRY_POLICY,
+                )
+                return {"status": "pending_human_review", "evidence": self.evidence}
 
-        return await self._finalize_agent_result(envelope_dict, agent_res)
+            fin = await self._finalize_agent_result(envelope_dict, agent_res)
+            if str(fin.get("status") or "") == "_workflow_retry":
+                self.attempt += 1
+                self.phase = "agent_execution"
+                self.status = "in_progress"
+                wt = await workflow.execute_activity(
+                    activity_hydrate_worktree,
+                    envelope_dict,
+                    start_to_close_timeout=timedelta(seconds=60),
+                    retry_policy=STANDARD_RETRY_POLICY,
+                )
+                continue
+            return fin
+
+        self.status = "pending_human_review"
+        self.phase = "durable_attempts_exhausted"
+        self.evidence = {
+            **self.evidence,
+            "max_attempts": _MAX_DURABLE_ATTEMPTS,
+            "exhausted_at": workflow.now().isoformat(),
+        }
+        await workflow.execute_activity(
+            activity_sync_mongo_mirror,
+            args=[envelope_dict, "pending_human_review", self.evidence],
+            start_to_close_timeout=timedelta(seconds=30),
+            retry_policy=STANDARD_RETRY_POLICY,
+        )
+        return {"status": "pending_human_review", "evidence": self.evidence, "error": "durable_attempts_exhausted"}
 
     @workflow.signal
     def cursor_claim_handoff(self, payload: Dict[str, Any]) -> None:
@@ -455,6 +537,16 @@ class OpsTaskWorkflow:
     def cancel(self, reason: str) -> None:
         self.cancelled = True
         self.cancel_reason = reason
+
+    @workflow.signal
+    def review_retry_authorized(self, payload: Dict[str, Any]) -> None:
+        data = dict(payload or {})
+        token = str(data.get("resume_token") or "")
+        if self.review_resume_token and token and token != self.review_resume_token:
+            return
+        if token:
+            self.review_resume_token = token
+        self.review_retry_authorized = True
 
     @workflow.query
     def get_status(self) -> Dict[str, Any]:

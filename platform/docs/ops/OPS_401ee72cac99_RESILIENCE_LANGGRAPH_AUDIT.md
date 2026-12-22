@@ -29,7 +29,7 @@ Estado global OPS (Mongo 2026-12-21): **`COMPLETED_VERIFIED`** — SHA verificad
 
 | Componente | Decisión | Notas |
 |------------|----------|-------|
-| Temporal `OpsTaskWorkflow` | REUSE_DIRECT | Señal nueva `review_retry_authorized` (sin segundo orquestador) |
+| Temporal `OpsTaskWorkflow` | REUSE_DIRECT | Señal `review_retry_authorized` + bucle hasta 3 intentos (`temporal_workflows.py`); actividad `activity_durable_supervisor_review` |
 | LangGraph | REUSE_ADAPT | Solo `langgraph_supervisor_reasoning.py` (razonamiento supervisor) |
 | Mongo proyecciones | REUSE_DIRECT | CAS `revision`, colección `ops_durable_review_events` |
 | NATS (`durable_coordination_spine.publish_event`) | REUSE_DIRECT | Evento `ops.review.changes_required` |

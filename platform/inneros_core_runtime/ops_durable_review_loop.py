@@ -374,6 +374,35 @@ def reconcile_false_pass_reopen(
     return out
 
 
+def owner_approve_resume_same_task(
+    task_id: str,
+    *,
+    owner_actor: str,
+    nonce: str,
+    channel: str,
+) -> dict[str, Any]:
+    """Owner ACK on ntfy/Telegram/Alexa/push: resume **same** task_id when in changes_required."""
+    tid = (task_id or "").strip()
+    db = mongo_store.get_db()
+    task = db[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or {}
+    status = str(task.get("status") or "").lower()
+    if status == "changes_required" and task.get("review_recoverable"):
+        return authorize_review_retry(
+            tid,
+            owner_actor=owner_actor,
+            decision_id=nonce,
+            idempotency_key=f"owner-{channel}-{nonce}",
+            scope=channel,
+        )
+    return {
+        "ok": False,
+        "routed": False,
+        "task_id": tid,
+        "status": status,
+        "reason": "not_changes_required_recoverable",
+    }
+
+
 def windows_reviewer_client_route(task_id: str, *, host_id: str | None = None) -> dict[str, Any]:
     """Windows reviewer is a client of the canonical Intel supervisor, not a second authority."""
     from inneros_core_runtime import capability_gateway_windows as cgw
