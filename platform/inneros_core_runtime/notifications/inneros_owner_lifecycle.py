@@ -37,6 +37,28 @@ def _click(task_id: str) -> str:
     return f"{public_base_url()}/owner-ops/?task_id={task_id}"
 
 
+def _matrix_synthetic_lifecycle_muted(task: dict[str, Any]) -> bool:
+    """Matrix40 / synthetic canaries must not flood owner ntfy or Alexa."""
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    if payload.get("matrix_probe") or payload.get("synthetic_canary"):
+        return os.getenv("NOTIFY_OPS_LIFECYCLE_MATRIX", "0").strip().lower() not in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }
+    if str(task.get("task_class") or "").lower() == "canary":
+        title = str(task.get("title") or "")
+        if "matrix40r" in title.lower() or "synthetic canary" in title.lower():
+            return os.getenv("NOTIFY_OPS_LIFECYCLE_MATRIX", "0").strip().lower() not in {
+                "1",
+                "true",
+                "yes",
+                "on",
+            }
+    return False
+
+
 def _email_lifecycle_noise(task: dict[str, Any]) -> bool:
     """Correo AG-* no debe inundar el mismo topic que autorizaciones creative/IDE."""
     title = str(task.get("title") or "")
@@ -99,6 +121,8 @@ def notify_lifecycle(
 ) -> dict[str, Any]:
     if not LIFECYCLE_ON() or not ntfy.configured():
         return {"ok": False, "skipped": "inneros_lifecycle_off"}
+    if _matrix_synthetic_lifecycle_muted(task):
+        return {"ok": False, "skipped": "matrix_synthetic_lifecycle_muted", "task_id": str(task.get("task_id") or "")}
     if _email_lifecycle_noise(task):
         return {"ok": False, "skipped": "email_lifecycle_muted", "task_id": str(task.get("task_id") or "")}
     ev = (event or "").strip().lower() or str(task.get("status") or "update").lower()
