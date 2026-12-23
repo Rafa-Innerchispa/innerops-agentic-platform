@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#070d17">
+<title>Centro de eventos · InnerOS</title>
+<style>
+:root{color-scheme:dark;--bg:#070d17;--bg2:#0a1322;--text:#edf4fb;--muted:#9db0c5;--dim:#6d8299;--line:rgba(132,178,214,.14);--line2:rgba(132,178,214,.26);--teal:#a4e4de;--cyan:#6ee7f9;--gold:#f6c76b;--violet:#c084fc;--rose:#fb7185;--lime:#a3e635;--sans:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:ui-monospace,SFMono-Regular,Consolas,monospace}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;min-height:100vh;color:var(--text);font:15px/1.55 var(--sans);background:radial-gradient(circle at 10% -8%,rgba(24,78,106,.55),transparent 34rem),radial-gradient(circle at 92% 0%,rgba(75,57,120,.4),transparent 30rem),radial-gradient(circle at 55% 105%,rgba(120,42,72,.24),transparent 34rem),linear-gradient(180deg,var(--bg),var(--bg2) 55%,#07101d);-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+button{font:inherit;cursor:pointer}
+.shell{width:min(1280px,94vw);margin:0 auto;padding-bottom:34px}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:22px 0 8px}
+.brand{display:flex;align-items:center;gap:12px}
+.mark{width:42px;height:42px;border-radius:13px;border:1px solid rgba(164,228,222,.34);background:linear-gradient(145deg,rgba(27,66,87,.95),rgba(12,26,45,.95));display:grid;place-items:center;color:var(--teal);box-shadow:0 0 26px rgba(110,231,249,.12)}
+.mark svg{width:23px;height:23px}
+.brand strong{display:block;font-size:16px;letter-spacing:-.01em}
+.brand small{display:block;color:var(--dim);font-size:10px;letter-spacing:.15em;text-transform:uppercase;margin-top:2px}
+.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.lang-toggle{display:flex;padding:3px;border:1px solid var(--line);border-radius:999px;background:rgba(8,16,29,.7)}
+.lang-toggle button{border:0;background:transparent;color:var(--dim);font:700 10px var(--mono);letter-spacing:.08em;padding:6px 9px;border-radius:999px}
+.lang-toggle button.active{color:#08121f;background:var(--teal);box-shadow:0 0 18px rgba(164,228,222,.28)}
+.ghost{border:1px solid var(--line);background:rgba(8,16,29,.62);color:var(--muted);border-radius:999px;padding:9px 13px;font-size:12px;font-weight:600;transition:.18s}
+.ghost:hover{color:var(--text);border-color:rgba(164,228,222,.45);box-shadow:0 0 20px rgba(110,231,249,.12)}
+.hero{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;flex-wrap:wrap;padding:38px 0 22px}
+.eyebrow{display:inline-flex;align-items:center;gap:9px;color:var(--rose);font-size:11px;font-weight:750;letter-spacing:.18em;text-transform:uppercase}
+.pulse{width:7px;height:7px;border-radius:50%;background:var(--rose);box-shadow:0 0 0 0 rgba(251,113,133,.5);animation:ringPulse 2.6s ease-out infinite}
+h1{margin:14px 0 10px;font-size:clamp(34px,5vw,60px);line-height:1.02;letter-spacing:-.055em;font-weight:720}
+h1 em{font-style:normal;color:var(--gold);text-shadow:0 0 34px rgba(246,199,107,.22)}
+.hero p{margin:0;color:var(--muted);font-size:16px;max-width:760px;line-height:1.6}
+.hero-side{display:flex;flex-direction:column;align-items:flex-end;gap:9px}
+.updated{color:var(--dim);font:600 10px var(--mono);letter-spacing:.08em;text-transform:uppercase}
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px}
+.panel{grid-column:span 4;position:relative;border:1px solid var(--line);border-radius:20px;background:linear-gradient(155deg,rgba(17,31,52,.86),rgba(9,18,32,.9));overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.2);animation:cardIn .45s ease both;min-height:180px}
+.panel.wide{grid-column:span 8}
+.panel.full{grid-column:span 12}
+.panel::after{content:"";position:absolute;left:0;right:0;top:0;height:1px;background:linear-gradient(90deg,transparent,var(--accent,var(--cyan)),transparent);opacity:.55}
+.panel::before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 88% 0%,color-mix(in srgb,var(--accent,var(--cyan)) 14%,transparent),transparent 42%);opacity:.8;pointer-events:none}
+.panel-head{position:relative;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:17px 18px 12px;border-bottom:1px solid rgba(132,178,214,.1)}
+.panel-title{display:flex;align-items:center;gap:10px;min-width:0}
+.p-dot{width:8px;height:8px;border-radius:50%;background:var(--accent,var(--cyan));box-shadow:0 0 14px var(--accent,var(--cyan));flex:0 0 auto}
+.panel h2{margin:0;font-size:16px;letter-spacing:-.02em;font-weight:680}
+.count{font:700 10px var(--mono);color:var(--accent,var(--cyan));border:1px solid color-mix(in srgb,var(--accent,var(--cyan)) 30%,transparent);background:color-mix(in srgb,var(--accent,var(--cyan)) 8%,transparent);padding:4px 8px;border-radius:999px;white-space:nowrap}
+.panel-body{position:relative;padding:8px 10px 12px;max-height:440px;overflow:auto}
+.panel-body::-webkit-scrollbar{width:8px}.panel-body::-webkit-scrollbar-thumb{background:rgba(132,178,214,.2);border-radius:99px}
+.row{display:flex;gap:11px;padding:11px 9px;border-radius:13px;transition:background .15s}
+.row:hover{background:rgba(110,231,249,.055)}
+.row+.row{border-top:1px solid rgba(132,178,214,.07)}
+.pri{width:7px;height:7px;border-radius:50%;margin-top:7px;flex:0 0 auto;background:var(--teal);box-shadow:0 0 10px rgba(164,228,222,.5)}
+.pri.p3{background:var(--gold);box-shadow:0 0 10px rgba(246,199,107,.55)}
+.pri.p4,.pri.p5{background:var(--rose);box-shadow:0 0 12px rgba(251,113,133,.65)}
+.row-main{min-width:0;flex:1}
+.row-top{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.row-title{font-size:13.5px;font-weight:650;letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+a.row-title:hover{color:var(--cyan)}
+.row time{color:var(--dim);font:600 9.5px var(--mono);letter-spacing:.05em;white-space:nowrap;flex:0 0 auto}
+.row p{margin:3px 0 0;color:var(--muted);font-size:12px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.meta{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.tag{font:700 8.5px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim);border:1px solid var(--line);border-radius:999px;padding:2px 6px}
+.tag.hot{color:var(--rose);border-color:rgba(251,113,133,.3)}
+.empty{padding:22px 14px;color:var(--dim);font-size:13px;text-align:center}
+.empty b{display:block;color:var(--text);margin-bottom:4px;font-size:13.5px}
+.pill{display:inline-flex;align-items:center;gap:5px;font:700 9px var(--mono);letter-spacing:.05em;text-transform:uppercase;border-radius:999px;padding:3px 7px;border:1px solid rgba(164,228,222,.25);color:var(--teal);background:rgba(164,228,222,.07);white-space:nowrap}
+.pill.wait{color:var(--gold);border-color:rgba(246,199,107,.3);background:rgba(246,199,107,.07)}
+.pill.run{color:var(--lime);border-color:rgba(163,230,53,.3);background:rgba(163,230,53,.07)}
+.gh-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:0}
+.gh-col{padding:4px 8px 8px}
+.gh-col+.gh-col{border-left:1px solid rgba(132,178,214,.1)}
+.gh-sub{padding:10px 10px 4px;color:var(--dim);font:700 9.5px var(--mono);letter-spacing:.12em;text-transform:uppercase}
+.repo-desc{color:var(--muted);font-size:11.5px;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.status-banner{margin:24px 0;border:1px solid rgba(251,113,133,.3);background:rgba(251,113,133,.08);border-radius:18px;padding:20px;color:#ffd5da;font-size:14px}
+.refresh{border:1px solid rgba(164,228,222,.32);background:linear-gradient(145deg,rgba(20,48,64,.85),rgba(10,21,37,.9));color:var(--teal);border-radius:999px;padding:9px 14px;font-size:12px;font-weight:650;transition:.18s}
+.refresh:hover{border-color:var(--teal);box-shadow:0 0 24px rgba(110,231,249,.16)}
+.refresh[disabled]{opacity:.55;cursor:progress}
+.footer{margin-top:26px;padding:18px 0 0;border-top:1px solid var(--line);color:var(--dim);font-size:12px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.footer a{color:var(--teal)}
+@keyframes ringPulse{0%{box-shadow:0 0 0 0 rgba(251,113,133,.45)}70%{box-shadow:0 0 0 8px rgba(251,113,133,0)}100%{box-shadow:0 0 0 0 rgba(251,113,133,0)}}
+@keyframes cardIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media(max-width:1000px){.panel{grid-column:span 6}.panel.wide,.panel.full{grid-column:span 12}.gh-grid{grid-template-columns:1fr}.gh-col+.gh-col{border-left:0;border-top:1px solid rgba(132,178,214,.1)}}
+@media(max-width:640px){.panel{grid-column:span 12}.hero-side{align-items:flex-start}.brand small{display:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="InnerOS · Inicio">
+      <span class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2.2"/><ellipse cx="12" cy="12" rx="9" ry="3.6"/><ellipse cx="12" cy="12" rx="9" ry="3.6" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="9" ry="3.6" transform="rotate(120 12 12)"/></svg></span>
+      <span><strong>InnerOS</strong><small data-i18n="brand">Centro de eventos</small></span>
+    </a>
+    <div class="actions">
+      <div class="lang-toggle" role="group" aria-label="Language"><button type="button" data-lang="es">ES</button><button type="button" data-lang="en">EN</button></div>
+      <a class="ghost" href="/" target="_self" data-i18n="home">← Volver al inicio</a>
+    </div>
+  </header>
+  <main>
+    <section class="hero">
+      <div>
+        <div class="eyebrow"><span class="pulse"></span><span data-i18n="eyebrow">Pulso operativo en vivo</span></div>
+        <h1 data-i18n-html="title">Centro de <em>eventos</em></h1>
+        <p data-i18n="subtitle">Lo que está pasando ahora en InnerOS: stream ntfy, aprobaciones pendientes, trabajo activo de agentes y GitHub.</p>
+      </div>
+      <div class="hero-side">
+        <button class="refresh" id="refreshBtn" type="button" data-i18n="refresh">Actualizar</button>
+        <span class="updated" id="updated">—</span>
+      </div>
+    </section>
+    <div id="banner"></div>
+    <div class="grid" id="grid">
+      <section class="panel wide" id="eventos" style="--accent:#fb7185">
+        <div class="panel-head"><div class="panel-title"><span class="p-dot"></span><h2 data-i18n="eventsTitle">Eventos recientes</h2></div><span class="count" id="eventsCount">—</span></div>
+        <div class="panel-body" id="eventsList"><div class="empty">…</div></div>
+      </section>
+      <section class="panel" id="aprobaciones" style="--accent:#f6c76b">
+        <div class="panel-head"><div class="panel-title"><span class="p-dot"></span><h2 data-i18n="pendingTitle">Aprobaciones pendientes</h2></div><span class="count" id="pendingCount">—</span></div>
+        <div class="panel-body" id="pendingList"><div class="empty">…</div></div>
+      </section>
+      <section class="panel" id="trabajo" style="--accent:#a3e635">
+        <div class="panel-head"><div class="panel-title"><span class="p-dot"></span><h2 data-i18n="activeTitle">Trabajo activo</h2></div><span class="count" id="activeCount">—</span></div>
+        <div class="panel-body" id="activeList"><div class="empty">…</div></div>
+      </section>
+      <section class="panel" id="github" style="--accent:#94a3b8">
+        <div class="panel-head"><div class="panel-title"><span class="p-dot"></span><h2>GitHub</h2></div><span class="count" id="ghCount">—</span></div>
+        <div class="panel-body" id="ghList"><div class="empty">…</div></div>
+      </section>
+      <section class="panel full" id="github-repos" style="--accent:#6ee7f9">
+        <div class="panel-head"><div class="panel-title"><span class="p-dot"></span><h2 data-i18n="reposTitle">Repositorios con actividad reciente</h2></div><a class="ghost" href="https://github.com/Rafa-Innerchispa" target="_blank" rel="noopener noreferrer">github.com/Rafa-Innerchispa ↗</a></div>
+        <div class="panel-body" id="repoList"><div class="empty">…</div></div>
+      </section>
+    </div>
+  </main>
+  <footer class="footer"><span><b>InnerOS</b> · Solo administradores · datos locales de ntfy, Owner Push y GitHub</span><span><a href="https://www.innerchispa.us/inneros/" target="_blank" rel="noopener noreferrer">inneros · página oficial ↗</a></span></footer>
+</div>
+<script>
+(()=>{
+const I18N={
+es:{brand:'Centro de eventos',home:'← Volver al inicio',eyebrow:'Pulso operativo en vivo',title:'Centro de <em>eventos</em>',subtitle:'Lo que está pasando ahora en InnerOS: stream ntfy, aprobaciones pendientes, trabajo activo de agentes y GitHub.',refresh:'Actualizar',eventsTitle:'Eventos recientes',pendingTitle:'Aprobaciones pendientes',activeTitle:'Trabajo activo',reposTitle:'Repositorios con actividad reciente',loading:'Cargando…',updated:'Actualizado',noneEvents:'Sin eventos recientes',noneEventsHint:'El stream ntfy está disponible pero no hay mensajes nuevos.',nonePending:'Sin aprobaciones pendientes',nonePendingHint:'Todo lo que requiere tu decisión está al día.',noneActive:'Sin trabajo activo',noneActiveHint:'No hay tareas de agentes en vuelo ahora mismo.',noneGh:'Sin notificaciones sin leer',noneGhHint:'GitHub no reporta novedades pendientes.',noneRepos:'Sin repositorios recientes',noneReposHint:'No se pudo leer la actividad pública.',restricted:'Acceso restringido',restrictedHint:'Este centro es solo para administradores autorizados.',error:'No se pudieron cargar los datos en vivo.'},
+en:{brand:'Event Center',home:'← Back to home',eyebrow:'Live operational pulse',title:'Event <em>center</em>',subtitle:'What is happening right now in InnerOS: ntfy stream, pending approvals, active agent work and GitHub.',refresh:'Refresh',eventsTitle:'Recent events',pendingTitle:'Pending approvals',activeTitle:'Active work',reposTitle:'Recently active repositories',loading:'Loading…',updated:'Updated',noneEvents:'No recent events',noneEventsHint:'The ntfy stream is available but there are no new messages.',nonePending:'No pending approvals',nonePendingHint:'Everything that needs your decision is up to date.',noneActive:'No active work',noneActiveHint:'No agent tasks are in flight right now.',noneGh:'No unread notifications',noneGhHint:'GitHub reports no pending updates.',noneRepos:'No recent repositories',noneReposHint:'Recent public activity could not be read.',restricted:'Restricted access',restrictedHint:'This center is for authorized administrators only.',error:'Live data could not be loaded.'}
+};
+let lang=localStorage.getItem('inneros_lang')||((navigator.language||'es').toLowerCase().startsWith('en')?'en':'es');
+let state={events:null,github:null,loading:false};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const T=()=>I18N[lang];
+const safeUrl=u=>/^https?:\/\//i.test(String(u||''))?String(u):'';
+function ago(iso){if(!iso)return '';const d=new Date(iso);if(isNaN(d))return '';const s=Math.max(0,Math.floor((Date.now()-d.getTime())/1000));if(s<60)return lang==='en'?`${s}s ago`:`hace ${s}s`;const m=Math.floor(s/60);if(m<60)return lang==='en'?`${m}m ago`:`hace ${m}m`;const h=Math.floor(m/60);if(h<24)return lang==='en'?`${h}h ago`:`hace ${h}h`;const days=Math.floor(h/24);return lang==='en'?`${days}d ago`:`hace ${days}d`;}
+function applyChrome(){document.documentElement.lang=lang;const t=T();document.title=`${t.brand} · InnerOS`;document.querySelectorAll('[data-i18n]').forEach(el=>{const k=el.getAttribute('data-i18n');if(t[k])el.textContent=t[k]});document.querySelectorAll('[data-i18n-html]').forEach(el=>{const k=el.getAttribute('data-i18n-html');if(t[k])el.innerHTML=t[k]});document.querySelectorAll('.lang-toggle button').forEach(b=>b.classList.toggle('active',b.dataset.lang===lang));if(state.events||state.github)render();}
+function rowShell(pri,title,time,body,meta,url){const titleHtml=url?`<a class="row-title" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(title)}</a>`:`<span class="row-title">${esc(title)}</span>`;return `<div class="row"><span class="pri p${pri}"></span><div class="row-main"><div class="row-top">${titleHtml}<time>${esc(time)}</time></div>${body?`<p>${esc(body)}</p>`:''}${meta?`<div class="meta">${meta}</div>`:''}</div></div>`}
+function renderEvents(){const t=T(),d=state.events&&state.events.ntfy;if(!d||!d.ok){$('eventsCount').textContent='—';$('eventsList').innerHTML=`<div class="empty"><b>${esc(t.noneEvents)}</b>${esc(t.noneEventsHint)}</div>`;return}$('eventsCount').textContent=`${d.total??d.items.length}`;if(!d.items.length){$('eventsList').innerHTML=`<div class="empty"><b>${esc(t.noneEvents)}</b>${esc(t.noneEventsHint)}</div>`;return}$('eventsList').innerHTML=d.items.map(it=>{const pri=it.priority>=4?4:it.priority>=3?3:2;const tags=(it.tags||[]).map(x=>`<span class="tag ${pri>=4?'hot':''}">${esc(x)}</span>`).join('');const pTag=it.priority?`<span class="tag">P${esc(it.priority)}</span>`:'';return rowShell(pri,it.title,ago(it.time),it.message,`${pTag}<span class="tag">${esc(it.topic)}</span>${tags}`,safeUrl(it.url))}).join('')}
+function renderPending(){const t=T(),d=state.events&&state.events.owner_push;if(!d||!d.ok){$('pendingCount').textContent='—';$('pendingList').innerHTML=`<div class="empty"><b>${esc(t.nonePending)}</b>${esc(t.nonePendingHint)}</div>`;return}$('pendingCount').textContent=`${d.pending_count}`;if(!d.pending.length){$('pendingList').innerHTML=`<div class="empty"><b>${esc(t.nonePending)}</b>${esc(t.nonePendingHint)}</div>`;return}$('pendingList').innerHTML=d.pending.map(it=>rowShell(3,it.title,ago(it.created_at),it.objective,`<span class="pill wait">${esc(it.status)}</span>${it.source?`<span class="tag">${esc(it.source)}</span>`:''}`,'')).join('')}
+function renderActive(){const t=T(),d=state.events&&state.events.owner_push;if(!d||!d.ok){$('activeCount').textContent='—';$('activeList').innerHTML=`<div class="empty"><b>${esc(t.noneActive)}</b>${esc(t.noneActiveHint)}</div>`;return}$('activeCount').textContent=`${d.active_count}`;if(!d.active.length){$('activeList').innerHTML=`<div class="empty"><b>${esc(t.noneActive)}</b>${esc(t.noneActiveHint)}</div>`;return}$('activeList').innerHTML=d.active.map(it=>rowShell(2,it.title,ago(it.updated_at),'',`<span class="pill run">${esc(it.status)}</span>${it.assignee?`<span class="tag">${esc(it.assignee)}</span>`:''}`,'')).join('')}
+function renderGithub(){const t=T(),d=state.github;if(!d||!d.ok){$('ghCount').textContent='—';$('ghList').innerHTML=`<div class="empty"><b>${esc(t.noneGh)}</b>${esc(t.noneGhHint)}</div>`;$('repoList').innerHTML=`<div class="empty"><b>${esc(t.noneRepos)}</b>${esc(t.noneReposHint)}</div>`;return}$('ghCount').textContent=`${d.unread_count}`;if(!d.notifications.length){$('ghList').innerHTML=`<div class="empty"><b>${esc(t.noneGh)}</b>${esc(t.noneGhHint)}</div>`}else{$('ghList').innerHTML=d.notifications.map(n=>rowShell(n.reason==='ci_activity'?4:3,`${n.repo.split('/').pop()} · ${n.title}`,ago(n.updated_at),'',`<span class="tag ${n.reason==='ci_activity'?'hot':''}">${esc(n.type)}</span><span class="tag">${esc(n.reason)}</span>`,safeUrl(n.url))).join('')}if(!d.repos.length){$('repoList').innerHTML=`<div class="empty"><b>${esc(t.noneRepos)}</b>${esc(t.noneReposHint)}</div>`}else{$('repoList').innerHTML=d.repos.map(r=>{const url=safeUrl(r.url);const title=url?`<a class="row-title" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(r.name)}</a>`:`<span class="row-title">${esc(r.name)}</span>`;return `<div class="row"><span class="pri p2"></span><div class="row-main"><div class="row-top">${title}<time>${esc(ago(r.pushed_at))}</time></div><div class="repo-desc">${esc(r.description||'—')}</div><div class="meta">${r.language?`<span class="tag">${esc(r.language)}</span>`:''}${r.private?'<span class="tag">private</span>':''}</div></div></div>`}).join('')}}
+function render(){renderEvents();renderPending();renderActive();renderGithub();setUpdated()}
+function setUpdated(){const g=state.events&&state.events.generated_at;$('updated').textContent=g?`${T().updated} ${new Date(g).toLocaleTimeString(lang==='en'?'en-US':'es-EC',{hour:'2-digit',minute:'2-digit'})}`:''}
+function showRestricted(){const t=T();$('banner').innerHTML=`<div class="status-banner"><b>${esc(t.restricted)}</b> · ${esc(t.restrictedHint)}</div>`;$('grid').style.display='none'}
+async function load(){if(state.loading)return;state.loading=true;$('refreshBtn').disabled=true;const getEvents=async()=>{const r=await fetch('/api/portal/events',{credentials:'same-origin',cache:'no-store'});if(r.status===401){location.href='/login';return}if(r.status===403){showRestricted();return}state.events=await r.json();renderEvents();renderPending();renderActive();setUpdated()};const getGithub=async()=>{const r=await fetch('/api/portal/github',{credentials:'same-origin',cache:'no-store'});if(r.status===401){location.href='/login';return}if(r.status===403){showRestricted();return}state.github=await r.json();renderGithub()};try{await Promise.allSettled([getEvents(),getGithub()])}catch(e){$('banner').innerHTML=`<div class="status-banner">${esc(T().error)}</div>`}finally{state.loading=false;$('refreshBtn').disabled=false}}
+$('refreshBtn').addEventListener('click',load);document.querySelectorAll('.lang-toggle button').forEach(b=>b.addEventListener('click',()=>{lang=b.dataset.lang;localStorage.setItem('inneros_lang',lang);applyChrome()}));applyChrome();load();setInterval(load,30000);
+})();
+</script>
+</body>
+</html>

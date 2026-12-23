@@ -124,3 +124,61 @@ def test_home_has_animated_module_orbit_markup():
     assert "Ralfi IA" in html
     assert "InnerLedger" in html
     assert "Access One" in html
+
+
+def test_admin_catalog_exposes_events_internal_services_and_github():
+    payload = home_catalog.catalog_for(_admin_record(), "rlopez")
+    sections = {section["id"]: section for section in payload["sections"]}
+    assert {"events", "internal", "github"} <= set(sections)
+    event_urls = {item["url"] for item in sections["events"]["items"]}
+    assert "/eventos" in event_urls
+    internal_urls = {item["url"] for item in sections["internal"]["items"]}
+    assert "http://192.168.1.4:5173/" in internal_urls
+    assert "http://192.168.1.4:8100/docs" in internal_urls
+    assert "http://192.168.1.5:3000/" in internal_urls
+    github_urls = {item["url"] for item in sections["github"]["items"]}
+    assert "https://github.com/notifications" in github_urls
+    ecosystem_urls = {item["url"] for item in sections["ecosystem"]["items"]}
+    assert "https://www.innerchispa.us/inneros/" in ecosystem_urls
+    assert "https://pcdoctor.ai/inneros/" in ecosystem_urls
+
+
+def test_non_admin_does_not_see_events_internal_or_github_sections():
+    payload = home_catalog.catalog_for({"role": "user", "google_email": "member@example.com"}, "member")
+    sections = {section["id"]: section for section in payload["sections"]}
+    assert "events" not in sections
+    assert "internal" not in sections
+    assert "github" not in sections
+
+
+def test_orbit_modules_are_clickable_links_and_core_opens_official_site():
+    html = (PORTAL_DIR / "portal" / "home_v2.html").read_text(encoding="utf-8")
+    assert html.count('<a class="module-chip"') == 9
+    assert 'class="module-orbit m1"' in html
+    assert 'href="https://www.innerchispa.us/inneros/"' in html
+    assert 'class="orbit-core"' in html
+    assert "animation-play-state:paused" in html
+    assert "opacity:0;animation:counterOrbit" not in html
+
+
+def test_events_page_requires_admin_and_serves_for_admin():
+    portal_server.app.dependency_overrides[portal_server.get_current_user] = lambda: "guest"
+    try:
+        with patch.object(portal_server, "get_user_record", return_value={"role": "user"}):
+            assert TestClient(portal_server.app).get("/eventos").status_code == 403
+            assert TestClient(portal_server.app).get("/api/portal/events").status_code == 403
+            assert TestClient(portal_server.app).get("/api/portal/github").status_code == 403
+    finally:
+        portal_server.app.dependency_overrides.clear()
+    portal_server.app.dependency_overrides[portal_server.get_current_user] = lambda: "rlopez"
+    try:
+        with patch.object(portal_server, "get_user_record", return_value=_admin_record()):
+            page = TestClient(portal_server.app).get("/eventos")
+            assert page.status_code == 200
+            assert "Centro de eventos" in page.text
+            with patch.object(portal_server, "events_snapshot", return_value={"ok": True, "ntfy": {"ok": True, "items": []}, "owner_push": {"ok": True}}):
+                api = TestClient(portal_server.app).get("/api/portal/events")
+            assert api.status_code == 200
+            assert api.json()["ok"] is True
+    finally:
+        portal_server.app.dependency_overrides.clear()

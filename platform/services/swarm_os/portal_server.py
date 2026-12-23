@@ -21,6 +21,7 @@ if RAPHIIA_ROOT not in sys.path:
 
 from raphiia_openai import portal_bridge  # noqa: E402
 from raphiia_openai.ops_routes import router as ops_router  # noqa: E402
+from portal_live import events_snapshot, github_snapshot  # noqa: E402
 
 try:
     from inneros_core_runtime import oauth_store as _inneros_oauth_store
@@ -278,6 +279,43 @@ async def api_home_catalog(user: str = Depends(get_current_user)):
     from home_catalog import catalog_for
     record = get_user_record(user)
     response = JSONResponse(content=catalog_for(record, user))
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    return response
+
+
+@app.get("/eventos", response_class=HTMLResponse)
+async def portal_events_page(user: str = Depends(get_current_user)):
+    if not user:
+        return RedirectResponse(url="/login")
+    if not is_admin_user(user):
+        raise HTTPException(status_code=403, detail="Solo administrador autorizado")
+    events_path = os.path.join(PORTAL_DIR, "events.html")
+    if not os.path.exists(events_path):
+        raise HTTPException(status_code=404, detail="events page not found")
+    with open(events_path, "r", encoding="utf-8") as f:
+        response = HTMLResponse(content=f.read())
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    return response
+
+
+@app.get("/api/portal/events")
+def api_portal_events(user: str = Depends(get_current_user)):
+    if not user:
+        raise HTTPException(status_code=401, detail="No autorizado")
+    if not is_admin_user(user):
+        raise HTTPException(status_code=403, detail="Solo administrador autorizado")
+    response = JSONResponse(content=events_snapshot())
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    return response
+
+
+@app.get("/api/portal/github")
+def api_portal_github(user: str = Depends(get_current_user)):
+    if not user:
+        raise HTTPException(status_code=401, detail="No autorizado")
+    if not is_admin_user(user):
+        raise HTTPException(status_code=403, detail="Solo administrador autorizado")
+    response = JSONResponse(content=github_snapshot())
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     return response
 
