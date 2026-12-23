@@ -1,0 +1,137 @@
+{
+  "schema": "inneros.creatorcore.gpu_lease_router.v1",
+  "task_id": "ops_07029be4471d",
+  "recorded_at": "2026-12-23T23:03:45.272206+00:00",
+  "component": "platform/scripts/inneros_gpu_lease_router.py",
+  "reuses": "CreatorCore studio/gpu_manager.py (switch_profile owner_approved=True, docker stop/start vLLM, locks, telemetry)",
+  "features": [
+    "exclusive lease with random token",
+    "TTL default600 max1800 sec",
+    "renew with max lifetime cap",
+    "409 gpu_busy + Retry-After for competing job",
+    "release restores ai_inference and starts vLLM",
+    "watchdog releases expired lease every5s",
+    "history tail audit",
+    "DRY_RUN=1 safe default; real mode via env"
+  ],
+  "dry_run_test": {
+    "acquire": {
+      "status": 200,
+      "ok": true,
+      "job_id": "test_video_001",
+      "ttl_sec": 90,
+      "dry_run": true,
+      "gpu": {
+        "ok": true,
+        "dry_run": true,
+        "profile": "video_production",
+        "reason": "lease_acquire:test_video_001"
+      },
+      "token_len": 32
+    },
+    "busy": {
+      "status": 409,
+      "body": {
+        "ok": false,
+        "error": "gpu_busy",
+        "holder": "test_video_001",
+        "retry_after_sec": 89,
+        "expires_at": "2026-12-23T23:04:51.300652+00:00"
+      }
+    },
+    "status_active": {
+      "ok": true,
+      "dry_run": true,
+      "active": true,
+      "lease": {
+        "job_id": "test_video_001",
+        "acquired_at": "2026-12-23T23:03:21.300652+00:00",
+        "expires_at": "2026-12-23T23:04:51.300652+00:00",
+        "remaining_sec": 89,
+        "expired": false
+      },
+      "updated_at": "2026-12-23T23:03:21.300652+00:00",
+      "last_release": null,
+      "history_tail": [
+        {
+          "at": "2026-12-23T23:03:21.300685+00:00",
+          "event": "acquired",
+          "job_id": "test_video_001",
+          "ttl_sec": 90,
+          "dry_run": true
+        }
+      ]
+    },
+    "renew": {
+      "status": 200,
+      "body": {
+        "ok": true,
+        "job_id": "test_video_001",
+        "expires_at": "2026-12-23T23:05:51.300652+00:00"
+      }
+    },
+    "release_wrong": {
+      "status": 403,
+      "body": {
+        "ok": false,
+        "error": "invalid_lease_token"
+      }
+    },
+    "release_ok": {
+      "status": 200,
+      "body": {
+        "ok": true,
+        "released": true,
+        "job_id": "test_video_001",
+        "reason": "test_complete",
+        "result": {
+          "ok": true,
+          "dry_run": true,
+          "profile": "ai_inference",
+          "reason": "lease_release:test_video_001:test_complete"
+        }
+      }
+    },
+    "status_released": {
+      "ok": true,
+      "dry_run": true,
+      "active": false,
+      "lease": null,
+      "updated_at": "2026-12-23T23:03:21.307541+00:00",
+      "last_release": {
+        "at": "2026-12-23T23:03:21.311465+00:00",
+        "job_id": "test_video_001",
+        "reason": "test_complete",
+        "result": {
+          "ok": true,
+          "dry_run": true,
+          "profile": "ai_inference",
+          "reason": "lease_release:test_video_001:test_complete"
+        }
+      },
+      "history_tail": [
+        {
+          "at": "2026-12-23T23:03:21.300685+00:00",
+          "event": "acquired",
+          "job_id": "test_video_001",
+          "ttl_sec": 90,
+          "dry_run": true
+        },
+        {
+          "at": "2026-12-23T23:03:21.311493+00:00",
+          "event": "released",
+          "job_id": "test_video_001",
+          "reason": "test_complete",
+          "elapsed_sec": 0.01
+        }
+      ]
+    }
+  },
+  "not_yet_done": [
+    "Real pause/resume not executed while AMD video stack incomplete",
+    "Qwen wait-gate proxy not yet placed in front of OpenCode/vLLM; while real lease active Qwen calls will fail/wait at client",
+    "ComfyUI AMD and LTX/Wan weights not installed yet",
+    "Router not yet invoked by motion_engine jobs"
+  ],
+  "verdict": "GPU_LEASE_ROUTER_IMPLEMENTED_AND_TESTED_DRY_RUN; real video activation pending AMD stack"
+}

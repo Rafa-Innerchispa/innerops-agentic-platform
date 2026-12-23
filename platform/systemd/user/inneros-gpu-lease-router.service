@@ -1,0 +1,18 @@
+[Unit]
+Description=InnerOS GPU Lease Router — exclusive AMD video lease over CreatorCore gpu_manager (loopback :8799)
+After=network-online.target inneros-local-studio.service
+Wants=network-online.target
+[Service]
+Type=simple
+Environment=PYTHONPATH=/home/rlopez/inneros/inneros_core/platform
+Environment=INNEROS_GPU_ROUTER_HOST=127.0.0.1
+Environment=INNEROS_GPU_ROUTER_PORT=8799
+# Safe default until AMD ComfyUI/LTX are installed and tested. Set 0 in a drop-in for real pause/resume.
+Environment=INNEROS_GPU_ROUTER_DRY_RUN=1
+ExecStart=/home/rlopez/inneros/inneros_core/platform/venv/bin/python3 /home/rlopez/inneros/inneros_core/var/local_execution/worktrees/Rafa-Innerchispa__innerops-agentic-platform/cursor__ops-78b2bac33edd/platform/scripts/inneros_gpu_lease_router.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+[Install]
+WantedBy=default.target

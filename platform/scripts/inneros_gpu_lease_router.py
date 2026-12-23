@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""InnerOS GPU Lease Router — exclusive AMD video lease over CreatorCore gpu_manager.
+
+Reuses existing studio/gpu_manager.py (docker stop/start vLLM, locks, telemetry).
+Adds exclusive job lease, TTL, renew, watchdog auto-restore and audit state.
+Default DRY_RUN=1 is safe for testing; set INNEROS_GPU_ROUTER_DRY_RUN=0 to control GPU.
+"""
+from __future__ import annotations
+import asyncio, json, os, secrets, sys, time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+from aiohttp import web
+
+STUDIO_ROOT = Path(os.getenv("INNEROS_CREATORCORE_STUDIO_ROOT", "/home/rlopez/inneros/inneros_core/var/local_execution/worktrees/Rafa-Innerchispa__inneros-local-studio/antigravity__studio-consolidated-20261208/studio"))
+if str(STUDIO_ROOT) not in sys.path: sys.path.insert(0, str(STUDIO_ROOT))
+import gpu_manager  # noqa: E402
+
+HOST = os.getenv("INNEROS_GPU_ROUTER_HOST", "127.0.0.1")
+PORT = int(os.getenv("INNEROS_GPU_ROUTER_PORT", "8799"))
+DRY_RUN = os.getenv("INNEROS_GPU_ROUTER_DRY_RUN", "1").strip().lower() not in {"0", "false", "no", "off"}
+STATE_FILE = Path(os.getenv("INNEROS_GPU_ROUTER_STATE", "/home/rlopez/data/ralfia/creatorcore_storage/manifests/gpu_lease_state.json"))
+DEFAULT_TTL = int(os.getenv("INNEROS_GPU_ROUTER_TTL_SEC", "600"))
+MAX_TTL = int(os.getenv("INNEROS_GPU_ROUTER_MAX_TTL_SEC", "1800"))
+_LOCK = asyncio.Lock()
+
+def _now() -> float: return time.time()
+def _iso(ts: float | None = None) -> str: return datetime.fromtimestamp(ts or _now(), tz=timezone.utc).isoformat()
+def _read() -> dict[str, Any]:
+    try: return json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    except Exception: return {"active": False, "history": []}
+def _write(st: dict[str, Any]) -> None:
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = STATE_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(st, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, STATE_FILE)
+
+def _switch(profile: str, reason: str) -> dict[str, Any]:
+    if DRY_RUN:
+        return {"ok": True, "dry_run": True, "profile": profile, "reason": reason}
+    try:
+        return gpu_manager.switch_profile(profile, owner_approved=True, reason=reason)
+    except Exception as exc:
+        return {"ok": False, "error": type(exc).__name__, "detail": str(exc)[:240]}
+
+def _expired(lease: dict[str, Any] | None) -> bool:
+    return bool(lease and float(lease.get("expires_at") or 0) <= _now())
+
+def _append_history(st: dict[str, Any], event: str, **data: Any) -> None:
+    h = list(st.get("history") or [])
+    h.append({"at": _iso(), "event": event, **data})
+    st["history"] = h[-50:]
+
+async def _release_locked(st: dict[str, Any], reason: str, token: str | None = None) -> tuple[bool, dict[str, Any]]:
+    lease = st.get("active_lease") if st.get("active") else None
+    if not lease:
+        st["active"] = False; _write(st); return True, {"ok": True, "already_released": True}
+    if token is not None and not secrets.compare_digest(str(token), str(lease.get("token") or "")):
+        return False, {"ok": False, "error": "invalid_lease_token"}
+    res = await asyncio.to_thread(_switch, "ai_inference", f"lease_release:{lease.get('job_id')}:{reason}")
+    if not res.get("ok"):
+        _append_history(st, "release_failed", job_id=lease.get("job_id"), reason=reason, result=res); _write(st)
+        return False, {"ok": False, "error": "gpu_restore_failed", "detail": res}
+    st["active"] = False; st["last_release"] = {"at": _iso(), "job_id": lease.get("job_id"), "reason": reason, "result": res}
+    _append_history(st, "released", job_id=lease.get("job_id"), reason=reason, elapsed_sec=round(_now() - float(lease.get("acquired_at") or _now()), 2))
+    _write(st); return True, {"ok": True, "released": True, "job_id": lease.get("job_id"), "reason": reason, "result": res}
+
+async def acquire(request: web.Request) -> web.Response:
+    try: body = await request.json() if request.can_read_body else {}
+    except Exception: return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    job_id = str(body.get("job_id") or f"job_{secrets.token_hex(4)}")[:80]
+    try: ttl = int(body.get("ttl_sec") or DEFAULT_TTL)
+    except Exception: ttl = DEFAULT_TTL
+    ttl = max(30, min(ttl, MAX_TTL))
+    async with _LOCK:
+        st = _read(); lease = st.get("active_lease") if st.get("active") else None
+        if lease and not _expired(lease):
+            retry = max(1, int(float(lease["expires_at"]) - _now()))
+            return web.json_response({"ok": False, "error": "gpu_busy", "holder": lease.get("job_id"), "retry_after_sec": retry, "expires_at": _iso(float(lease["expires_at"]))}, status=409, headers={"Retry-After": str(retry)})
+        if lease and _expired(lease):
+            ok, _ = await _release_locked(st, "stale_before_acquire")
+            if not ok: return web.json_response({"ok": False, "error": "stale_restore_failed"}, status=503)
+        res = await asyncio.to_thread(_switch, "video_production", f"lease_acquire:{job_id}")
+        if not res.get("ok"):
+            return web.json_response({"ok": False, "error": "gpu_pause_failed", "detail": res}, status=503)
+        token = secrets.token_urlsafe(24); now = _now()
+        lease = {"token": token, "job_id": job_id, "acquired_at": now, "expires_at": now + ttl, "ttl_sec": ttl, "dry_run": DRY_RUN}
+        st.update({"active": True, "active_lease": lease, "updated_at": _iso(now)})
+        _append_history(st, "acquired", job_id=job_id, ttl_sec=ttl, dry_run=DRY_RUN); _write(st)
+        return web.json_response({"ok": True, "lease_token": token, "job_id": job_id, "expires_at": _iso(now + ttl), "ttl_sec": ttl, "dry_run": DRY_RUN, "gpu": res})
+
+async def renew(request: web.Request) -> web.Response:
+    try: body = await request.json()
+    except Exception: return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    token = str(body.get("lease_token") or ""); add = int(body.get("extend_sec") or 120); add = max(30, min(add, MAX_TTL))
+    async with _LOCK:
+        st = _read(); lease = st.get("active_lease") if st.get("active") else None
+        if not lease: return web.json_response({"ok": False, "error": "no_active_lease"}, status=404)
+        if not secrets.compare_digest(token, str(lease.get("token") or "")): return web.json_response({"ok": False, "error": "invalid_lease_token"}, status=403)
+        if _expired(lease): return web.json_response({"ok": False, "error": "lease_expired"}, status=409)
+        lease["expires_at"] = min(float(lease["expires_at"]) + add, float(lease["acquired_at"]) + MAX_TTL)
+        st["updated_at"] = _iso(); _write(st)
+        return web.json_response({"ok": True, "job_id": lease.get("job_id"), "expires_at": _iso(float(lease["expires_at"]))})
+
+async def release(request: web.Request) -> web.Response:
+    try: body = await request.json()
+    except Exception: return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    async with _LOCK:
+        st = _read(); ok, res = await _release_locked(st, str(body.get("reason") or "client_release"), str(body.get("lease_token") or ""))
+        return web.json_response(res, status=200 if ok else (403 if res.get("error") == "invalid_lease_token" else 503))
+
+async def status(request: web.Request) -> web.Response:
+    st = _read(); lease = st.get("active_lease") if st.get("active") else None
+    payload = {"ok": True, "dry_run": DRY_RUN, "active": bool(lease and not _expired(lease)), "lease": None if not lease else {"job_id": lease.get("job_id"), "acquired_at": _iso(float(lease["acquired_at"])), "expires_at": _iso(float(lease["expires_at"])), "remaining_sec": max(0, int(float(lease["expires_at"]) - _now())), "expired": _expired(lease)}, "updated_at": st.get("updated_at"), "last_release": st.get("last_release"), "history_tail": (st.get("history") or [])[-5:]}
+    return web.json_response(payload)
+
+async def watchdog(app: web.Application):
+    while True:
+        await asyncio.sleep(5)
+        try:
+            async with _LOCK:
+                st = _read(); lease = st.get("active_lease") if st.get("active") else None
+                if lease and _expired(lease): await _release_locked(st, "ttl_expired_watchdog")
+        except Exception as exc:
+            app["watchdog_error"] = type(exc).__name__
+
+def create_app() -> web.Application:
+    app = web.Application(); app.router.add_get("/healthz", lambda r: web.json_response({"ok": True, "service": "inneros-gpu-lease-router", "dry_run": DRY_RUN}))
+    app.router.add_get("/status", status); app.router.add_post("/lease/acquire", acquire); app.router.add_post("/lease/renew", renew); app.router.add_post("/lease/release", release)
+    async def _start(a): a["watchdog"] = asyncio.create_task(watchdog(a))
+    async def _stop(a): a["watchdog"].cancel()
+    app.on_startup.append(_start); app.on_cleanup.append(_stop); return app
+
+if __name__ == "__main__":
+    web.run_app(create_app(), host=HOST, port=PORT, print=lambda *a, **k: None)
