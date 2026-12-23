@@ -73,6 +73,16 @@ def test_infra_section_exposes_hosting_and_cloudflare():
     assert "https://my.vultr.com/" in urls
 
 
+def test_ralfi_card_only_claims_verified_runtime():
+    payload = home_catalog.catalog_for(_admin_record(), "rlopez")
+    work = next(section for section in payload["sections"] if section["id"] == "work")
+    assistant = next(item for item in work["items"] if item["id"] == "assistant")
+    assert "25 MCP" in assistant["badge"]
+    assert "Nexus" not in assistant["badge"]
+    assert "Nexus" not in assistant["desc"]
+    assert "Nexus" not in work["subtitle"]
+
+
 def test_non_admin_does_not_see_admin_only_sections():
     payload = home_catalog.catalog_for({"role": "user", "google_email": "member@example.com"}, "member")
     sections = {section["id"]: section for section in payload["sections"]}
