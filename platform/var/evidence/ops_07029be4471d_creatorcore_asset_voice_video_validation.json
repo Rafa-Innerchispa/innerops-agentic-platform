@@ -1,0 +1,125 @@
+{
+  "schema": "inneros.devstudio.creatorcore_asset_voice_video_validation.v1",
+  "task_id": "ops_07029be4471d",
+  "recorded_at": "2026-12-23T22:19:39.092295+00:00",
+  "graphic_asset": {
+    "provider": "CreatorCore Local Studio existente",
+    "endpoint": "POST /api/storyboards/sb_622c67edc8/shots/shot_01_23abc9/render",
+    "storyboard_title": "Prueba integracion DevStudio",
+    "prompt": "Futuristic tech laboratory with holographic displays and digital interfaces",
+    "result": {
+      "ok": true,
+      "shot_id": "shot_01_23abc9",
+      "asset_path": "/home/rlopez/data/ralfia/creatorcore_storage/exports/sb_622c67edc8/shots/shot_01_23abc9.png",
+      "receipt": {
+        "ok": true,
+        "cache_hit": false,
+        "file": "/home/rlopez/data/ralfia/creatorcore_storage/exports/sb_622c67edc8/shots/shot_01_23abc9.png",
+        "size_bytes": 665279,
+        "elapsed_sec": 12.15,
+        "quality_profile": "standard",
+        "checkpoint": "RealVisXL_V5.0_fp16.safetensors",
+        "native_width": 1024,
+        "native_height": 576,
+        "steps": 14,
+        "cfg": 5.5,
+        "sampler_name": "dpmpp_2m",
+        "scheduler": "karras",
+        "upscale": false
+      }
+    },
+    "output": "outputs/evidence/p4_creatorcore_realvisxl_devstudio_shot.png",
+    "sha256_note": "PNG real 665279 bytes, 1024x576 native, generado en12.15s con RealVisXL_V5.0_fp16, dpmpp_2m/karras, RTX3060 Intel"
+  },
+  "used_in_test_app": {
+    "directory_on_intel": "/home/rlopez/inneros/inneros_core/var/devstudio_acceptance/creatorcore_asset_app",
+    "html": "index.html + assets/generated.png",
+    "browser_check": {
+      "http": 200,
+      "title": "InnerOS Lab · Asset CreatorCore",
+      "img_loaded": true,
+      "natural_width": 1024,
+      "natural_height": 576,
+      "errors": [
+        "Failed to load resource: the server responded with a status of 404 (File not found)"
+      ]
+    },
+    "screenshot": "outputs/evidence/p4_asset_used_in_test_app.png",
+    "temporary_http_server_stopped": true
+  },
+  "voice": {
+    "engines_installed": {
+      "qwen3_tts": "Apache-2.0, Qwen/Qwen3-TTS-12Hz-0.6B-Base",
+      "chatterbox": "MIT, ResembleAI/chatterbox-multilingual",
+      "xtts_v2": "CPML non-commercial/Coqui, solo referencias autorizadas",
+      "kokoro": "Apache-2.0",
+      "piper": "MIT"
+    },
+    "authorized_profile": {
+      "id": "rafael",
+      "name": "Rafael (perfil autorizado)",
+      "sample_count": 12,
+      "clean_recommended_refs": 7
+    },
+    "real_generated_compare_samples": [
+      {
+        "engine": "chatterbox",
+        "language": "es",
+        "duration_s": 22.88,
+        "generation_time_s": 55.63,
+        "vram_mb": 4150.9,
+        "evidence": "outputs/evidence/p4_voice_rafael_chatterbox_es.wav"
+      },
+      {
+        "engine": "qwen3_tts",
+        "language": "es",
+        "duration_s": 28.64,
+        "generation_time_s": 110.45,
+        "vram_mb": 2820.2,
+        "evidence": "outputs/evidence/p4_voice_rafael_qwen3tts_es.wav"
+      },
+      {
+        "engine": "xtts_v2",
+        "language": "es",
+        "duration_s": 35.82,
+        "generation_time_s": 222.41,
+        "vram_mb": 2009.4,
+        "restriction": "CPML non-commercial; no usar comercialmente sin licencia adecuada"
+      }
+    ],
+    "consent": "Solo perfiles con autorización; el perfil Rafael está marcado authorized=true. No se clonó ninguna voz de terceros."
+  },
+  "video_status": {
+    "images_and_graphics_ready": true,
+    "voice_ready": true,
+    "ffmpeg_assembly_reported_ready": true,
+    "editorial_slides_pipeline_available_not_end_to_end_certified": true,
+    "full_motion_video_ready": false,
+    "blockers": [
+      "AMD 1.5 ComfyUI no activo; /api/motion/capabilities devuelve Connection refused",
+      "Wan 2.2 weights_installed=false, compatible_now=false",
+      "vLLM Qwen3-Coder ocupa VRAM principal AMD; no se interrumpió ni se cambió perfil GPU",
+      "LTX configurado en capacidades pero depende del ComfyUI AMD no disponible"
+    ],
+    "gpu_profiles_supported": [
+      "ai_inference",
+      "image_production",
+      "video_production",
+      "hybrid_light",
+      "automatic"
+    ],
+    "active_profile": "automatic",
+    "not_installed_or_not_ready": [
+      "Wan 2.2",
+      "ComfyUI AMD activo",
+      "generación de video con movimiento AMD certificada"
+    ]
+  },
+  "model_roles": {
+    "qwen3_coder": "programación/agente en AMD vLLM; no es el modelo de imagen ni de voz",
+    "realvisxl_sdxl": "imagen en ComfyUI Intel RTX3060",
+    "qwen3_tts_chatterbox_xtts_kokoro_piper": "voz/TTS/clonación autorizada en Intel",
+    "future": "los perfiles GPU ya contemplan image_production/video_production/hybrid_light, pero no se aplicaron cambios de horario ni se interrumpió inferencia"
+  },
+  "verdict": "PRUEBA_D_ASSET_GRAFICO_REAL_Y_USO_EN_APP_OK; VOCES_INSTALADAS_Y_MUESTRAS_REALES_OK; VIDEO_MOVIMIENTO_COMPLETO_PENDIENTE_AMD"
+}
