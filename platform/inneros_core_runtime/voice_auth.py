@@ -9,6 +9,7 @@ import logging
 import os
 import secrets
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlencode
 
@@ -23,15 +24,42 @@ COL_VOICE_USERS = "ralfia_voice_users"
 SESSION_COOKIE = "ralfia_voice_session"
 SESSION_TTL = int(os.getenv("VOICE_SESSION_TTL", str(7 * 86400)))
 AUTH_REQUIRED = os.getenv("VOICE_AUTH_REQUIRED", "1").strip().lower() in ("1", "true", "yes")
-SESSION_SECRET = os.getenv("VOICE_SESSION_SECRET") or os.getenv("MCP_API_KEY") or "ralfia-voice-dev-change-me"
+_configured_session_secret = os.getenv("VOICE_SESSION_SECRET") or os.getenv("MCP_API_KEY")
+if not _configured_session_secret:
+    _configured_session_secret = os.environ.setdefault("VOICE_SESSION_SECRET", secrets.token_urlsafe(48))
+SESSION_SECRET = _configured_session_secret
 
 # Memoria compartida empresa (no privada de Rafael)
 SHARED_PRIVACY = ["INTERNAL_WORK", "PROJECT", "PUBLIC"]
 ADMIN_USERNAMES = frozenset(
     u.strip().lower()
-    for u in os.getenv("VOICE_ADMIN_USERS", "rlopez,admin,rafagye@gmail.com,rafagye").split(",")
+    for u in os.getenv(
+        "VOICE_ADMIN_USERS",
+        "rlopez,admin,rafagye@gmail.com,rafagye,rlopez@innerchispa.us",
+    ).split(",")
     if u.strip()
 )
+ADMIN_GOOGLE_EMAILS = frozenset(
+    value.strip().lower()
+    for value in os.getenv(
+        "INNEROS_ADMIN_GOOGLE_EMAILS",
+        "rlopez@innerchispa.us,rafagye@gmail.com",
+    ).split(",")
+    if value.strip()
+)
+PORTAL_HANDOFFS_COL = "portal_oauth_handoffs"
+PORTAL_RETURN_URIS = frozenset(
+    value.strip().rstrip("/")
+    for value in os.getenv(
+        "INNEROS_PORTAL_OAUTH_CALLBACKS",
+        "https://inneros.innerchispa.us/api/auth/google/callback,"
+        "http://192.168.1.4:2002/api/auth/google/callback,"
+        "http://localhost:2002/api/auth/google/callback,"
+        "http://127.0.0.1:2002/api/auth/google/callback",
+    ).split(",")
+    if value.strip()
+)
+PORTAL_HANDOFF_TTL_SECONDS = 90
 
 GOOGLE_OAUTH_SCOPES = "openid email profile"
 _DEFAULT_OAUTH_REDIRECT = "https://voz.pcdoctor.ai/api/voice/auth/google/callback"
@@ -402,17 +430,96 @@ def google_oauth_configured() -> bool:
     return bool(_oauth_client_id() and _oauth_client_secret() and _oauth_redirect_uri())
 
 
-def new_oauth_state() -> str:
-    payload = json.dumps(
-        {"exp": int(time.time()) + 600, "nonce": secrets.token_hex(8), "kind": "google"},
-        separators=(",", ":"),
-    )
-    return _sign(payload)
+def portal_return_allowed(return_to: str) -> bool:
+    """Accept only explicitly allowlisted InnerOS portal callback URIs."""
+    candidate = str(return_to or "").strip().rstrip("/")
+    return bool(candidate) and candidate in PORTAL_RETURN_URIS
+
+
+def new_oauth_state(*, portal_return: str = "", portal_state: str = "") -> str:
+    """Sign a Google state; portal returns are optional and strictly allowlisted."""
+    portal_return = str(portal_return or "").strip().rstrip("/")
+    portal_state = str(portal_state or "").strip()
+    if bool(portal_return) != bool(portal_state):
+        raise ValueError("portal_oauth_state_incomplete")
+    if portal_return and not portal_return_allowed(portal_return):
+        raise ValueError("portal_oauth_return_not_allowed")
+    if portal_state and (len(portal_state) < 32 or len(portal_state) > 256):
+        raise ValueError("portal_oauth_state_invalid")
+    data = {"exp": int(time.time()) + 600, "nonce": secrets.token_hex(16), "kind": "google"}
+    if portal_return:
+        data.update({"flow": "inneros_portal", "portal_return": portal_return, "portal_state": portal_state})
+    return _sign(json.dumps(data, separators=(",", ":")))
+
+
+def oauth_state_payload(state: str) -> dict[str, Any] | None:
+    data = _unsign(state or "")
+    if not data or data.get("kind") != "google":
+        return None
+    if data.get("flow") == "inneros_portal":
+        if not portal_return_allowed(str(data.get("portal_return") or "")):
+            return None
+        portal_state = str(data.get("portal_state") or "")
+        if len(portal_state) < 32 or len(portal_state) > 256:
+            return None
+    return data
 
 
 def verify_oauth_state(state: str) -> bool:
-    data = _unsign(state or "")
-    return bool(data and data.get("kind") == "google")
+    return oauth_state_payload(state) is not None
+
+
+def create_portal_oauth_handoff(
+    *,
+    email: str,
+    username: str,
+    google_sub: str,
+    display_name: str,
+    portal_state: str,
+) -> str:
+    """Create a short-lived one-use code for the InnerOS portal callback."""
+    clean_email = str(email or "").strip().lower()
+    clean_username = str(username or "").strip().lower()
+    clean_state = str(portal_state or "").strip()
+    if clean_email not in ADMIN_GOOGLE_EMAILS:
+        raise ValueError("portal_google_identity_not_allowed")
+    if not clean_username or len(clean_state) < 32 or len(clean_state) > 256:
+        raise ValueError("portal_handoff_input_invalid")
+    code = secrets.token_urlsafe(32)
+    now = datetime.now(timezone.utc)
+    db = _portal_db()
+    db[PORTAL_HANDOFFS_COL].create_index("expires_at", expireAfterSeconds=0)
+    db[PORTAL_HANDOFFS_COL].delete_many({"expires_at": {"$lte": now}})
+    db[PORTAL_HANDOFFS_COL].insert_one(
+        {
+            "code_hash": hashlib.sha256(code.encode("utf-8")).hexdigest(),
+            "username": clean_username,
+            "email": clean_email,
+            "google_sub": str(google_sub or "")[:256],
+            "display_name": str(display_name or clean_username)[:256],
+            "portal_state_hash": hashlib.sha256(clean_state.encode("utf-8")).hexdigest(),
+            "created_at": now,
+            "expires_at": now + timedelta(seconds=PORTAL_HANDOFF_TTL_SECONDS),
+        }
+    )
+    return code
+
+
+def consume_portal_oauth_handoff(code: str, portal_state: str) -> dict[str, Any] | None:
+    """Atomically consume a one-use portal login code, bound to its state."""
+    raw_code = str(code or "").strip()
+    raw_state = str(portal_state or "").strip()
+    if not raw_code or len(raw_code) > 256 or len(raw_state) < 32 or len(raw_state) > 256:
+        return None
+    return _portal_db()[PORTAL_HANDOFFS_COL].find_one_and_delete(
+        {
+            "code_hash": hashlib.sha256(raw_code.encode("utf-8")).hexdigest(),
+            "portal_state_hash": hashlib.sha256(raw_state.encode("utf-8")).hexdigest(),
+            "expires_at": {"$gt": datetime.now(timezone.utc)},
+            "email": {"$in": list(ADMIN_GOOGLE_EMAILS)},
+        },
+        {"_id": 0},
+    )
 
 
 def google_authorize_url(state: str, *, redirect_uri: str | None = None) -> str:
@@ -474,7 +581,13 @@ def exchange_google_code(code: str, *, redirect_uri: str | None = None) -> dict[
 
 
 def _is_admin_identity(email: str, username: str) -> bool:
-    return email.lower() in ADMIN_USERNAMES or username.lower() in ADMIN_USERNAMES
+    clean_email = str(email or "").strip().lower()
+    clean_username = str(username or "").strip().lower()
+    return (
+        clean_email in ADMIN_GOOGLE_EMAILS
+        or clean_email in ADMIN_USERNAMES
+        or clean_username in ADMIN_USERNAMES
+    )
 
 
 def ensure_google_access(*, email: str, display_name: str, google_sub: str) -> tuple[dict[str, Any], bool]:

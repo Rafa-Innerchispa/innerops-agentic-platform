@@ -3363,10 +3363,13 @@ def voice_logout(response: Response):
 
 
 @app.get("/api/voice/auth/google")
-def voice_google_start():
+def voice_google_start(portal_return: str = "", portal_state: str = ""):
     if not voice_auth.google_oauth_configured():
         return JSONResponse({"ok": False, "error": "google_oauth_not_configured"}, status_code=503)
-    state = voice_auth.new_oauth_state()
+    try:
+        state = voice_auth.new_oauth_state(portal_return=portal_return, portal_state=portal_state)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
     redirect = RedirectResponse(voice_auth.google_authorize_url(state), status_code=302)
     redirect.set_cookie(
         "ralfia_oauth_state",
@@ -3387,9 +3390,19 @@ def voice_google_callback(
     state: str = "",
     error: str = "",
 ):
-    from urllib.parse import quote
+    from urllib.parse import quote, urlencode
 
+    state_data = voice_auth.oauth_state_payload(state)
+    cookie_state = request.cookies.get("ralfia_oauth_state") or ""
     if error:
+        if state_data and state == cookie_state and state_data.get("portal_return"):
+            portal_return = str(state_data["portal_return"])
+            portal_state = str(state_data.get("portal_state") or "")
+            if voice_auth.portal_return_allowed(portal_return):
+                return RedirectResponse(
+                    f"{portal_return}#{urlencode({'error': error[:100], 'state': portal_state})}",
+                    status_code=302,
+                )
         return RedirectResponse(f"/?auth=error&msg={quote(error)}", status_code=302)
     try:
         from inneros_core_runtime import google_services_oauth
@@ -3408,11 +3421,19 @@ def voice_google_callback(
             f"<h2>Google Services OAuth autorizado</h2>"
             f"<p>Cuenta: {stored['email']} · refresh_token en Owner Vault: {stored['has_refresh_token']}</p>"
         )
-    cookie_state = request.cookies.get("ralfia_oauth_state") or ""
-    if not code or not state or not voice_auth.verify_oauth_state(state) or state != cookie_state:
+    if not code or not state or not state_data or state != cookie_state:
         return RedirectResponse("/?auth=error&msg=invalid_oauth_state", status_code=302)
     try:
         g_user = voice_auth.exchange_google_code(code)
+        if state_data.get("flow") == "inneros_portal" and str(g_user.get("email") or "").strip().lower() not in voice_auth.ADMIN_GOOGLE_EMAILS:
+            portal_return = str(state_data.get("portal_return") or "")
+            portal_state = str(state_data.get("portal_state") or "")
+            if voice_auth.portal_return_allowed(portal_return):
+                return RedirectResponse(
+                    f"{portal_return}#{urlencode({'error': 'google_identity_not_allowed', 'state': portal_state})}",
+                    status_code=302,
+                )
+            return RedirectResponse("/?auth=error&msg=google_identity_not_allowed", status_code=302)
         profile, _notify = voice_auth.ensure_google_access(
             email=g_user["email"],
             display_name=g_user["display_name"],
@@ -3424,6 +3445,34 @@ def voice_google_callback(
 
     if profile.get("status") != "approved":
         return RedirectResponse("/?auth=pending", status_code=302)
+
+    portal_return = str(state_data.get("portal_return") or "")
+    portal_state = str(state_data.get("portal_state") or "")
+    if portal_return:
+        try:
+            if not voice_auth.portal_return_allowed(portal_return):
+                raise ValueError("portal_oauth_return_not_allowed")
+            code = voice_auth.create_portal_oauth_handoff(
+                email=g_user["email"],
+                username=str(profile.get("username") or ""),
+                google_sub=g_user.get("google_sub") or "",
+                display_name=g_user.get("display_name") or "",
+                portal_state=portal_state,
+            )
+        except Exception as exc:
+            msg = getattr(exc, "detail", str(exc))
+            return RedirectResponse(
+                f"{portal_return}#{urlencode({'error': str(msg)[:100], 'state': portal_state})}",
+                status_code=302,
+            )
+        redirect = RedirectResponse(
+            f"{portal_return}#{urlencode({'code': code, 'state': portal_state})}",
+            status_code=302,
+        )
+        redirect.headers["Cache-Control"] = "no-store"
+        redirect.headers["Referrer-Policy"] = "no-referrer"
+        redirect.delete_cookie("ralfia_oauth_state", path="/")
+        return redirect
 
     token = voice_auth.create_session(str(profile.get("username")))
     redirect = RedirectResponse("/", status_code=302)

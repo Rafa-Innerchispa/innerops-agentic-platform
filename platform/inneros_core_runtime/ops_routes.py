@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 import hmac
 import os
+import time
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -22,6 +23,18 @@ _OPS_EXEMPT_PATHS = frozenset(
         "/api/whatsapp/evolution/webhook",
         "/api/notion/webhook",
     }
+)
+_PORTAL_ADMIN_EMAIL_TO_USERNAME = {
+    "rlopez@innerchispa.us": "rlopez",
+    "rafagye@gmail.com": "rafagye",
+}
+_PORTAL_ADMIN_EMAILS = frozenset(
+    value.strip().lower()
+    for value in os.getenv(
+        "INNEROS_ADMIN_GOOGLE_EMAILS",
+        "rlopez@innerchispa.us,rafagye@gmail.com",
+    ).split(",")
+    if value.strip()
 )
 
 
@@ -61,12 +74,25 @@ def _portal_admin_session_authorized(request: Request) -> bool:
 
         client = pymongo.MongoClient("mongodb://localhost:27017/", serverSelectionTimeoutMS=1000)
         db = client["hackathon_autopilot"]
-        sess = db.sessions.find_one({"session_token": sess_tok})
+        sess = db.sessions.find_one(
+            {
+                "session_token": sess_tok,
+                "expires_at_epoch": {"$gt": int(time.time())},
+            }
+        )
         if not sess:
             return False
-        username = str(sess.get("username") or "")
-        user = db.users.find_one({"username": username}, {"role": 1}) or {}
-        return username in {"admin", "rlopez", "rafagye"} or str(user.get("role") or "").lower() == "admin"
+        username = str(sess.get("username") or "").strip().lower()
+        user = db.users.find_one(
+            {"username": username},
+            {"role": 1, "google_email": 1},
+        ) or {}
+        email = str(user.get("google_email") or sess.get("google_email") or "").strip().lower()
+        return (
+            email in _PORTAL_ADMIN_EMAILS
+            and _PORTAL_ADMIN_EMAIL_TO_USERNAME.get(email) == username
+            and str(user.get("role") or "").lower() == "admin"
+        )
     except Exception:
         return False
     finally:

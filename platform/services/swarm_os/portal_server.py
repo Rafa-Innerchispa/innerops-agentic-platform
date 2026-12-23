@@ -7,8 +7,11 @@ import re
 import shutil
 import socket
 import sys
-from datetime import datetime, timezone
-from fastapi import FastAPI, Form, Cookie, Depends, HTTPException, status, Body
+import secrets
+import time
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode
+from fastapi import FastAPI, Form, Cookie, Depends, HTTPException, status, Body, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 import pymongo
 
@@ -19,24 +22,32 @@ if RAPHIIA_ROOT not in sys.path:
 from raphiia_openai import portal_bridge  # noqa: E402
 from raphiia_openai.ops_routes import router as ops_router  # noqa: E402
 
+try:
+    from inneros_core_runtime import oauth_store as _inneros_oauth_store
+    from inneros_core_runtime import voice_auth as _voice_auth
+except Exception:
+    _inneros_oauth_store = None
+    _voice_auth = None
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 
 app = FastAPI(title="Ralphi IA Control Center")
 app.include_router(ops_router)
 
-try:
-    from raphiia_openai.oauth_legal import register_legal_routes
-    from raphiia_openai.oauth_ui import mount_oauth_static
-
-    mount_oauth_static(app)
-    register_legal_routes(app)
-except ImportError:
-    pass
-
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PORTAL_DIR = os.path.join(BASE_DIR, "portal")
 SERVICES_JSON = os.path.join(PORTAL_DIR, "services.json")
 SERVICES_BACKUP_DIR = os.path.join(PORTAL_DIR, "backups")
+PORTAL_ADMIN_EMAIL_TO_USERNAME = {
+    "rlopez@innerchispa.us": "rlopez",
+    "rafagye@gmail.com": "rafagye",
+}
+PORTAL_LOGIN_STATES_COL = "inneros_portal_login_states"
+PORTAL_SESSION_TTL_SECONDS = 7 * 24 * 3600
+VOICE_GOOGLE_START_URL = os.getenv(
+    "PORTAL_VOICE_GOOGLE_START_URL",
+    "https://voz.pcdoctor.ai/api/voice/auth/google",
+).strip()
 
 ACTIVE_SESSIONS = {}
 
@@ -55,7 +66,12 @@ async def get_current_user(session_token: str = Cookie(None)):
     db = get_db()
     if db is not None:
         try:
-            sess = db.sessions.find_one({"session_token": session_token})
+            sess = db.sessions.find_one(
+                {
+                    "session_token": session_token,
+                    "expires_at_epoch": {"$gt": int(time.time())},
+                }
+            )
             if sess:
                 return sess["username"]
         except Exception as e:
@@ -75,8 +91,60 @@ def get_user_record(username: str | None):
 
 def is_admin_user(username: str | None) -> bool:
     user = get_user_record(username)
-    role = (user or {}).get("role", "")
-    return username in {"admin", "rlopez"} or role == "admin"
+    if not user:
+        return False
+    email = str(user.get("google_email") or "").strip().lower()
+    canonical_username = PORTAL_ADMIN_EMAIL_TO_USERNAME.get(email)
+    return (
+        bool(canonical_username)
+        and str(username or "").strip().lower() == canonical_username
+        and str(user.get("role") or "").lower() == "admin"
+    )
+
+
+def _portal_base_for_request(request) -> str:
+    """Return only a known portal origin; never reflect an arbitrary Host header."""
+    host = str(request.headers.get("host") or "").strip().lower()
+    allowed_local = {"192.168.1.4:2002", "localhost:2002", "127.0.0.1:2002"}
+    if host == "inneros.innerchispa.us":
+        return "https://inneros.innerchispa.us"
+    if host in allowed_local:
+        return f"http://{host}"
+    configured = os.getenv("INNEROS_PORTAL_PUBLIC_URL", "").strip().rstrip("/")
+    if configured == "https://inneros.innerchispa.us":
+        return configured
+    raise HTTPException(status_code=400, detail="portal_host_not_allowed")
+
+
+def _set_portal_session(db, username: str, response, *, request, auth_provider: str, google_email: str | None = None):
+    token = secrets.token_urlsafe(36)
+    expires_at = int(time.time()) + PORTAL_SESSION_TTL_SECONDS
+    db.sessions.update_one(
+        {"username": username},
+        {
+            "$set": {
+                "username": username,
+                "session_token": token,
+                "auth_provider": auth_provider,
+                "created_at_epoch": int(time.time()),
+                "expires_at_epoch": expires_at,
+                **({"google_email": google_email} if google_email else {}),
+            }
+        },
+        upsert=True,
+    )
+    forwarded_proto = str(request.headers.get("x-forwarded-proto") or "").split(",", 1)[0].strip().lower()
+    is_https = request.url.scheme == "https" or forwarded_proto == "https"
+    response.set_cookie(
+        key="session_token",
+        value=token,
+        httponly=True,
+        secure=is_https,
+        samesite="lax",
+        max_age=PORTAL_SESSION_TTL_SECONDS,
+        path="/",
+    )
+    return response
 
 def load_services_config():
     if os.path.exists(SERVICES_JSON):
@@ -150,49 +218,382 @@ def safe_service_payload(payload: dict) -> dict:
 async def projects_redirect(user: str = Depends(get_current_user)):
     if not user:
         return RedirectResponse(url="/login")
-    return RedirectResponse(url="/#project-panel")
+    return RedirectResponse(url="/clasico#project-panel")
 
 @app.get("/", response_class=HTMLResponse)
 async def get_portal(user: str = Depends(get_current_user)):
     if not user:
         return RedirectResponse(url="/login")
-    
+    home_path = os.path.join(PORTAL_DIR, "home_v2.html")
+    if os.path.exists(home_path):
+        with open(home_path, "r", encoding="utf-8") as f:
+            response = HTMLResponse(content=f.read())
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        return response
+    return RedirectResponse(url="/clasico")
+
+
+@app.get("/clasico", response_class=HTMLResponse)
+async def get_portal_classic(user: str = Depends(get_current_user)):
+    if not user:
+        return RedirectResponse(url="/login")
+    if not is_admin_user(user):
+        return RedirectResponse(url="/", status_code=303)
     index_path = os.path.join(PORTAL_DIR, "index.html")
     if os.path.exists(index_path):
         with open(index_path, "r", encoding="utf-8") as f:
-            content = f.read()
-            # Inject username
-            content = content.replace("<h1>Ralphi IA v2.0</h1>", f"<h1>Ralphi IA v2.0 <span style='font-size:1rem;font-weight:normal;color:#8b5cf6;'>(Usuario: {user})</span></h1>")
+            content = f.read().replace("<h1>Ralphi IA v2.0</h1>", f"<h1>Ralphi IA v2.0 <span style='font-size:1rem;font-weight:normal;color:#8b5cf6;'>(Usuario: {user})</span></h1>")
             response = HTMLResponse(content=content)
             response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
             return response
     return HTMLResponse(content="<h1>index.html not found</h1>", status_code=404)
+
+
+@app.get("/api/home/catalog")
+async def api_home_catalog(user: str = Depends(get_current_user)):
+    if not user:
+        raise HTTPException(status_code=401, detail="No autorizado")
+    from home_catalog import catalog_for
+    record = get_user_record(user)
+    response = JSONResponse(content=catalog_for(record, user))
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    return response
+
+
+@app.get("/accounting/pcdoctor", response_class=HTMLResponse)
+async def accounting_pcdoctor_status(user: str = Depends(get_current_user)):
+    if not user:
+        return RedirectResponse(url="/login", status_code=303)
+    if not is_admin_user(user):
+        raise HTTPException(status_code=403, detail="Solo administrador autorizado")
+    return HTMLResponse(
+        """<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Contabilidad PC Doctor · InnerOS</title><body style="font:16px system-ui;margin:0;background:#0b1320;color:#eaf3f8"><main style="max-width:820px;margin:8vh auto;padding:24px"><a href="/" style="color:#a4e4de">← Inicio InnerOS</a><h1>Contabilidad PC Doctor</h1><p>ERPNext v16 + localización Ecuador, ejecutándose en el piloto local del Intel 1.4.</p><ul><li>Plan de cuentas NIIF y maestros PC Doctor sincronizados desde el espejo Contífico.</li><li>El piloto ha creado borradores de cotizaciones/facturas; no se ha emitido SRI ni publicado un asiento contable.</li><li>Contífico sigue siendo el sistema activo mientras se completa el paralelo y la conciliación.</li><li><b>Acceso directo a ERPNext:</b> pendiente de vincular esta instancia a OAuth/InnerOS y configurar el dominio seguro.</li></ul><p style="color:#f4b94f">No introduzcas credenciales de producción en el sitio de prueba.</p></main></body></html>""",
+        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+    )
+
+
+@app.get("/accounting/urbanizations", response_class=HTMLResponse)
+async def accounting_urbanizations_status(user: str = Depends(get_current_user)):
+    if not user:
+        return RedirectResponse(url="/login", status_code=303)
+    if not is_admin_user(user):
+        raise HTTPException(status_code=403, detail="Solo administrador autorizado")
+    return HTMLResponse(
+        """<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Urbanizaciones · InnerOS</title><body style="font:16px system-ui;margin:0;background:#0b1320;color:#eaf3f8"><main style="max-width:820px;margin:8vh auto;padding:24px"><a href="/" style="color:#a4e4de">← Inicio InnerOS</a><h1>Urbanizaciones y condominios</h1><p>El motor liviano propuesto es ERPClaw, con un libro aislado por urbanización, integrado por InnerOS/Ralfi.</p><ul><li>Casos previstos: alícuotas ordinarias/extraordinarias, pagos, aprobaciones, gastos, áreas sociales, reservas y comunicados.</li><li>ERPClaw fue evaluado con SQLite en Intel; el servicio no está instalado en AMD ni publicado en la nube.</li><li>Faltan el piloto en AMD, integración con Access One, tenant provisioning, OAuth del portal y revisión de backups.</li></ul><p style="color:#f4b94f">Este módulo aún no está habilitado para residentes ni administradores de edificios.</p></main></body></html>""",
+        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+    )
+
 
 @app.get("/login", response_class=HTMLResponse)
 async def get_login_page(user: str = Depends(get_current_user)):
     if user:
         return RedirectResponse(url="/")
     
-    from raphiia_openai.oauth_ui import portal_login_page_html
+    login_html = """
+    <!DOCTYPE html>
+    <html lang="es">
+    <head>
+      <meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>Iniciar Sesión — Ralphi IA</title>
+      <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800&display=swap" rel="stylesheet">
+      <style>
+        :root {
+          --bg: #05070a;
+          --surface: rgba(255, 255, 255, 0.03);
+          --border: rgba(255, 255, 255, 0.08);
+          --accent: #5bd8ff;
+          --text: #f1f5f9;
+          --muted: #94a3b8;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+          font-family: 'Outfit', sans-serif;
+          background-color: var(--bg);
+          color: var(--text);
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          min-height: 100vh;
+          overflow: hidden;
+          position: relative;
+        }
+        body::before {
+          content: "";
+          position: absolute;
+          width: 420px; height: 420px;
+          background: radial-gradient(circle, rgba(91, 216, 255, 0.22) 0%, transparent 70%);
+          top: 5%; left: 15%; filter: blur(50px);
+          animation: float 12s ease-in-out infinite;
+        }
+        body::after {
+          content: "";
+          position: absolute;
+          width: 380px; height: 380px;
+          background: radial-gradient(circle, rgba(139, 92, 246, 0.18) 0%, transparent 70%);
+          bottom: 5%; right: 10%; filter: blur(50px);
+          animation: float 14s ease-in-out infinite reverse;
+        }
+        @keyframes float { 0%,100%{ transform: translate(0,0); } 50%{ transform: translate(12px,-8px); } }
+        .splash { text-align: center; margin-bottom: 1.75rem; position: relative; z-index: 10; }
+        .splash h1 {
+          font-size: 2.4rem; font-weight: 800; letter-spacing: -0.02em; margin: 0;
+          background: linear-gradient(92deg, #5bd8ff, #78a8ff, #c4a5ff);
+          -webkit-background-clip: text; background-clip: text; color: transparent;
+        }
+        .splash .tag { color: #5bd8ff; font-size: 1.05rem; margin-top: 0.35rem; font-weight: 600; }
+        .splash .ver { display: inline-block; margin-top: 0.65rem; font-size: 0.72rem; font-weight: 700;
+          letter-spacing: 0.12em; padding: 5px 12px; border-radius: 999px;
+          border: 1px solid rgba(91,216,255,.35); color: #5bd8ff; background: rgba(91,216,255,.08); }
+        .container {
+          background: var(--surface);
+          border: 1px solid var(--border);
+          padding: 2.5rem;
+          border-radius: 20px;
+          width: 100%;
+          max-width: 420px;
+          backdrop-filter: blur(20px);
+          -webkit-backdrop-filter: blur(20px);
+          box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+          position: relative;
+          z-index: 10;
+        }
+        h2 { font-size: 1.8rem; margin-bottom: 0.5rem; font-weight: 700; text-align: center; }
+        p.subtitle { color: var(--muted); text-align: center; font-size: 0.88rem; margin-bottom: 2rem; }
+        .form-group { margin-bottom: 1.25rem; display: flex; flex-direction: column; gap: 0.4rem; }
+        label { font-size: 0.82rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; display: block; margin-bottom: 0.4rem; }
+        input {
+          width: 100%;
+          background: rgba(255, 255, 255, 0.04);
+          border: 1px solid var(--border);
+          border-radius: 10px;
+          padding: 0.8rem 1rem;
+          color: #fff;
+          font-size: 0.95rem;
+          outline: none;
+          transition: border-color 0.3s;
+        }
+        input:focus { border-color: var(--accent); }
+        button {
+          width: 100%;
+          background: linear-gradient(135deg, #24617f, #5bd8ff);
+          color: #041018;
+          border: none;
+          padding: 0.9rem;
+          border-radius: 10px;
+          font-weight: 700;
+          font-size: 1rem;
+          cursor: pointer;
+          transition: transform 0.2s, box-shadow 0.2s;
+          margin-top: 0.5rem;
+          box-shadow: 0 4px 15px rgba(139, 92, 246, 0.4);
+        }
+        button:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(139, 92, 246, 0.5); }
+        .toggle-mode { text-align: center; margin-top: 1.5rem; font-size: 0.88rem; color: var(--muted); }
+        .toggle-mode a { color: var(--accent); text-decoration: none; font-weight: 600; }
+        .toggle-mode a:hover { text-decoration: underline; }
+        .hidden { display: none !important; }
+      </style>
+    </head>
+    <body>
+      <div class="splash">
+        <h1>Ralphi IA</h1>
+        <p class="tag">your second brain</p>
+        <span class="ver">VERSION 2.0</span>
+      </div>
+      <div class="container" id="login-box">
+        <h2>Iniciar sesión</h2>
+        <p class="subtitle">Control Center · ecosistema multi-entidad</p>
+        <form action="/api/auth/login" method="POST">
+          <div class="form-group">
+            <label for="user">Usuario</label>
+            <input type="text" id="user" name="username" required placeholder="Ingresa tu usuario">
+          </div>
+          <div class="form-group">
+            <label for="pass">Contraseña</label>
+            <input type="password" id="pass" name="password" required placeholder="Ingresa tu contraseña">
+          </div>
+          <button type="submit">Entrar al Ecosistema</button>
+        </form>
+        <div style="display:flex;align-items:center;gap:12px;margin:18px 0;color:#94a3b8;font-size:.78rem">
+          <span style="height:1px;background:rgba(255,255,255,.12);flex:1"></span>
+          <span>o inicia con tu cuenta autorizada</span>
+          <span style="height:1px;background:rgba(255,255,255,.12);flex:1"></span>
+        </div>
+        <a href="/api/auth/google/start" style="display:flex;align-items:center;justify-content:center;gap:10px;width:100%;background:#fff;color:#1f2937;border-radius:10px;padding:.85rem 1rem;font-weight:700;text-decoration:none;box-shadow:0 4px 15px rgba(0,0,0,.22)">
+          <span aria-hidden="true" style="font-size:1.1rem">G</span>
+          Continuar con Google
+        </a>
+        <p style="text-align:center;color:#94a3b8;font-size:.76rem;margin-top:14px">
+          Acceso administrador autorizado para las dos cuentas de Rafael.
+        </p>
+      </div>
+    </body>
+    </html>
+    """
+    response = HTMLResponse(content=login_html)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
 
-    return HTMLResponse(content=portal_login_page_html())
+
+@app.get("/api/auth/google/start")
+async def portal_google_start(request: Request):
+    """Begin Google login through the existing VoiceOps Google OAuth client."""
+    if _voice_auth is None or not _voice_auth.google_oauth_configured():
+        raise HTTPException(status_code=503, detail="google_oauth_not_configured")
+    portal_base = _portal_base_for_request(request)
+    callback_uri = f"{portal_base}/api/auth/google/callback"
+    if not _voice_auth.portal_return_allowed(callback_uri):
+        raise HTTPException(status_code=503, detail="portal_google_callback_not_allowlisted")
+
+    db = get_db()
+    if db is None:
+        raise HTTPException(status_code=503, detail="portal_database_unavailable")
+    state = secrets.token_urlsafe(32)
+    now_utc = datetime.now(timezone.utc)
+    state_hash = hashlib.sha256(state.encode("utf-8")).hexdigest()
+    db[PORTAL_LOGIN_STATES_COL].delete_many({"expires_at": {"$lte": now_utc}})
+    db[PORTAL_LOGIN_STATES_COL].insert_one(
+        {
+            "state_hash": state_hash,
+            "created_at": now_utc,
+            "expires_at": now_utc + timedelta(seconds=600),
+        }
+    )
+    db[PORTAL_LOGIN_STATES_COL].create_index("expires_at", expireAfterSeconds=0)
+
+    voice_start = VOICE_GOOGLE_START_URL
+    if not voice_start.startswith("https://"):
+        db[PORTAL_LOGIN_STATES_COL].delete_one({"state_hash": state_hash})
+        raise HTTPException(status_code=503, detail="voice_google_oauth_requires_https")
+    redirect_to_voice = RedirectResponse(
+        f"{voice_start}?{urlencode({'portal_return': callback_uri, 'portal_state': state})}",
+        status_code=302,
+    )
+    redirect_to_voice.set_cookie(
+        "portal_oauth_state",
+        state,
+        httponly=True,
+        secure=portal_base.startswith("https://"),
+        samesite="lax",
+        max_age=600,
+        path="/api/auth/google",
+    )
+    redirect_to_voice.headers["Cache-Control"] = "no-store"
+    redirect_to_voice.headers["Referrer-Policy"] = "no-referrer"
+    return redirect_to_voice
+
+
+@app.get("/api/auth/google/callback", response_class=HTMLResponse)
+async def portal_google_callback_page():
+    """The handoff code arrives in the URL fragment, never in server access logs."""
+    body = """<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Verificando acceso · InnerOS</title><body style="font:16px system-ui;background:#0b1320;color:#eaf3f8;display:grid;place-items:center;min-height:100vh"><main><h1>Verificando acceso...</h1><p id="status">Validando tu cuenta Google con InnerOS.</p></main><script>
+    (async()=>{const status=document.getElementById('status');const p=new URLSearchParams(location.hash.slice(1));history.replaceState(null,'',location.pathname);const code=p.get('code')||'',state=p.get('state')||'',error=p.get('error');if(error||!code||!state){status.textContent='No se pudo completar el acceso. Vuelve a intentarlo.';return;}try{const r=await fetch('/api/auth/google/exchange',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,state})});const d=await r.json();if(!r.ok||!d.ok)throw new Error(d.detail||'No autorizado');location.replace('/');}catch(e){status.textContent='Acceso no autorizado. Usa una de las dos cuentas Google aprobadas.';}})();
+    </script></body></html>"""
+    response = HTMLResponse(body, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+    return response
+
+
+@app.post("/api/auth/google/exchange")
+async def portal_google_exchange(request: Request):
+    """Consume a one-use SSO handoff and issue the local portal session."""
+    if _voice_auth is None:
+        raise HTTPException(status_code=503, detail="inneros_google_auth_unavailable")
+    expected_origin = _portal_base_for_request(request)
+    origin = str(request.headers.get("origin") or "").rstrip("/")
+    if origin != expected_origin:
+        raise HTTPException(status_code=403, detail="portal_origin_not_allowed")
+    portal_state = str(request.cookies.get("portal_oauth_state") or "")
+    try:
+        payload = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="invalid_request") from None
+    state = str(payload.get("state") or "")
+    code = str(payload.get("code") or "")
+    if not state or not code or not secrets.compare_digest(portal_state, state):
+        raise HTTPException(status_code=400, detail="invalid_oauth_state")
+
+    db = get_db()
+    if db is None:
+        raise HTTPException(status_code=503, detail="portal_database_unavailable")
+    state_hash = hashlib.sha256(state.encode("utf-8")).hexdigest()
+    state_record = db[PORTAL_LOGIN_STATES_COL].find_one_and_delete(
+        {"state_hash": state_hash, "expires_at": {"$gt": datetime.now(timezone.utc)}}
+    )
+    if not state_record:
+        raise HTTPException(status_code=400, detail="expired_oauth_state")
+
+    handoff = _voice_auth.consume_portal_oauth_handoff(code, state)
+    if not handoff:
+        raise HTTPException(status_code=401, detail="invalid_or_expired_google_handoff")
+    email = str(handoff.get("email") or "").strip().lower()
+    canonical_username = PORTAL_ADMIN_EMAIL_TO_USERNAME.get(email)
+    if not canonical_username or str(handoff.get("username") or "").lower() != canonical_username:
+        raise HTTPException(status_code=403, detail="google_identity_not_authorized")
+
+    random_password = secrets.token_urlsafe(48)
+    password_hash = (
+        _inneros_oauth_store.hash_password(random_password)
+        if _inneros_oauth_store is not None
+        else hashlib.sha256(random_password.encode("utf-8")).hexdigest()
+    )
+    user_patch = {
+        "role": "admin",
+        "oauth_enabled": True,
+        "google_email": email,
+        "google_sub": str(handoff.get("google_sub") or ""),
+        "display_name": str(handoff.get("display_name") or canonical_username),
+        "auth_provider": "google",
+        "last_google_login_at": datetime.now(timezone.utc),
+    }
+    db.users.update_one(
+        {"username": canonical_username},
+        {
+            "$set": user_patch,
+            "$setOnInsert": {
+                "username": canonical_username,
+                "password_hash": password_hash,
+                "local_auth_enabled": False,
+            },
+            "$addToSet": {"auth_providers": "google"},
+        },
+        upsert=True,
+    )
+    response = JSONResponse({"ok": True, "user": canonical_username})
+    _set_portal_session(
+        db,
+        canonical_username,
+        response,
+        request=request,
+        auth_provider="google",
+        google_email=email,
+    )
+    response.delete_cookie("portal_oauth_state", path="/api/auth/google")
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 @app.post("/api/auth/login")
-async def login(username: str = Form(...), password: str = Form(...)):
+async def login(request: Request, username: str = Form(...), password: str = Form(...)):
     db = get_db()
     if db is not None:
         try:
-            password_hash = hashlib.sha256(password.encode()).hexdigest()
-            user = db.users.find_one({"username": username, "password_hash": password_hash})
-            if user:
-                session_token = str(uuid.uuid4())
-                db.sessions.update_one(
-                    {"username": username},
-                    {"$set": {"session_token": session_token}},
-                    upsert=True
-                )
+            user = db.users.find_one({"username": username})
+            if _inneros_oauth_store is not None:
+                valid_password = bool(user) and _inneros_oauth_store.verify_and_upgrade_password(user, password, db)
+            else:
+                valid_password = bool(user) and hashlib.sha256(password.encode()).hexdigest() == user.get("password_hash")
+            if user and valid_password:
                 response = RedirectResponse(url="/", status_code=303)
-                response.set_cookie(key="session_token", value=session_token, httponly=True)
+                _set_portal_session(
+                    db,
+                    str(user.get("username") or username),
+                    response,
+                    request=request,
+                    auth_provider="local",
+                    google_email=user.get("google_email"),
+                )
                 return response
             else:
                 return HTMLResponse(content="<h3>Usuario o contraseña incorrectos. <a href='/login'>Intentar de nuevo</a></h3>", status_code=401)
@@ -201,34 +602,8 @@ async def login(username: str = Form(...), password: str = Form(...)):
     return HTMLResponse(content="<h3>Sin conexión a DB.</h3>", status_code=500)
 
 @app.post("/api/auth/register")
-async def register(username: str = Form(...), password: str = Form(...)):
-    db = get_db()
-    if db is not None:
-        try:
-            existing = db.users.find_one({"username": username})
-            if existing:
-                return HTMLResponse(content="<h3>El usuario ya existe. <a href='/login'>Intentar de nuevo</a></h3>", status_code=400)
-            
-            password_hash = hashlib.sha256(password.encode()).hexdigest()
-            new_user = {
-                "username": username,
-                "password_hash": password_hash,
-                "role": "user"
-            }
-            db.users.insert_one(new_user)
-            
-            session_token = str(uuid.uuid4())
-            db.sessions.update_one(
-                {"username": username},
-                {"$set": {"session_token": session_token}},
-                upsert=True
-            )
-            response = RedirectResponse(url="/", status_code=303)
-            response.set_cookie(key="session_token", value=session_token, httponly=True)
-            return response
-        except Exception as e:
-            return HTMLResponse(content=f"<h3>Error: {e}</h3>", status_code=500)
-    return HTMLResponse(content="<h3>Sin conexión a DB.</h3>", status_code=500)
+async def register():
+    raise HTTPException(status_code=403, detail="public_registration_disabled_use_inneros_onboarding")
 
 @app.post("/api/auth/logout")
 async def logout(session_token: str = Cookie(None)):
@@ -242,10 +617,35 @@ async def logout(session_token: str = Cookie(None)):
     response.delete_cookie(key="session_token")
     return response
 
+
+@app.middleware("http")
+async def portal_security_headers(request: Request, call_next):
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.cookies.get("session_token"):
+        origin = str(request.headers.get("origin") or "").rstrip("/")
+        try:
+            expected_origin = _portal_base_for_request(request)
+        except HTTPException:
+            return JSONResponse({"detail": "portal_origin_not_allowed"}, status_code=403)
+        if origin != expected_origin:
+            return JSONResponse({"detail": "csrf_origin_check_failed"}, status_code=403)
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    forwarded_proto = str(request.headers.get("x-forwarded-proto") or "").split(",", 1)[0].strip().lower()
+    if request.url.scheme == "https" or forwarded_proto == "https":
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    if request.url.path.startswith("/api/auth/google"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
 @app.get("/services.json")
 async def get_services(user: str = Depends(get_current_user)):
     if not user:
         raise HTTPException(status_code=401, detail="No autorizado")
+    if not is_admin_user(user):
+        raise HTTPException(status_code=403, detail="Solo administrador autorizado")
     response = JSONResponse(content=load_services_config())
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     return response
@@ -254,6 +654,8 @@ async def get_services(user: str = Depends(get_current_user)):
 async def portal_overview(user: str = Depends(get_current_user)):
     if not user:
         raise HTTPException(status_code=401, detail="No autorizado")
+    if not is_admin_user(user):
+        raise HTTPException(status_code=403, detail="Solo administrador autorizado")
     record = get_user_record(user) or {"username": user}
     config = load_services_config()
     mongo_summary = {"ok": False, "counts": {}}
@@ -325,6 +727,8 @@ async def portal_overview(user: str = Depends(get_current_user)):
 async def services_status(user: str = Depends(get_current_user)):
     if not user:
         raise HTTPException(status_code=401, detail="No autorizado")
+    if not is_admin_user(user):
+        raise HTTPException(status_code=403, detail="Solo administrador autorizado")
     config = load_services_config()
     enriched = portal_bridge.services_health_enriched(config)
     response = JSONResponse(content=enriched)
@@ -361,6 +765,8 @@ async def get_assets(filename: str):
 async def get_users_list(user: str = Depends(get_current_user)):
     if not user:
          raise HTTPException(status_code=401, detail="No autorizado")
+    if not is_admin_user(user):
+        raise HTTPException(status_code=403, detail="Solo administrador autorizado")
     db = get_db()
     usernames = []
     if db is not None:
@@ -376,6 +782,8 @@ async def get_users_list(user: str = Depends(get_current_user)):
 async def api_system_resources(user: str = Depends(get_current_user)):
     if not user:
         raise HTTPException(status_code=401, detail="No autorizado")
+    if not is_admin_user(user):
+        raise HTTPException(status_code=403, detail="Solo administrador autorizado")
     return JSONResponse(content=portal_bridge.system_resources())
 
 
@@ -387,6 +795,8 @@ async def api_ports_registry(
 ):
     if not user:
         raise HTTPException(status_code=401, detail="No autorizado")
+    if not is_admin_user(user):
+        raise HTTPException(status_code=403, detail="Solo administrador autorizado")
     return JSONResponse(
         content=portal_bridge.ports_registry(operational_only=not all_ports and operational_only)
     )
@@ -441,7 +851,9 @@ async def api_oauth_save_user(payload: dict = Body(...), user: str = Depends(get
     }
     password = payload.get("password")
     if password:
-        patch["password_hash"] = hashlib.sha256(str(password).encode()).hexdigest()
+        if _inneros_oauth_store is None:
+            raise HTTPException(status_code=503, detail="secure_password_store_unavailable")
+        patch["password_hash"] = _inneros_oauth_store.hash_password(str(password))
     db.users.update_one({"username": username}, {"$set": patch, "$setOnInsert": {"username": username}}, upsert=True)
     return JSONResponse(content={"ok": True, "user": {"username": username, **patch}})
 
@@ -450,4 +862,6 @@ async def api_oauth_save_user(payload: dict = Body(...), user: str = Depends(get
 async def api_ops_summary(user: str = Depends(get_current_user)):
     if not user:
         raise HTTPException(status_code=401, detail="No autorizado")
+    if not is_admin_user(user):
+        raise HTTPException(status_code=403, detail="Solo administrador autorizado")
     return JSONResponse(content=portal_bridge.ops_overview_payload())
