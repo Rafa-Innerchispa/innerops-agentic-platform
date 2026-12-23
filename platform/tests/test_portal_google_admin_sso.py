@@ -232,6 +232,42 @@ def test_public_registration_is_disabled():
     assert response.status_code == 403
 
 
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Sec-Fetch-Site": "same-origin"},
+        {"Referer": "https://inneros.innerchispa.us/"},
+    ],
+)
+def test_logout_accepts_same_origin_browser_metadata_without_origin_header(headers):
+    db, _ = _db_mock()
+    client = TestClient(portal_server.app, base_url="https://inneros.innerchispa.us")
+    client.cookies.set("session_token", "synthetic-session-token")
+    with patch.object(portal_server, "get_db", return_value=db):
+        response = client.post("/api/auth/logout", headers=headers, follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/login"
+    db.sessions.delete_one.assert_called_once_with({"session_token": "synthetic-session-token"})
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Sec-Fetch-Site": "cross-site"},
+        {"Referer": "https://evil.example/"},
+        {},
+    ],
+)
+def test_logout_rejects_cross_site_or_unmarked_form_posts(headers):
+    db, _ = _db_mock()
+    client = TestClient(portal_server.app, base_url="https://inneros.innerchispa.us")
+    client.cookies.set("session_token", "synthetic-session-token")
+    with patch.object(portal_server, "get_db", return_value=db):
+        response = client.post("/api/auth/logout", headers=headers, follow_redirects=False)
+    assert response.status_code == 403
+    db.sessions.delete_one.assert_not_called()
+
+
 def test_google_start_redirects_to_voice_handoff_for_public_host():
     db, collection = _db_mock()
     client = TestClient(portal_server.app, base_url="https://inneros.innerchispa.us")
