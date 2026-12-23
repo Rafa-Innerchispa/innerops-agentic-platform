@@ -30,9 +30,12 @@ NTFY_CACHE = os.environ.get(
 )
 OWNER_PUSH_BASE = os.environ.get("INNEROS_OWNER_PUSH_URL", "http://127.0.0.1:8244").rstrip("/")
 GITHUB_OWNER = os.environ.get("INNEROS_GITHUB_OWNER", "Rafa-Innerchispa")
-GITHUB_CACHE_TTL = float(os.environ.get("INNEROS_GITHUB_CACHE_TTL", "120"))
+try:
+    GITHUB_CACHE_TTL = max(30.0, min(float(os.environ.get("INNEROS_GITHUB_CACHE_TTL", "120")), 3600.0))
+except Exception:
+    GITHUB_CACHE_TTL = 120.0
 
-_GH_CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
+_GH_CACHE: dict[str, Any] = {"ts": 0.0, "data": None, "limit": 0}
 _GH_LOCK = threading.Lock()
 
 
@@ -46,7 +49,8 @@ def _clean(value: Any, limit: int = 280) -> str:
                 return match.group(0)
 
         text = re.sub(r"(?:Ã[\x80-\xBF]|Â[\x80-\xBF])", _fix, text)
-    text = " ".join(text.replace("\x00", " ").split())
+    text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", " ", text)
+    text = " ".join(text.split())
     if len(text) > limit:
         text = text[: limit - 1].rstrip() + "…"
     return text
@@ -262,11 +266,15 @@ def github_snapshot(limit: int = 8) -> dict[str, Any]:
     now = time.time()
     with _GH_LOCK:
         cached = _GH_CACHE.get("data")
-        if cached and now - float(_GH_CACHE.get("ts") or 0) < GITHUB_CACHE_TTL:
+        if (
+            cached
+            and int(_GH_CACHE.get("limit") or 0) >= limit
+            and now - float(_GH_CACHE.get("ts") or 0) < GITHUB_CACHE_TTL
+        ):
             return cached
         try:
             data = _github_fetch(limit)
-            _GH_CACHE.update({"ts": now, "data": data})
+            _GH_CACHE.update({"ts": now, "data": data, "limit": limit})
             return data
         except Exception:
             if cached:
