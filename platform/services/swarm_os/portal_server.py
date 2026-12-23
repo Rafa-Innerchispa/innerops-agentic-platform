@@ -10,7 +10,7 @@ import sys
 import secrets
 import time
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 from fastapi import FastAPI, Form, Cookie, Depends, HTTPException, status, Body, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 import pymongo
@@ -114,6 +114,28 @@ def _portal_base_for_request(request) -> str:
     if configured == "https://inneros.innerchispa.us":
         return configured
     raise HTTPException(status_code=400, detail="portal_host_not_allowed")
+
+
+def _same_origin_request(request, expected_origin: str) -> bool:
+    """Validate browser CSRF metadata for same-origin state-changing requests.
+
+    Modern fetch() calls send Origin. Native form posts may omit Origin, so we
+    accept the browser-controlled Sec-Fetch-Site marker or a same-origin
+    Referer. Cross-site metadata is always rejected; no client-supplied token
+    is trusted here.
+    """
+    origin = str(request.headers.get("origin") or "").strip().rstrip("/")
+    if origin:
+        return origin == expected_origin
+    fetch_site = str(request.headers.get("sec-fetch-site") or "").strip().lower()
+    if fetch_site == "same-origin":
+        return True
+    referer = str(request.headers.get("referer") or "").strip()
+    if referer:
+        parsed = urlparse(referer)
+        referer_origin = f"{parsed.scheme}://{parsed.netloc}".rstrip("/")
+        return referer_origin == expected_origin
+    return False
 
 
 def _set_portal_session(db, username: str, response, *, request, auth_provider: str, google_email: str | None = None):
@@ -621,12 +643,11 @@ async def logout(session_token: str = Cookie(None)):
 @app.middleware("http")
 async def portal_security_headers(request: Request, call_next):
     if request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.cookies.get("session_token"):
-        origin = str(request.headers.get("origin") or "").rstrip("/")
         try:
             expected_origin = _portal_base_for_request(request)
         except HTTPException:
             return JSONResponse({"detail": "portal_origin_not_allowed"}, status_code=403)
-        if origin != expected_origin:
+        if not _same_origin_request(request, expected_origin):
             return JSONResponse({"detail": "csrf_origin_check_failed"}, status_code=403)
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
