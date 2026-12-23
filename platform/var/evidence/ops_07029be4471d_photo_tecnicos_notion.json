@@ -1,0 +1,50 @@
+{
+  "schema": "inneros.creatorcore.requested_photo_and_notion.v1",
+  "task_id": "ops_07029be4471d",
+  "recorded_at": "2026-12-23T22:26:21.952300+00:00",
+  "request": "foto de dos técnicos instalando cámaras de seguridad en un edificio, generación local",
+  "model": "RealVisXL_V5.0_fp16.safetensors",
+  "why_this_model": "Es el modelo fotorrealista instalado y disponible en ComfyUI Intel; SDXL Turbo es más rápido pero menor calidad para foto final. Qwen3-Coder no genera imágenes. No se descargó ningún modelo.",
+  "storyboard_id": "sb_devstudio_tecnicos_camaras",
+  "shot_id": "shot_camaras_01",
+  "prompt": "Photorealistic editorial photograph of two professional security technicians in navy blue uniforms and safety vests installing a white dome CCTV security camera on the ceiling of a modern commercial building, one technician on a stepladder using a screwdriver, the other holding a tablet and checking the wiring, realistic tools and cable, natural daylight through large windows, detailed hands, accurate anatomy, 35mm lens, professional architectural photography, sharp focus, high detail",
+  "negative_prompt": "cartoon, illustration, painting, cgi, distorted hands, extra fingers, missing fingers, deformed faces, duplicate people, text, logo, watermark, blurry, low quality",
+  "render": {
+    "ok": true,
+    "shot_id": "shot_camaras_01",
+    "asset_path": "/home/rlopez/data/ralfia/creatorcore_storage/exports/sb_devstudio_tecnicos_camaras/shots/shot_camaras_01.png",
+    "receipt": {
+      "ok": true,
+      "cache_hit": false,
+      "file": "/home/rlopez/data/ralfia/creatorcore_storage/exports/sb_devstudio_tecnicos_camaras/shots/shot_camaras_01.png",
+      "size_bytes": 728230,
+      "elapsed_sec": 11.29,
+      "quality_profile": "standard",
+      "checkpoint": "RealVisXL_V5.0_fp16.safetensors",
+      "native_width": 576,
+      "native_height": 1024,
+      "steps": 14,
+      "cfg": 5.5,
+      "sampler_name": "dpmpp_2m",
+      "scheduler": "karras",
+      "upscale": false
+    }
+  },
+  "output": "outputs/evidence/p4_foto_local_tecnicos_camaras_seguridad.png",
+  "quality_note": "Resultado fotorrealista utilizable como referencia; la sujeción de la cámara superior es algo ambigua. Para producción variar seed/prompt o usar inpainting.",
+  "notion": {
+    "page_id": "43fcb2de-eb0f-81d9-8cfc-c6bf979c859a",
+    "url": "https://app.notion.com/p/43fcb2deeb0f81d98cfcc6bf979c859a?pvs=204",
+    "parent": "InnerOS Local Studio — Web, Video y Diseño",
+    "content": "historial de generación local, modelos, voces, Prueba B/D, estado de video y estimación transparente de ahorros"
+  },
+  "savings_estimate": {
+    "basis": "RTX3060 ~170W; 2 imágenes ~22s => ~0.00104 kWh; electricidad 0.10-0.25 USD/kWh => ~0.0001-0.00026 USD; APIs comerciales referencia 0.02-0.08 USD/imagen; ahorro potencial 0.04-0.16 USD en estas 2 imágenes; a escala 1000 imágenes/mes referencia 20-80 USD/mes frente a electricidad local ~0.5-2 USD/mes, sin amortización GPU/mantenimiento/desarrollo",
+    "not_audited": true
+  },
+  "creative_subscriptions": {
+    "canva": "conector disponible en plataforma; requiere autorización de cuenta/tenant y diseño de flujo; no se integró aún",
+    "capcut": "no se encontró instalación desktop en rutas estándar de Windows; requiere verificar suscripción/API oficial; no asumir uso headless",
+    "video_stack": "Wan2.2 no instalado; ComfyUI AMD inactivo; vLLM ocupa VRAM; video con movimiento pendiente de ventana autorizada"
+  }
+}
