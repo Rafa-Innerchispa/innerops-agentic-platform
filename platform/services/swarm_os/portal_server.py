@@ -125,7 +125,7 @@ def _same_origin_request(request, expected_origin: str) -> bool:
     is trusted here.
     """
     origin = str(request.headers.get("origin") or "").strip().rstrip("/")
-    if origin:
+    if origin and origin.lower() != "null":
         return origin == expected_origin
     fetch_site = str(request.headers.get("sec-fetch-site") or "").strip().lower()
     if fetch_site == "same-origin":
@@ -648,6 +648,15 @@ async def portal_security_headers(request: Request, call_next):
         except HTTPException:
             return JSONResponse({"detail": "portal_origin_not_allowed"}, status_code=403)
         if not _same_origin_request(request, expected_origin):
+            logging.warning(
+                "portal_csrf_rejected path=%s method=%s host=%r origin=%r sec_fetch_site=%r referer=%r",
+                request.url.path,
+                request.method,
+                request.headers.get("host"),
+                request.headers.get("origin"),
+                request.headers.get("sec-fetch-site"),
+                request.headers.get("referer"),
+            )
             return JSONResponse({"detail": "csrf_origin_check_failed"}, status_code=403)
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")

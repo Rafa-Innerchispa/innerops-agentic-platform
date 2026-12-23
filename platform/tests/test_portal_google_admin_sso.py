@@ -236,6 +236,7 @@ def test_public_registration_is_disabled():
     "headers",
     [
         {"Sec-Fetch-Site": "same-origin"},
+        {"Origin": "null", "Sec-Fetch-Site": "same-origin"},
         {"Referer": "https://inneros.innerchispa.us/"},
     ],
 )
@@ -254,6 +255,8 @@ def test_logout_accepts_same_origin_browser_metadata_without_origin_header(heade
     "headers",
     [
         {"Sec-Fetch-Site": "cross-site"},
+        {"Origin": "null", "Sec-Fetch-Site": "cross-site"},
+        {"Origin": "null"},
         {"Referer": "https://evil.example/"},
         {},
     ],
