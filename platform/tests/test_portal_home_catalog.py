@@ -55,11 +55,30 @@ def test_admin_catalog_exposes_new_brands_and_advanced_panels():
     assert sections["projects"]["items"]
 
 
+def test_creatorcore_has_no_duplicate_or_dead_editor_targets():
+    payload = home_catalog.catalog_for(_admin_record(), "rlopez")
+    create = next(section for section in payload["sections"] if section["id"] == "create")
+    urls = [item["url"] for item in create["items"]]
+    assert len(urls) == len(set(urls))
+    assert "https://studio-privado.creatorcore.ai/" in urls
+    assert "https://editor-privado.creatorcore.ai/" not in urls
+
+
+def test_infra_section_exposes_hosting_and_cloudflare():
+    payload = home_catalog.catalog_for(_admin_record(), "rlopez")
+    infra = next(section for section in payload["sections"] if section["id"] == "infra")
+    urls = {item["url"] for item in infra["items"]}
+    assert "https://cpanel.innerchispa.us/" in urls
+    assert "https://dash.cloudflare.com/" in urls
+    assert "https://my.vultr.com/" in urls
+
+
 def test_non_admin_does_not_see_admin_only_sections():
     payload = home_catalog.catalog_for({"role": "user", "google_email": "member@example.com"}, "member")
     sections = {section["id"]: section for section in payload["sections"]}
     assert "accounting" not in sections
     assert "servers" not in sections
+    assert "infra" not in sections
     assert "projects" not in sections
     assert "create" in sections
 
