@@ -114,3 +114,13 @@ def test_mcp_page_returns_configuration_for_admin():
         assert "Cache-Control" in response.headers
     finally:
         portal_server.app.dependency_overrides.clear()
+
+
+def test_home_has_animated_module_orbit_markup():
+    html = (PORTAL_DIR / "portal" / "home_v2.html").read_text(encoding="utf-8")
+    assert "module-orbit" in html
+    assert "coreSpin" in html
+    assert "CreatorCore" in html
+    assert "Ralfi IA" in html
+    assert "InnerLedger" in html
+    assert "Access One" in html
