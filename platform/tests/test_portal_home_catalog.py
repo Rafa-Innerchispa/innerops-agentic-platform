@@ -135,6 +135,7 @@ def test_admin_catalog_exposes_events_internal_services_and_github():
     assert "https://second-brain.pcdoctor.ai/" in hackathon_urls
     assert "https://finance-guardian.pcdoctor.ai/" in hackathon_urls
     assert "https://fieldops.creatorcore.ai/" in hackathon_urls
+    assert "https://guardian.pcdoctor.ai/" in hackathon_urls
     assert sections["operations"]["title"] == "Servicios InnerOS operativos"
     event_urls = {item["url"] for item in sections["events"]["items"]}
     assert "/eventos" in event_urls
