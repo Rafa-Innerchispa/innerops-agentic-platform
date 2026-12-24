@@ -2,6 +2,8 @@ import os
 import json
 import uuid
 import hashlib
+import base64
+import hmac
 import logging
 import re
 import shutil
@@ -317,6 +319,43 @@ def api_portal_github(user: str = Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="Solo administrador autorizado")
     response = JSONResponse(content=github_snapshot())
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    return response
+
+
+def _portal_b64url(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+@app.get("/workforce/sso")
+async def workforce_sso(user: str = Depends(get_current_user)):
+    """One-click SSO handoff from the portal session to Workforce AI."""
+    if not user:
+        return RedirectResponse(url="/login")
+    if not is_admin_user(user):
+        raise HTTPException(status_code=403, detail="Solo administrador autorizado")
+    secret = os.getenv("INNEROS_WORKFORCE_HANDOFF_SECRET", "").strip()
+    subject = os.getenv("INNEROS_WORKFORCE_ADMIN_USER_ID", "").strip()
+    base = os.getenv("INNEROS_WORKFORCE_SSO_URL", "https://workforce.creatorcore.ai").strip().rstrip("/")
+    if not secret or not subject or not base:
+        raise HTTPException(status_code=503, detail="workforce_sso_not_configured")
+    audience = urlparse(base).hostname or "workforce.creatorcore.ai"
+    now = int(time.time())
+    payload = {
+        "sub": subject,
+        "companyId": os.getenv("INNEROS_WORKFORCE_ADMIN_COMPANY", "pcdoctor").strip(),
+        "role": os.getenv("INNEROS_WORKFORCE_ADMIN_ROLE", "superadmin").strip(),
+        "moduleId": "inneros-admin",
+        "name": os.getenv("INNEROS_WORKFORCE_ADMIN_NAME", "Rafael Lopez").strip(),
+        "exp": now + 90,
+        "aud": audience,
+    }
+    body = _portal_b64url(json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+    signature = _portal_b64url(hmac.new(secret.encode("utf-8"), body.encode("ascii"), hashlib.sha256).digest())
+    token = f"{body}.{signature}"
+    target = f"{base}/app/auth/handoff?{urlencode({'token': token, 'redirect': '/app/modules'})}"
+    response = RedirectResponse(url=target, status_code=302)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
     return response
 
 
