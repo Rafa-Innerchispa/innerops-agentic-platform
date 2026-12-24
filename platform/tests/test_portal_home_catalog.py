@@ -138,7 +138,7 @@ def test_admin_catalog_exposes_events_internal_services_and_github():
     assert "https://guardian.pcdoctor.ai/" in hackathon_urls
     assert sections["operations"]["title"] == "Servicios InnerOS operativos"
     operations_urls = {item["url"] for item in sections["operations"]["items"]}
-    assert "https://workforce.creatorcore.ai/" in operations_urls
+    assert "/workforce/sso" in operations_urls
     event_urls = {item["url"] for item in sections["events"]["items"]}
     assert "/eventos" in event_urls
     internal_urls = {item["url"] for item in sections["internal"]["items"]}
@@ -178,6 +178,53 @@ def test_events_page_requires_admin_and_serves_for_admin():
             assert TestClient(portal_server.app).get("/eventos").status_code == 403
             assert TestClient(portal_server.app).get("/api/portal/events").status_code == 403
             assert TestClient(portal_server.app).get("/api/portal/github").status_code == 403
+    finally:
+        portal_server.app.dependency_overrides.clear()
+
+
+def test_workforce_sso_requires_admin_and_mints_valid_handoff():
+    from urllib.parse import parse_qs, urlparse
+    import base64
+    import hashlib
+    import hmac
+    import json
+    import os
+
+    portal_server.app.dependency_overrides[portal_server.get_current_user] = lambda: "guest"
+    try:
+        with patch.object(portal_server, "get_user_record", return_value={"role": "user"}):
+            response = TestClient(portal_server.app).get("/workforce/sso", follow_redirects=False)
+        assert response.status_code == 403
+    finally:
+        portal_server.app.dependency_overrides.clear()
+
+    env = {
+        "INNEROS_WORKFORCE_HANDOFF_SECRET": "unit-test-secret",
+        "INNEROS_WORKFORCE_SSO_URL": "https://workforce.creatorcore.ai",
+        "INNEROS_WORKFORCE_ADMIN_USER_ID": "0914832423",
+        "INNEROS_WORKFORCE_ADMIN_COMPANY": "pcdoctor",
+        "INNEROS_WORKFORCE_ADMIN_ROLE": "superadmin",
+        "INNEROS_WORKFORCE_ADMIN_NAME": "Rafael Lopez",
+    }
+    portal_server.app.dependency_overrides[portal_server.get_current_user] = lambda: "rlopez"
+    try:
+        with patch.object(portal_server, "get_user_record", return_value=_admin_record()), patch.dict(os.environ, env, clear=False):
+            response = TestClient(portal_server.app).get("/workforce/sso", follow_redirects=False)
+        assert response.status_code == 302
+        location = response.headers["location"]
+        parsed = urlparse(location)
+        assert parsed.netloc == "workforce.creatorcore.ai"
+        assert parsed.path == "/app/auth/handoff"
+        token = parse_qs(parsed.query)["token"][0]
+        body, signature = token.split(".")
+        expected = base64.urlsafe_b64encode(hmac.new(b"unit-test-secret", body.encode("ascii"), hashlib.sha256).digest()).rstrip(b"=").decode()
+        assert signature == expected
+        payload = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)).decode())
+        assert payload["sub"] == "0914832423"
+        assert payload["companyId"] == "pcdoctor"
+        assert payload["role"] == "superadmin"
+        assert payload["aud"] == "workforce.creatorcore.ai"
+        assert payload["exp"] > 0
     finally:
         portal_server.app.dependency_overrides.clear()
     portal_server.app.dependency_overrides[portal_server.get_current_user] = lambda: "rlopez"
