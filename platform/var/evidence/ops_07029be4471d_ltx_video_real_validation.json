@@ -1,0 +1,77 @@
+{
+  "schema": "inneros.creatorcore.ltx_video_real_validation.v1",
+  "task_id": "ops_07029be4471d",
+  "recorded_at": "2026-12-24T02:53:18.421264+00:00",
+  "stack": {
+    "gpu": "AMD Radeon AI PRO R9700 32GB",
+    "runtime": "Docker rocm/pytorch 2.14+rocm10.2, ComfyUI0.29 container inneros-comfyui-amd :8188",
+    "checkpoint": "ltx-video-2b-v0.9.5.safetensors (6,340,729,500 bytes)",
+    "text_encoder": "t5xxl_fp8_e4m3fn_scaled.safetensors (5,157,348,688 bytes)",
+    "capabilities_ok": true
+  },
+  "first_real_video": {
+    "job_id": "ltx_first_local",
+    "prompt": "Cinematic aerial shot of a futuristic city skyline at golden hour, slow camera push in, photorealistic, high detail",
+    "output": "outputs/evidence/p3_ltx_video_first_local.mp4",
+    "frame": "outputs/evidence/p3_ltx_video_first_local_frame.png",
+    "ffprobe": {
+      "codec": "h264",
+      "width": 512,
+      "height": 320,
+      "fps": 16,
+      "frames": 17,
+      "duration_sec": 1.0625,
+      "size_bytes": 49516
+    },
+    "generation": {
+      "model_load_and_prompt_exec_sec": 137.24,
+      "steps": 8,
+      "seed": 101,
+      "comfyui_log": "Prompt executed in 137.24 seconds"
+    },
+    "notes": "El primer job reveló dos bugs: motion_engine no toleraba ReadTimeout durante decode síncrono y el release intentaba arrancar vLLM mientras ComfyUI retenía ~11.7GB VRAM. Se corrigieron ambos."
+  },
+  "fixes": {
+    "motion_engine": "backup .bak.codex.timeout; polling tolera httpx.TimeoutException y sigue esperando hasta deadline",
+    "router": "release detiene inneros-comfyui-amd, arranca vLLM, espera /v1/models healthy hasta180s y reinicia ComfyUI; acquire asegura ComfyUI start"
+  },
+  "real_lease_cycle_after_fix": {
+    "elapsed": 131.0,
+    "release_status": 200,
+    "release": {
+      "ok": true,
+      "released": true,
+      "job_id": "lease_cycle_test",
+      "reason": "lease_cycle_test",
+      "result": {
+        "ok": true,
+        "active_profile": "ai_inference",
+        "previous_profile": "video_production",
+        "reason": "lease_release:lease_cycle_test:lease_cycle_test",
+        "updated_at": "2026-12-24T02:51:46.651830+00:00",
+        "amd_vllm_preserved": false,
+        "vram_before_free_gb": null,
+        "vram_after_free_gb": null,
+        "vllm_control": {
+          "ok": true,
+          "action": "start",
+          "elapsed_sec": 46.3
+        },
+        "effective_routing": {
+          "image": "intel-1.4",
+          "video": "amd-1.5 (lowvram)",
+          "audio": "intel-1.4",
+          "inference": "amd-1.5"
+        },
+        "vllm_healthy_after_restore": true
+      }
+    }
+  },
+  "final_state": {
+    "active_profile": "ai_inference",
+    "amd_vllm_ok": true,
+    "amd_comfyui_ok": true,
+    "router_active": false
+  },
+  "verdict": "PRIMER_VIDEO_GENERATIVO_LOCAL_LTX_OK_Y_ROUTER_PAUSA_RESTAURA_QWEN_REAL_OK"
+}

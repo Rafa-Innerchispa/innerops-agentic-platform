@@ -51,13 +51,42 @@ def _append_history(st: dict[str, Any], event: str, **data: Any) -> None:
     h.append({"at": _iso(), "event": event, **data})
     st["history"] = h[-50:]
 
+
+def _comfy_control(action: str) -> dict[str, Any]:
+    if DRY_RUN: return {"ok": True, "dry_run": True, "action": action}
+    if action not in {"start", "stop"}: return {"ok": False, "error": "invalid_action"}
+    import subprocess
+    try:
+        proc = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=4", "ralfiia-amd", f"docker {action} inneros-comfyui-amd"], capture_output=True, text=True, timeout=45)
+        return {"ok": proc.returncode == 0, "action": action, "detail": (proc.stderr or proc.stdout).strip()[:200]}
+    except Exception as exc:
+        return {"ok": False, "action": action, "error": type(exc).__name__}
+
+def _wait_vllm_healthy(max_sec: int = 180) -> bool:
+    import httpx
+    deadline = _now() + max_sec
+    while _now() < deadline:
+        try:
+            if httpx.get("http://127.0.0.1:18000/v1/models", timeout=4, trust_env=False).status_code == 200: return True
+        except Exception: pass
+        time.sleep(5)
+    return False
+
 async def _release_locked(st: dict[str, Any], reason: str, token: str | None = None) -> tuple[bool, dict[str, Any]]:
     lease = st.get("active_lease") if st.get("active") else None
     if not lease:
         st["active"] = False; _write(st); return True, {"ok": True, "already_released": True}
     if token is not None and not secrets.compare_digest(str(token), str(lease.get("token") or "")):
         return False, {"ok": False, "error": "invalid_lease_token"}
+    # Free AMD VRAM held by ComfyUI/LTX before restarting vLLM.
+    await asyncio.to_thread(_comfy_control, "stop")
     res = await asyncio.to_thread(_switch, "ai_inference", f"lease_release:{lease.get('job_id')}:{reason}")
+    if res.get("ok") and not DRY_RUN:
+        healthy = await asyncio.to_thread(_wait_vllm_healthy, 180)
+        res["vllm_healthy_after_restore"] = healthy
+        await asyncio.to_thread(_comfy_control, "start")
+        if not healthy:
+            res = {"ok": False, "error": "vllm_not_healthy_after_restore", "detail": res}
     if not res.get("ok"):
         _append_history(st, "release_failed", job_id=lease.get("job_id"), reason=reason, result=res); _write(st)
         return False, {"ok": False, "error": "gpu_restore_failed", "detail": res}
@@ -83,6 +112,7 @@ async def acquire(request: web.Request) -> web.Response:
         res = await asyncio.to_thread(_switch, "video_production", f"lease_acquire:{job_id}")
         if not res.get("ok"):
             return web.json_response({"ok": False, "error": "gpu_pause_failed", "detail": res}, status=503)
+        res["comfyui"] = await asyncio.to_thread(_comfy_control, "start")
         token = secrets.token_urlsafe(24); now = _now()
         lease = {"token": token, "job_id": job_id, "acquired_at": now, "expires_at": now + ttl, "ttl_sec": ttl, "dry_run": DRY_RUN}
         st.update({"active": True, "active_lease": lease, "updated_at": _iso(now)})
