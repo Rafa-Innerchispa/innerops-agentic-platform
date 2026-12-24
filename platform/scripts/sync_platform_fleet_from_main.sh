@@ -52,6 +52,8 @@ else
   export INNEROS_NODE_ROLE=intel
   "$PLATFORM/scripts/ensure_systemd_user_units.sh" >/dev/null
   bash "$PLATFORM/scripts/ensure_repo_forge_timers.sh" >/dev/null || true
+  INNEROS_MCP_QUOTEOPS_ENABLED="${INNEROS_MCP_QUOTEOPS_ENABLED:-0}" \
+    bash "$PLATFORM/scripts/ensure_mcp_footprint_tiers.sh" >/dev/null || true
   "$PLATFORM/scripts/apply_canonical_temporal_worker.sh" >/dev/null
   systemctl --user enable --now inneros-telegram-ops-poll.service 2>/dev/null || true
   "$PLATFORM/venv/bin/python3" "$PLATFORM/scripts/refresh_mcp_profile.py"

@@ -68,10 +68,16 @@ def _repair_ntfy_paths() -> dict[str, Any]:
 
 
 def main() -> int:
+    from inneros_core_runtime import ops_node_load_balancer as lb
     from inneros_core_runtime import ops_owner_critical_timers as oct
+
+    balance = lb.balance_cycle(dry_run=False)
+    snap = balance.get("snapshot") or {}
 
     report: dict[str, Any] = {
         "node": os.getenv("INNEROS_NODE_ROLE", "intel"),
+        "load_snapshot": snap,
+        "load_balance": balance,
         "timers": oct.audit_critical_user_timers(),
         "ntfy": _repair_ntfy_paths(),
     }
@@ -81,7 +87,20 @@ def main() -> int:
         if len(cmd) >= 4:
             report["timer_enable"] = _run(cmd[:12])
 
-    if os.getenv("INNEROS_ECOSYSTEM_SELF_HEAL_FLEET", "1").strip().lower() in {"1", "true", "yes"}:
+    fleet_allowed = os.getenv("INNEROS_ECOSYSTEM_SELF_HEAL_FLEET", "1").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+    if snap.get("defer_heavy"):
+        report["fleet_sync"] = {
+            "ok": True,
+            "skipped": True,
+            "reason": "load_or_swap_pressure",
+            "load_1": snap.get("load_1"),
+            "swap_used_ratio": snap.get("swap_used_ratio"),
+        }
+    elif fleet_allowed:
         fleet = PLATFORM / "scripts" / "sync_platform_fleet_from_main.sh"
         if fleet.is_file():
             report["fleet_sync"] = _run(["bash", str(fleet)], timeout=600)
