@@ -129,7 +129,12 @@ def test_home_has_animated_module_orbit_markup():
 def test_admin_catalog_exposes_events_internal_services_and_github():
     payload = home_catalog.catalog_for(_admin_record(), "rlopez")
     sections = {section["id"]: section for section in payload["sections"]}
-    assert {"events", "internal", "github"} <= set(sections)
+    assert {"events", "internal", "github", "hackathons"} <= set(sections)
+    hackathon_urls = {item["url"] for item in sections["hackathons"]["items"]}
+    assert "https://ghostbridge.innerchispa.us/" in hackathon_urls
+    assert "https://second-brain.pcdoctor.ai/" in hackathon_urls
+    assert "https://finance-guardian.pcdoctor.ai/" in hackathon_urls
+    assert sections["operations"]["title"] == "Servicios InnerOS operativos"
     event_urls = {item["url"] for item in sections["events"]["items"]}
     assert "/eventos" in event_urls
     internal_urls = {item["url"] for item in sections["internal"]["items"]}
