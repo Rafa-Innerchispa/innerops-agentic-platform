@@ -419,11 +419,24 @@ def apply_routing(
     }
 
     db = mongo_store.get_db()
-    existing = db[ACTIONS_COL].find_one({"mail_id": mail_id, "status": {"$nin": ["dismissed"]}})
+    # One triage action per mail_id. Previously dismissed messages were excluded
+    # here, so every re-scan inserted another dismissed copy and the collection
+    # grew to millions of duplicate rows.
+    existing = db[ACTIONS_COL].find_one({"mail_id": mail_id})
     action_oid = None
     if existing:
         action["created_at"] = existing.get("created_at") or _now()
         action["task_id"] = existing.get("task_id")
+        prior_status = str(existing.get("status") or "pending")
+        action["status"] = prior_status
+        if prior_status == "dismissed":
+            actionable = (
+                str(priority).lower() in {"high", "critical", "urgent"}
+                or bool(routing.get("needs_human_routing"))
+                or bool(routing.get("requires_human_approval"))
+            )
+            if actionable:
+                action["status"] = "pending"
         action_oid = existing["_id"]
         db[ACTIONS_COL].update_one({"_id": action_oid}, {"$set": action})
     else:
