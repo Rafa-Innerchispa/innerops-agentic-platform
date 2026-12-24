@@ -84,7 +84,7 @@ async def _release_locked(st: dict[str, Any], reason: str, token: str | None = N
     if res.get("ok") and not DRY_RUN:
         healthy = await asyncio.to_thread(_wait_vllm_healthy, 180)
         res["vllm_healthy_after_restore"] = healthy
-        await asyncio.to_thread(_comfy_control, "start")
+        # P2 policy: ComfyUI/video resources stay OFF while idle. Acquire starts them on demand.
         if not healthy:
             res = {"ok": False, "error": "vllm_not_healthy_after_restore", "detail": res}
     if not res.get("ok"):
