@@ -134,12 +134,14 @@ def test_admin_catalog_exposes_events_internal_services_and_github():
     assert "https://ghostbridge.innerchispa.us/" in hackathon_urls
     assert "https://second-brain.pcdoctor.ai/" in hackathon_urls
     assert "https://finance-guardian.pcdoctor.ai/" in hackathon_urls
+    assert "https://fieldops.creatorcore.ai/" in hackathon_urls
     assert sections["operations"]["title"] == "Servicios InnerOS operativos"
     event_urls = {item["url"] for item in sections["events"]["items"]}
     assert "/eventos" in event_urls
     internal_urls = {item["url"] for item in sections["internal"]["items"]}
     assert "http://192.168.1.4:5173/" in internal_urls
     assert "http://192.168.1.4:8100/docs" in internal_urls
+    assert "http://192.168.1.4:8097/dashboard" in internal_urls
     assert "http://192.168.1.5:3000/" in internal_urls
     github_urls = {item["url"] for item in sections["github"]["items"]}
     assert "https://github.com/notifications" in github_urls
