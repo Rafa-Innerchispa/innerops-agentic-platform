@@ -62,7 +62,27 @@ def _comfy_control(action: str) -> dict[str, Any]:
     except Exception as exc:
         return {"ok": False, "action": action, "error": type(exc).__name__}
 
-def _wait_vllm_healthy(max_sec: int = 180) -> bool:
+
+def _docker_control(container: str, action: str) -> dict[str, Any]:
+    if DRY_RUN: return {"ok": True, "dry_run": True, "action": action}
+    import subprocess
+    try:
+        proc = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=4", "ralfiia-amd", f"docker {action} {container}"], capture_output=True, text=True, timeout=60)
+        return {"ok": proc.returncode == 0, "action": action, "detail": (proc.stderr or proc.stdout).strip()[:160]}
+    except Exception as exc:
+        return {"ok": False, "action": action, "error": type(exc).__name__}
+
+def _wait_comfy_ready(max_sec: int = 90) -> bool:
+    import httpx
+    deadline = _now() + max_sec
+    while _now() < deadline:
+        try:
+            if httpx.get("http://192.168.1.5:8188/system_stats", timeout=4, trust_env=False).status_code == 200: return True
+        except Exception: pass
+        time.sleep(2)
+    return False
+
+def _wait_vllm_healthy(max_sec: int = 480) -> bool:
     import httpx
     deadline = _now() + max_sec
     while _now() < deadline:
@@ -82,7 +102,7 @@ async def _release_locked(st: dict[str, Any], reason: str, token: str | None = N
     await asyncio.to_thread(_comfy_control, "stop")
     res = await asyncio.to_thread(_switch, "ai_inference", f"lease_release:{lease.get('job_id')}:{reason}")
     if res.get("ok") and not DRY_RUN:
-        healthy = await asyncio.to_thread(_wait_vllm_healthy, 180)
+        healthy = await asyncio.to_thread(_wait_vllm_healthy, 480)
         res["vllm_healthy_after_restore"] = healthy
         # P2 policy: ComfyUI/video resources stay OFF while idle. Acquire starts them on demand.
         if not healthy:
@@ -112,7 +132,15 @@ async def acquire(request: web.Request) -> web.Response:
         res = await asyncio.to_thread(_switch, "video_production", f"lease_acquire:{job_id}")
         if not res.get("ok"):
             return web.json_response({"ok": False, "error": "gpu_pause_failed", "detail": res}, status=503)
+        # Robust acquire: force vLLM stopped even if telemetry was transiently unavailable, then wait ComfyUI ready.
+        res["vllm_forced_stop"] = await asyncio.to_thread(_docker_control, "inneros-vllm-qwen3-coder-30b-awq", "stop")
         res["comfyui"] = await asyncio.to_thread(_comfy_control, "start")
+        ready = await asyncio.to_thread(_wait_comfy_ready, 90)
+        res["comfyui_ready"] = ready
+        if not ready:
+            await asyncio.to_thread(_comfy_control, "stop")
+            await asyncio.to_thread(_docker_control, "inneros-vllm-qwen3-coder-30b-awq", "start")
+            return web.json_response({"ok": False, "error": "comfyui_not_ready_after_acquire", "detail": res}, status=503)
         token = secrets.token_urlsafe(24); now = _now()
         lease = {"token": token, "job_id": job_id, "acquired_at": now, "expires_at": now + ttl, "ttl_sec": ttl, "dry_run": DRY_RUN}
         st.update({"active": True, "active_lease": lease, "updated_at": _iso(now)})

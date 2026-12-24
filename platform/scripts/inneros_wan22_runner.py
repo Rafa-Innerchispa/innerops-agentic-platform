@@ -51,7 +51,7 @@ def run(*, prompt: str, negative: str, output_mp4: Path, job_id: str, ttl_sec: i
             dl.raise_for_status(); output_mp4.write_bytes(dl.content)
             result={"ok":True,"engine":"wan2.2_ti2v_5B_fp16","model":MODEL,"text_encoder":TEXT_ENCODER,"vae":VAE,"prompt_id":pid,"mp4":str(output_mp4),"size_bytes":len(dl.content),"width":width,"height":height,"length":length,"fps":fps,"steps":steps,"cfg":cfg,"shift":shift,"seed":seed,"elapsed_sec":round(time.time()-t0,2)}
     finally:
-        with httpx.Client(timeout=260,trust_env=False) as c:
+        with httpx.Client(timeout=600,trust_env=False) as c:
             try: c.post(ROUTER+"/lease/release",json={"lease_token":token,"reason":"wan_job_finished"})
             except Exception as exc: print(json.dumps({"warning":"lease_release_failed","error":type(exc).__name__}),file=sys.stderr)
     return result

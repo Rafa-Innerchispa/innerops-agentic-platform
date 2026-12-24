@@ -1,0 +1,49 @@
+{
+  "schema": "inneros.creatorcore.wan22_hq_people_city_validation.v1",
+  "task_id": "ops_07029be4471d",
+  "recorded_at": "2026-12-24T17:46:41.306770+00:00",
+  "result": {
+    "ok": true,
+    "engine": "wan2.2_ti2v_5B_fp16",
+    "model": "wan2.2_ti2v_5B_fp16.safetensors",
+    "text_encoder": "umt5_xxl_fp16.safetensors",
+    "vae": "wan2.2_vae.safetensors",
+    "prompt_id": "afd9301e-2a85-4d57-9667-e3747f0e5c70",
+    "mp4": "/home/rlopez/inneros/inneros_core/var/devstudio_acceptance/video_test/wan22_city_people_hq.mp4",
+    "size_bytes": 876933,
+    "width": 1280,
+    "height": 704,
+    "length": 81,
+    "fps": 24.0,
+    "steps": 20,
+    "cfg": 5.0,
+    "shift": 8.0,
+    "seed": 20261225,
+    "elapsed_sec": 403.46
+  },
+  "ffprobe": {
+    "codec": "h264",
+    "width": 1280,
+    "height": 704,
+    "fps": 24,
+    "frames": 81,
+    "duration_sec": 3.375,
+    "size_bytes": 876933
+  },
+  "prompt": "Cinematic medium-wide tracking shot of realistic modern city at golden hour; two real people in their thirties walking naturally on downtown sidewalk, faces clearly visible, detailed glass skyscrapers reflections, 35mm photorealistic",
+  "evidence": {
+    "video": "outputs/evidence/p4_wan22_city_people_hq.mp4",
+    "frames": [
+      "outputs/evidence/p4_wan22_city_people_hq_frame0.png",
+      "outputs/evidence/p4_wan22_city_people_hq_frame40.png",
+      "outputs/evidence/p4_wan22_city_people_hq_frame80.png"
+    ]
+  },
+  "router": {
+    "acquire_fix": "force docker stop vLLM + start ComfyUI + wait /system_stats ready before returning lease",
+    "release": "stop ComfyUI, start vLLM, wait healthy up to480s; keep ComfyUI stopped at idle",
+    "result": "vllm healthy true, comfy false idle, router active false"
+  },
+  "quality_observation": "Caras y proporciones se ven naturales en frames 0/40/80; edificios con reflejos de vidrio detallados; movimiento de caminata coherente. Limitaciones: luz algo oscura en ropa, manos fuera de cuadro; VAE regular OOM y usó tiled decode automáticamente.",
+  "verdict": "WAN22_HQ_PEOPLE_CITY_REAL_OK"
+}
