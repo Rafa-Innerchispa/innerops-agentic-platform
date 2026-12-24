@@ -1,0 +1,58 @@
+{
+  "schema": "inneros.creatorcore.wan22_real_validation.v1",
+  "task_id": "ops_07029be4471d",
+  "recorded_at": "2026-12-24T17:07:08.380763+00:00",
+  "result": {
+    "ok": true,
+    "engine": "wan2.2_ti2v_5B_fp16",
+    "model": "wan2.2_ti2v_5B_fp16.safetensors",
+    "text_encoder": "umt5_xxl_fp16.safetensors",
+    "vae": "wan2.2_vae.safetensors",
+    "prompt_id": "7fba9019-4459-4274-b7da-5048b3d62567",
+    "mp4": "/home/rlopez/inneros/inneros_core/var/devstudio_acceptance/video_test/wan22_city_quality_test_fp16.mp4",
+    "size_bytes": 529977,
+    "width": 768,
+    "height": 448,
+    "length": 49,
+    "fps": 24.0,
+    "steps": 12,
+    "cfg": 5.0,
+    "shift": 8.0,
+    "seed": 20261224,
+    "elapsed_sec": 473.96
+  },
+  "ffprobe": {
+    "codec": "h264",
+    "width": 768,
+    "height": 448,
+    "fps": 24,
+    "frames": 49,
+    "duration_sec": 2.041667,
+    "size_bytes": 529977
+  },
+  "evidence": {
+    "video": "outputs/evidence/p4_wan22_city_quality_fp16.mp4",
+    "frame": "outputs/evidence/p4_wan22_city_quality_fp16_frame.png"
+  },
+  "comfyui_prompt_executed_sec": 345.14,
+  "router_release": {
+    "vllm_healthy_after_restore": true,
+    "profile": "ai_inference"
+  },
+  "cleanup_amd": {
+    "freed_gb": 19.2,
+    "deleted": [
+      "RealVisXL_V5.0_fp16.safetensors AMD duplicate 6.46GB",
+      "sd_xl_turbo_1.0_fp16.safetensors AMD duplicate 6.46GB",
+      "umt5_xxl_fp8_e4m3fn_scaled.safetensors broken ROCm 6.27GB"
+    ],
+    "kept": [
+      "Wan2.2 TI2V5B fp16 9.31GB",
+      "UMT5 fp16 10.59GB",
+      "Wan VAE1.31GB",
+      "LTX2B5.91GB draft fallback",
+      "T5 fp8 4.80GB draft fallback"
+    ]
+  },
+  "verdict": "WAN22_TI2V5B_FP16_REAL_OK; UMT5_FP16_SOLUCIONA_HANG_FP8_ROCM"
+}
