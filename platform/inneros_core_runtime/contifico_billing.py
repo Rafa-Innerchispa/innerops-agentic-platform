@@ -352,11 +352,27 @@ def customer_create(payload: dict[str, Any], *, allow_duplicate: bool = False, e
         "es_cliente": True,
         "tipo": str(payload.get("tipo") or ("J" if len(ruc) == 13 else "N")),
     }
+    if payload.get("es_proveedor") is not None:
+        body["es_proveedor"] = bool(payload.get("es_proveedor"))
     if not body["razon_social"]:
         return {"ok": False, "error": "razon_social_required"}
     if not (cedula or ruc):
         return {"ok": False, "error": "cedula_or_ruc_required"}
-    out = _request("POST", "/persona/", json_body=body, entity_id=entity_id)
+    if not email:
+        return {"ok": False, "error": "email_required", "hint": "Contifico v2 exige email para crear personas."}
+    # Contifico v1 /persona/ POST devolvia 404 en produccion; la creacion
+    # soportada esta en v2 y requiere el POS token como query param.
+    pos_token = _resolve_pos_body_token(entity_id)
+    if not pos_token:
+        return {"ok": False, "error": "contifico_pos_token_missing"}
+    out = _request(
+        "POST",
+        "/persona/",
+        params={"pos": pos_token},
+        json_body=body,
+        api_base=CONTIFICO_API_V2_BASE,
+        entity_id=entity_id,
+    )
     _audit("customer.create", {**body, "entity_id": _entity(entity_id).entity_id}, out)
     if not out.get("ok"):
         return out

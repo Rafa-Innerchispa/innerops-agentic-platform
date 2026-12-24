@@ -7,6 +7,8 @@ from typing import Any, Callable, Dict
 from inneros_core_runtime.capability_gateway import register_capability
 from inneros_core_runtime import contifico_billing as bill
 from inneros_core_runtime import contifico_accounting_sync as acct
+from inneros_core_runtime import contifico_operations as ops
+from inneros_core_runtime import contifico_statement_bridge as statements
 
 
 def _wrap(fn: Callable[..., dict[str, Any]]) -> Callable[[Dict[str, Any], Dict[str, Any]], Dict[str, Any]]:
@@ -205,9 +207,178 @@ def register_contifico_capabilities() -> None:
             ),
             bill.payment_query,
         ),
+        (
+            _manifest(
+                "contifico.operations.status.v1",
+                "Contifico operations status",
+                mode="read_only",
+                risk="low",
+                description="Read-only summary: warehouses and bank accounts for the selected entity.",
+                keywords=["contifico", "operations", "warehouses", "bank"],
+            ),
+            ops.contifico_operations_status,
+        ),
+        (
+            _manifest(
+                "contifico.warehouse.list.v1",
+                "List Contifico warehouses",
+                mode="read_only",
+                risk="low",
+                description="List bodegas available for inventory movements.",
+                keywords=["contifico", "warehouse", "bodega", "inventory"],
+            ),
+            ops.warehouses_list,
+        ),
+        (
+            _manifest(
+                "contifico.bank.accounts.list.v1",
+                "List Contifico bank accounts",
+                mode="read_only",
+                risk="low",
+                description="List bank accounts for payments/reconciliation.",
+                keywords=["contifico", "bank", "account", "reconciliation"],
+            ),
+            ops.bank_accounts_list,
+        ),
+        (
+            _manifest(
+                "contifico.product.stock.v1",
+                "Get product stock by warehouse",
+                mode="read_only",
+                risk="low",
+                description="Stock breakdown for a product across warehouses.",
+                keywords=["contifico", "stock", "inventory", "product"],
+            ),
+            ops.product_stock,
+        ),
+        (
+            _manifest(
+                "contifico.inventory.movement.create.v1",
+                "Create inventory movement",
+                mode="mutation",
+                risk="high",
+                description="Create ING/EGR/TRA inventory movement. Preview by default; real write requires approval + idempotency.",
+                keywords=["contifico", "inventory", "movement", "ingreso", "egreso", "traslado"],
+            ),
+            ops.inventory_movement_create,
+        ),
+        (
+            _manifest(
+                "contifico.inventory.ensure_stock.v1",
+                "Provision stock for invoice before purchase",
+                mode="mutation",
+                risk="high",
+                description="Check stock and create a provisional ING for shortfalls with explicit cost. Preview by default.",
+                keywords=["contifico", "stock", "prepurchase", "invoice", "inventario"],
+            ),
+            ops.ensure_stock_for_lines,
+        ),
+        (
+            _manifest(
+                "contifico.purchase.document.create.v1",
+                "Create supplier purchase document",
+                mode="mutation",
+                risk="high",
+                description="Register a supplier FAC/LQC/etc. (tipo_registro=PRO) in Contifico v2. Preview by default.",
+                keywords=["contifico", "purchase", "supplier", "compra", "proveedor", "factura"],
+            ),
+            ops.purchase_document_create,
+        ),
+        (
+            _manifest(
+                "contifico.purchase.pending.complete.v1",
+                "Complete pending purchase",
+                mode="mutation",
+                risk="high",
+                description="Record the supplier document for a provisional purchase and report cost differences.",
+                keywords=["contifico", "purchase", "pending", "reconcile", "compra"],
+            ),
+            ops.pending_purchase_complete,
+        ),
+        (
+            _manifest(
+                "contifico.invoice.pre_purchase.v1",
+                "Invoice with pre-purchase stock",
+                mode="mutation",
+                risk="high",
+                description="Stock preflight + optional provisional ING + customer invoice. Preview by default; fiscal gates apply.",
+                keywords=["contifico", "invoice", "prepurchase", "stock", "facturar"],
+            ),
+            ops.invoice_with_pre_purchase,
+        ),
+        (
+            _manifest(
+                "contifico.payment.create.v1",
+                "Register customer collection",
+                mode="mutation",
+                risk="high",
+                description="POST cobro on an existing customer document. Preview by default; approval + idempotency required.",
+                keywords=["contifico", "payment", "cobro", "pago", "collection"],
+            ),
+            ops.payment_create,
+        ),
+        (
+            _manifest(
+                "contifico.journal.create.v1",
+                "Create manual journal entry",
+                mode="mutation",
+                risk="high",
+                description="Create a balanced accounting journal entry. Preview by default; approval + idempotency required.",
+                keywords=["contifico", "journal", "asiento", "accounting", "contabilidad"],
+            ),
+            ops.journal_entry_create,
+        ),
+        (
+            _manifest(
+                "contifico.bank.reconcile.v1",
+                "Reconcile bank rows against Contifico",
+                mode="read_only",
+                risk="low",
+                description="Deterministic amount/date/reference matching with ambiguity reporting; no writes.",
+                keywords=["contifico", "bank", "reconciliation", "conciliacion", "banco"],
+            ),
+            ops.reconcile_bank_rows,
+        ),
+        (
+            _manifest(
+                "contifico.bank.statements.list.v1",
+                "List Banco del Pacifico statements",
+                mode="read_only",
+                risk="low",
+                description="List local Banco del Pacifico PDF statements available for OCR reconciliation.",
+                keywords=["contifico", "banco", "pacifico", "estado", "cuenta", "pdf"],
+            ),
+            statements.list_pacifico_statements,
+        ),
+        (
+            _manifest(
+                "contifico.bank.statement.parse.v1",
+                "Parse Banco del Pacifico statement",
+                mode="mutation",
+                risk="medium",
+                description="Run local OCR + candidate generation for one Pacifico PDF. Never mutates Contifico; candidates require human approval.",
+                keywords=["contifico", "banco", "pacifico", "ocr", "conciliacion", "estado"],
+            ),
+            statements.parse_pacifico_statement,
+        ),
     ]
     for manifest, handler in specs:
-        if handler in (bill.connection_status, bill.customer_search, bill.customer_get, bill.item_search, bill.invoice_get, bill.invoice_status, bill.payment_query, acct.accounting_entities_status):
+        if handler in (
+            bill.connection_status,
+            bill.customer_search,
+            bill.customer_get,
+            bill.item_search,
+            bill.invoice_get,
+            bill.invoice_status,
+            bill.payment_query,
+            acct.accounting_entities_status,
+            ops.contifico_operations_status,
+            ops.warehouses_list,
+            ops.bank_accounts_list,
+            ops.product_stock,
+            ops.reconcile_bank_rows,
+            statements.list_pacifico_statements,
+        ):
             register_capability(manifest, _wrap(handler))
         else:
             register_capability(manifest, handler)
