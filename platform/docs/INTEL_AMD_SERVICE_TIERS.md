@@ -28,9 +28,11 @@
 # MCP: dejar compact + IDE; quoteops off
 INNEROS_MCP_QUOTEOPS_ENABLED=0 bash platform/scripts/ensure_mcp_footprint_tiers.sh
 
-# Hackathon/eval Docker idle
+# Hackathon/eval Docker idle (+ timer scan y ralf-hackathon-autopilot off)
 bash platform/scripts/ops_tier2_hackathon_stack_idle.sh stop
 
 # Balanceo (en self-heal timer)
 # ops_node_load_balancer + defer fleet cuando swap lleno
 ```
+
+**Nota P2 Intel (manual):** ComfyUI host (~5 GiB) y workers Frappe sueltos; parar ComfyUI solo cuando no haya generación activa (`INNEROS_COMFYUI_ON_INTEL=0` o stop del proceso en `~/apps/comfyui-venv`).
