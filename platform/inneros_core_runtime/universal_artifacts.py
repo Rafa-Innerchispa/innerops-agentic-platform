@@ -353,7 +353,7 @@ def _sync_registry_doc_to_delivery_host(store_path: Path, doc: dict[str, Any]) -
         f"p={str(store_path)!r}\n"
         "d=json.load(open(p,encoding='utf-8')) if os.path.exists(p) else {}\n"
         "x=json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))\n"
-        "k=x.get('artifact_id') or x.get('share_id')\n"
+        "k=x.get('share_id') if p.endswith('artifact_shares.json') else x.get('artifact_id')\n"
         "d[k]=x\n"
         "os.makedirs(os.path.dirname(p),exist_ok=True)\n"
         "t=p+'.tmp'\n"
