@@ -91,8 +91,11 @@ El runtime también está expuesto en el gateway de capacidades MCP:
 8. **Ciclo MCP completo:** `capability_search("dev_agent")` encontró `studio.dev_agent.v1`; `capability_invoke` creó la tarea `dev_12de13ec6abe`, el worker la llevó por `planning → editing → review`, produjo `docs/MCP_DEV_AGENT_SMOKE.md` con `diff_check=ok`, y `approve` con `owner_approved=true` la dejó `finished`.
 9. **Tests:** `platform/tests/test_capability_gateway_studio_creatorcore.py`: `7 passed in 1.22s`.
 10. **Rechazo real desde la UI pública:** tarea `dev_79d4a4994ef1` (Qwen local, sin créditos externos); el worker respondió `RECHAZO_OK` y quedó `review`; se pulsó **Rechazar** en `https://devstudio.pcdoctor.ai/panel` y la tarea quedó `rejected` con evento `rejected` y `rejected_at=2026-12-25T20:25:08.465445+00:00`. Sin errores de consola. Captura: `outputs/evidence/devstudio_reject_ui.png`.
+11. **Aprobación con commit local:** `approve` ahora crea un commit únicamente en la rama/worktree aislado (`local-agent/devstudio-dev_<id>`), sin push ni cambios en `main`. Tarea `dev_6cda0f481602`: Qwen creó `studio/dev_agent_commit_probe.py` y `studio/tests/test_dev_agent_commit_probe.py`; pytest `2 passed in 0.02s`; la aprobación produjo commit `8c167e73ab732babb4c7993d8721a85d3b62ace5` y worktree limpio; `main` permaneció en `c6dc27e`.
+12. **MCP dentro del bucle del agente:** OpenCode conecta el servidor `inneros_mcp_router` con **25 herramientas** (`~/.local/share/opencode/log/opencode.log`: `mcp connected ... tools=25`). El agente de código puede usar las capacidades InnerOS además de read/write/shell; el runtime conserva el aislamiento por worktree y el contrato de no push.
 
 ## Pendientes explícitos
 
 - Completar la producción IS01 de 5–6 minutos (9 clips restantes + guion aprobado + narración completa + export final); no se declara terminada.
 - Validar en vivo el flujo de ChatGPT sobre video y registrar mejoras concretas.
+- Flujo de push/PR automático: intencionalmente no implementado; la aprobación solo crea commit local. Un push a GitHub requiere una acción explícita separada del owner.
