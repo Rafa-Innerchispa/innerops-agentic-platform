@@ -425,21 +425,26 @@ def preflight_invoice_from_quote(
             )
             questions.append("No pude verificar el stock en Contifico. ¿Quieres que reintente o revisemos la conexión?")
         if shortfalls:
-            missing.append(
-                {
-                    "field": "allow_pre_purchase",
-                    "type": "stock_shortfall",
-                    "message": "Hay faltantes de stock para las líneas resueltas.",
-                    "shortfalls": shortfalls,
-                    "options": ["reabastecer primero", "facturar antes de la compra"],
-                }
-            )
-            product_names = ", ".join(str(row.get("producto_nombre") or row.get("producto_id")) for row in shortfalls)
-            questions.append(
-                f"Falta stock de: {product_names}. ¿Reabastecemos primero o facturamos antes de la compra? "
-                "Si es antes de la compra, necesito el costo unitario explícito de cada producto."
-            )
             missing_cost = [row for row in shortfalls if row.get("costo_unitario") is None]
+            product_names = ", ".join(str(row.get("producto_nombre") or row.get("producto_id")) for row in shortfalls)
+            if not allow_pre_purchase:
+                missing.append(
+                    {
+                        "field": "allow_pre_purchase",
+                        "type": "stock_shortfall",
+                        "message": "Hay faltantes de stock para las líneas resueltas.",
+                        "shortfalls": shortfalls,
+                        "options": ["reabastecer primero", "facturar antes de la compra"],
+                    }
+                )
+                questions.append(
+                    f"Falta stock de: {product_names}. ¿Reabastecemos primero o facturamos antes de la compra? "
+                    "Si es antes de la compra, necesito el costo unitario explícito de cada producto."
+                )
+            elif missing_cost:
+                questions.append(
+                    f"Para facturar antes de la compra falta el costo unitario explícito de: {product_names}."
+                )
             for row in missing_cost:
                 missing.append(
                     {
