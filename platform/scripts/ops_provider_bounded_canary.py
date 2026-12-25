@@ -20,6 +20,7 @@ DEFAULT_REPO = "Rafa-Innerchispa/innerops-agentic-platform"
 MARKERS = {
     "codex": "docs/CODEX_CANARY.md",
     "antigravity": "docs/ANTIGRAVITY_CANARY.md",
+    "cursor": "docs/CURSOR_CANARY.md",
 }
 
 
@@ -86,6 +87,8 @@ def _run_provider(
     mode: str,
     dry_run: bool,
 ) -> dict[str, Any]:
+    if provider == "cursor" and mode == "spawn":
+        mode = "inline"
     if mode == "inline":
         os.environ["INNEROS_CODEX_SPAWN_ON_CLAIM"] = "0"
         os.environ["INNEROS_ANTIGRAVITY_SPAWN_ON_CLAIM"] = "0"
@@ -159,7 +162,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--correlation-id", default=f"ops-canary-{uuid.uuid4().hex[:12]}")
     parser.add_argument("--repo", default=DEFAULT_REPO)
-    parser.add_argument("--providers", default="codex,antigravity")
+    parser.add_argument("--providers", default="cursor,codex,antigravity")
     parser.add_argument("--mode", choices=("inline", "spawn"), default="inline")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()

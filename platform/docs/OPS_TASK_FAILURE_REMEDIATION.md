@@ -15,6 +15,7 @@ If ChatGPT/Cursor creates an ops task and nothing finishes, walk this table **to
 | `headless_dispatch_budget_exhausted` | 3 failed spawn retries | Zombie reconciler or set `headless_dispatch_attempts: 0` then respawn |
 | Bounded run: `No module named pytest` | Headless used system `python3` not platform venv | Set `payload.runtime_python` or fix executor to prefer `platform/venv/bin/python3` on host |
 | Fleet proof | Need fehaciente E2E | `scripts/inneros_fleet_canary_matrix.py --single intel <cursor\|codex\|antigravity>` — expect `status: completed` + Mongo handoff |
-| Codex/Antigravity batch (0 LLM) | Read-only lane like quad-canary | `scripts/ops_provider_readonly_canary_batch.py --count 10 --providers codex,antigravity` on Intel; evidence under `var/evidence/ops_provider_readonly_canary_batch_*.json` |
+| Codex/Antigravity batch (0 LLM) | Read-only lane like quad-canary | `scripts/ops_provider_readonly_canary_batch.py --count 10 --providers cursor,codex,antigravity` on Intel; evidence under `var/evidence/ops_provider_readonly_canary_batch_*.json` |
+| Cursor-parity certification (3 providers) | Read-only + bounded + fleet Intel | `scripts/ops_provider_certification_suite.py` on Intel; attestation `docs/OPS_PROVIDER_CERTIFICATION_LATEST.json` — ver `OPS_PROVIDER_CERTIFICATION_V1.md` |
 
 **Periodic repair:** `reconcile_ops_lifecycle()` (includes headless zombie pass). Evidence JSON under `var/evidence/fleet_canary_matrix_*.json`.

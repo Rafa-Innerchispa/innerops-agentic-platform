@@ -226,13 +226,23 @@ def _parse_codex_usage(events: str) -> tuple[str | None, dict[str, int]]:
 def _run_codex_cli(task: dict[str, Any], worktree: Path, *, pinned_model: str) -> dict[str, Any]:
     if not shutil.which(_codex_bin()) and not Path(_codex_bin()).is_file():
         return {"ok": False, "error": "blocked_provider_unavailable", "detail": "codex_cli_missing"}
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
     objective = str(task.get("objective") or task.get("title") or "").strip()
     if len(objective) > 8000:
         objective = objective[:8000]
-    guarded = (
-        "Trabaja solo en este repositorio. No despliegues ni toques credenciales. "
-        f"Solicitud: {objective}"
-    )
+    minimal_ctx = payload.get("minimal_paid_canary") is True or os.getenv(
+        "INNEROS_CODEX_OPS_MINIMAL_CONTEXT", ""
+    ).strip().lower() in {"1", "true", "yes", "on"}
+    if minimal_ctx:
+        guarded = (
+            "Solo el archivo indicado en la solicitud. Sin buscar en el repo ni leer otros paths. "
+            f"{objective}"
+        )
+    else:
+        guarded = (
+            "Trabaja solo en este repositorio. No despliegues ni toques credenciales. "
+            f"Solicitud: {objective}"
+        )
     with tempfile.NamedTemporaryFile(prefix="codex-ops-", suffix=".txt", delete=False) as out:
         output_path = Path(out.name)
     cmd = [
