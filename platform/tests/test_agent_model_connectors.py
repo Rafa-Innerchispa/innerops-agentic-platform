@@ -160,7 +160,7 @@ def test_create_ops_task_auto_pins_agent_model() -> None:
                     assert doc_ag["preferred_provider"] == "antigravity"
                     # Pinned at creation from interactive_ops_runner._DEFAULT_PINNED
                     # so the queue records the model the runner will actually use.
-                    assert doc_ag["preferred_model"] == "gemini-3.8-flash-medium"
+                    assert doc_ag["preferred_model"] == "gemini-2.5-flash-lite"
 
                     # 2. Codex task
                     res_codex = coordination_live.create_ops_task(
@@ -172,7 +172,7 @@ def test_create_ops_task_auto_pins_agent_model() -> None:
                     assert res_codex["ok"] is True
                     doc_codex = _inserted_doc(mock_coll, "codex")
                     assert doc_codex["preferred_provider"] == "codex"
-                    assert doc_codex["preferred_model"] == "gpt-5.6-terra"
+                    assert doc_codex["preferred_model"] == "gpt-4.1-mini"
 
 
 def test_cursor_policy_does_not_deny_legitimate_models_by_substring() -> None:
