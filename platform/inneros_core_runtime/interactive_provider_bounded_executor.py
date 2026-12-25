@@ -449,7 +449,7 @@ def execute_claimed_task(task_id: str, provider: str) -> dict[str, Any]:
     elif not worktree.is_dir() or not (worktree / ".git").exists():
         return {"ok": False, "error": "worktree_required", "task_id": tid, "worktree": worktree_raw}
 
-    pinned = ior.pinned_model(prov)
+    pinned = ior.pinned_model(prov, task)
     before_sha = str(task.get("git_baseline_sha") or receipts.git_head(worktree)).strip()
     heartbeat_ops_task(tid, actor=prov, phase="bounded_executor", last_progress=f"{prov} headless start")
 
