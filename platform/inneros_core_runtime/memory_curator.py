@@ -626,15 +626,28 @@ def process_file(path: Path, state: dict[str, Any], logger: logging.Logger) -> d
         return {"ok": True, "path": rel, **result, "facts": len(facts)}
 
     except Exception as exc:
+        err = str(exc)
+        if "404" in err or "Not Found" in err:
+            stats["skipped"] = int(stats.get("skipped") or 0) + 1
+            logger.warning("Skip permanente (404) %s: %s", rel, err[:200])
+            files[rel] = {
+                "file_id": _file_id(rel),
+                "skipped": True,
+                "reason": "source_not_found_404",
+                "error": err[:300],
+                "processed_at": _now_iso(),
+            }
+            _checkpoint_mark(rel, {"status": "skipped", "reason": "source_not_found_404", "mtime": prev.get("mtime", 0), "hash": ""})
+            return {"ok": True, "skipped": True, "path": rel, "reason": "source_not_found_404"}
         stats["errors"] = int(stats.get("errors") or 0) + 1
         logger.exception("Error en %s: %s", rel, exc)
         files[rel] = {
             **prev,
             "file_id": _file_id(rel),
-            "error": str(exc)[:300],
+            "error": err[:300],
             "processed_at": _now_iso(),
         }
-        return {"ok": False, "path": rel, "error": str(exc)}
+        return {"ok": False, "path": rel, "error": err}
 
 
 def run_batch(
@@ -738,11 +751,20 @@ def run_daemon(
         batch_size,
     )
     while True:
+        sleep_s = max(5, interval)
+        try:
+            from inneros_core_runtime import ops_node_load_balancer as lb
+
+            snap = lb.load_snapshot()
+            if snap.get("defer_heavy"):
+                sleep_s = max(sleep_s, int(os.getenv("MEMORY_CURATOR_DEFER_INTERVAL", "300")))
+        except Exception:
+            pass
         try:
             run_batch(limit=batch_size, resume=True, state_path=state_path, log_path=log_path)
         except Exception:
             logger.exception("daemon cycle error")
-        time.sleep(max(5, interval))
+        time.sleep(sleep_s)
 
 
 def status(state_path: Path | None = None) -> dict[str, Any]:

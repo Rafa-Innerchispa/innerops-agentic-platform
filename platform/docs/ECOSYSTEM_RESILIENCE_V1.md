@@ -14,6 +14,7 @@ Objetivo: si un componente falla (ntfy, Temporal, timer, runtime desactualizado)
 | **OPS** | AG-61 remediación + drainer · AG-62 revisor · `inneros_coordination_cycle` |
 | **Owner visible** | ntfy `:2586` → fallback Telegram si ntfy falla · PWA `inneros-owner-push` |
 | **Autoreparación** | `inneros-ecosystem-self-heal.timer` (cada 3 min): dirs ntfy, probe POST, audit timers críticos |
+| **Balanceo carga** | `ops_node_load_balancer`: si swap≥85% o load≥6, **no** fleet sync; reinicia MCP profile si RSS&gt;1.2GiB (`chatgpt_compact`) |
 
 ## Timers críticos (audit en `ops_owner_critical_timers.py`)
 
