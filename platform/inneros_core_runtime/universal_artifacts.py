@@ -15,6 +15,7 @@ import json
 import mimetypes
 import os
 import re
+import shlex
 import shutil
 import socket
 import subprocess
@@ -302,6 +303,38 @@ def _save_json_store(path: Path, data: dict[str, Any]) -> None:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(path)
+
+
+def _replicate_blob_if_needed(path: Path) -> dict[str, Any]:
+    """Replicate a blob created on AMD to the Intel delivery host.
+
+    The public Studio hostname serves files from Intel 1.4. MCP profiles can
+    run on AMD 1.5 (mcp-chatgpt.creatorcore.ai -> AMD :8112), so registrations
+    performed there must land the blob at the same absolute path on Intel
+    before the signed URL is returned.
+    """
+    target = os.getenv("INNEROS_ARTIFACT_REPLICA_SSH", "").strip()
+    if not target and socket.gethostname().strip().lower() in {"ralfiia-amd"}:
+        target = "rlopez@192.168.1.4"
+    if not target:
+        return {"ok": True, "skipped": True}
+    try:
+        parent = str(path.parent)
+        mk = subprocess.run(
+            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=4", target, "mkdir -p " + shlex.quote(parent)],
+            capture_output=True, text=True, timeout=20, check=False,
+        )
+        if mk.returncode != 0:
+            return {"ok": False, "error": "replica_mkdir_failed", "stderr": (mk.stderr or "")[:200]}
+        cp = subprocess.run(
+            ["scp", "-q", "-o", "BatchMode=yes", "-o", "ConnectTimeout=4", str(path), f"{target}:{path}"],
+            capture_output=True, text=True, timeout=45, check=False,
+        )
+        if cp.returncode != 0:
+            return {"ok": False, "error": "replica_scp_failed", "stderr": (cp.stderr or "")[:200]}
+        return {"ok": True, "target": target}
+    except Exception as exc:
+        return {"ok": False, "error": f"replica_exception:{type(exc).__name__}"}
 
 
 def _save_artifact_doc(doc: dict[str, Any]) -> None:
@@ -613,6 +646,9 @@ def register_artifact(
             blob = ARTIFACT_BLOBS_DIR / f"{sha256}{ext}"
             if not blob.is_file():
                 shutil.copy2(p, blob)
+            replica = _replicate_blob_if_needed(blob)
+            if not replica.get("ok"):
+                return {"ok": False, "error": "artifact_replication_failed", "detail": replica}
             storage_path = blob
         else:
             storage_path = p.resolve()
@@ -635,6 +671,9 @@ def register_artifact(
         blob = ARTIFACT_BLOBS_DIR / f"{sha256}{ext}"
         if not blob.is_file():
             blob.write_bytes(raw)
+        replica = _replicate_blob_if_needed(blob)
+        if not replica.get("ok"):
+            return {"ok": False, "error": "artifact_replication_failed", "detail": replica}
         storage_path = blob
 
     elif source_url:
@@ -663,6 +702,9 @@ def register_artifact(
         blob = ARTIFACT_BLOBS_DIR / f"{sha256}{ext}"
         if not blob.is_file():
             blob.write_bytes(raw)
+        replica = _replicate_blob_if_needed(blob)
+        if not replica.get("ok"):
+            return {"ok": False, "error": "artifact_replication_failed", "detail": replica}
         storage_path = blob
     else:
         return {"ok": False, "error": "source_required_internal_path_or_base64_or_url_or_job_id"}
@@ -853,9 +895,10 @@ def download_artifact_url(
         return {"ok": False, "error": "artifact_not_found"}
     if tenant_id and doc.get("tenant_id") and doc["tenant_id"] != tenant_id:
         return {"ok": False, "error": "tenant_forbidden"}
-    fp = Path(str(doc.get("storage_location") or ""))
-    if not fp.is_file():
-        return {"ok": False, "error": "artifact_file_missing_on_storage"}
+    # The gateway node (Intel or AMD) is not necessarily the node that owns
+    # the blob. The signed URL is served by the Studio delivery host; the
+    # registry document is authoritative here. File existence is checked when
+    # the delivery host resolves the signed token.
     delivery = build_delivery_urls(doc, ttl_sec=ttl_sec)
     return {"ok": True, **delivery}
 
