@@ -71,7 +71,7 @@ PANEL_JS = r'''
     currentTask=t; agentPanel.classList.add('show'); agentStatus.textContent=statusLabel[t.status]||t.status; agentStatus.className='badge '+statusClass(t.status);
     agentTaskTitle.textContent=t.title||'Tarea de desarrollo';
     agentText.textContent=t.last_text || (t.error ? 'Error: '+t.error : 'El agente está trabajando en un worktree aislado…');
-    const meta=[]; if(t.work_branch) meta.push('Rama: '+t.work_branch); if(t.worktree) meta.push('Worktree: '+t.worktree); if(t.diff_stat) meta.push(t.diff_stat); if(t.changed_files&&t.changed_files.length) meta.push('Archivos: '+t.changed_files.join(', ')); if(t.test_evidence&&t.test_evidence.length) meta.push('Pruebas registradas: '+t.test_evidence.length); if(t.error) meta.push('Error: '+t.error); if(t.review_note) meta.push('Nota: '+t.review_note); agentMeta.textContent=meta.join('\n');
+    const meta=[]; if(t.work_branch) meta.push('Rama: '+t.work_branch); if(t.worktree) meta.push('Worktree: '+t.worktree); if(t.commit_sha) meta.push('Commit local: '+t.commit_sha); if(t.diff_stat) meta.push(t.diff_stat); if(t.changed_files&&t.changed_files.length) meta.push('Archivos: '+t.changed_files.join(', ')); if(t.test_evidence&&t.test_evidence.length) meta.push('Pruebas registradas: '+t.test_evidence.length); if(t.error) meta.push('Error: '+t.error); if(t.review_note) meta.push('Nota: '+t.review_note); agentMeta.textContent=meta.join('\n');
     taskApprove.hidden=t.status!=='review'; taskReject.hidden=!['review','failed'].includes(t.status); taskRetry.hidden=!['review','failed','rejected','cancelled','finished'].includes(t.status); taskCancel.hidden=!['queued','planning','editing','testing','fixing','paused_waiting_gpu'].includes(t.status);
   }
   async function refreshRecent(){

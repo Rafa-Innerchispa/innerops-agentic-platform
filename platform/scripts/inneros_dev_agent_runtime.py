@@ -148,7 +148,9 @@ class DevAgentRuntime:
                   test_evidence_json TEXT NOT NULL DEFAULT '[]',
                   checkpoint_json TEXT NOT NULL DEFAULT '{}',
                   review_note TEXT,
-                  message_count INTEGER NOT NULL DEFAULT 0
+                  message_count INTEGER NOT NULL DEFAULT 0,
+                  commit_sha TEXT,
+                  commit_message TEXT
                 );
                 CREATE TABLE IF NOT EXISTS task_events (
                   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -160,6 +162,13 @@ class DevAgentRuntime:
                 CREATE INDEX IF NOT EXISTS idx_task_events_task ON task_events(task_id, id);
                 """
             )
+            existing_cols = {row[1] for row in self._db.execute("PRAGMA table_info(tasks)").fetchall()}
+            for col, ddl in (
+                ("commit_sha", "TEXT"),
+                ("commit_message", "TEXT"),
+            ):
+                if col not in existing_cols:
+                    self._db.execute(f"ALTER TABLE tasks ADD COLUMN {col} {ddl}")
             self._db.commit()
 
     def _event(self, task_id: str, kind: str, data: dict[str, Any] | None = None) -> None:
@@ -293,8 +302,35 @@ class DevAgentRuntime:
             return {"ok": False, "error": "task_not_found"}
         if t["status"] != "review":
             return {"ok": False, "error": "task_not_in_review", "status": t["status"]}
-        self._update(task_id, status="finished", approved_at=_now(), review_note=note[:500])
-        self._event(task_id, "approved", {"actor": actor, "note": note[:300]})
+        # Approval is the local commit gate. It commits only real changed
+        # files in the isolated worktree/branch; it NEVER pushes to GitHub.
+        commit_sha = None
+        commit_message = None
+        git = self._git_evidence(t["worktree"])
+        changed = [p for p in (git.get("changed_files") or []) if p]
+        if changed:
+            wt = Path(t["worktree"])
+            add = _run(["git", "add", "--", *changed], wt, timeout=60)
+            if not add.get("ok"):
+                return {"ok": False, "error": "approve_stage_failed", "detail": (add.get("stderr") or add.get("stdout") or "")[:400]}
+            commit_message = f"devstudio: {t['title'][:72]} ({task_id})"
+            commit = _run(
+                ["git", "-c", "user.name=InnerOS Dev Agent", "-c", "user.email=dev-agent@inneros.local",
+                 "commit", "-m", commit_message],
+                wt, timeout=90,
+            )
+            if not commit.get("ok"):
+                return {"ok": False, "error": "approve_commit_failed", "detail": (commit.get("stderr") or commit.get("stdout") or "")[:400]}
+            rev = _run(["git", "rev-parse", "HEAD"], wt, timeout=15)
+            commit_sha = (rev.get("stdout") or "").strip()[:64] or None
+        self._update(
+            task_id, status="finished", approved_at=_now(), review_note=note[:500],
+            commit_sha=commit_sha, commit_message=commit_message,
+        )
+        self._event(task_id, "approved", {
+            "actor": actor, "note": note[:300], "commit_sha": commit_sha,
+            "commit_message": commit_message, "pushed": False,
+        })
         return {"ok": True, "task": self.get_task(task_id)}
 
     def reject_task(self, task_id: str, *, note: str = "", actor: str = "owner") -> dict[str, Any]:
@@ -388,12 +424,21 @@ class DevAgentRuntime:
     # OpenCode worker
     # ------------------------------------------------------------------
     def _prompt_for_agent(self, t: dict[str, Any]) -> str:
+        prior = t.get("checkpoint") if isinstance(t.get("checkpoint"), dict) else {}
+        prior_text = str(prior.get("last_text") or "").strip()[-1500:]
+        prior_block = ""
+        if prior_text:
+            prior_block = (
+                "\nCONTEXTO DEL INTENTO ANTERIOR (resumen; el worktree puede contener cambios ya hechos):\n"
+                f"{prior_text}\n"
+            )
         return (
             "Eres el agente de desarrollo local de InnerOS (Qwen3-Coder), trabajando como Codex.\n"
             "Tu método: explorar -> planificar -> editar -> probar -> corregir -> resumir con evidencia.\n"
             f"Repositorio aislado (worktree): {t['worktree']}\n"
             f"Rama de trabajo: {t['work_branch']}\n\n"
             f"OBJETIVO DEL USUARIO:\n{t['prompt']}\n\n"
+            f"{prior_block}"
             "REGLAS OBLIGATORIAS:\n"
             "1. Trabaja únicamente dentro de este worktree; no salgas de él.\n"
             "2. No hagas push, no cambies de rama y no toques main.\n"
