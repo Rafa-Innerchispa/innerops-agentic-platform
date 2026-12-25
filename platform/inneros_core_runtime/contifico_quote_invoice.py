@@ -42,6 +42,35 @@ def _catalog_items() -> list[dict[str, Any]]:
         return []
 
 
+def _find_quotes_by_text(text: str) -> list[dict[str, Any]]:
+    raw = str(text or "").strip()
+    if not raw:
+        return []
+    try:
+        db = mongo_store.get_db()
+        pattern = {"$regex": re.escape(raw), "$options": "i"}
+        rows = list(
+            db["ops_quote_drafts"]
+            .find({"$or": [{"title": pattern}, {"client_name": pattern}, {"display_number": pattern}]})
+            .sort("updated_at", -1)
+            .limit(5)
+        )
+        return [dict(row) for row in rows]
+    except Exception:
+        return []
+
+
+def _public_quote_option(quote: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "quote_id": quote.get("quote_id"),
+        "display_number": quote.get("display_number"),
+        "status": quote.get("status"),
+        "title": quote.get("title"),
+        "client_name": quote.get("client_name"),
+        "total": quote.get("total"),
+    }
+
+
 def _tax_rate_from(value: Any) -> int | None:
     if value is None or isinstance(value, bool):
         return None
@@ -122,6 +151,33 @@ def _resolve_customer(quote: dict[str, Any], *, entity_id: str | None) -> dict[s
         except Exception:
             local_candidates = []
 
+    # Fast path: the Contifico mirror already has persona_id. Verify it with
+    # customer_get instead of scanning dozens of live API pages.
+    local_mirror_matches: list[dict[str, Any]] = []
+    try:
+        db = mongo_store.get_db()
+        for local in local_candidates:
+            tax_id = str(local.get("tax_id") or "").strip()
+            email = str(local.get("email") or "").strip()
+            clauses: list[dict[str, Any]] = []
+            if tax_id:
+                clauses.extend([{"ruc": tax_id}, {"cedula": tax_id}])
+            if email:
+                clauses.append({"email": email})
+            if not clauses:
+                continue
+            for row in db["contifico_personas"].find({"$or": clauses}).limit(5):
+                pid = str(row.get("persona_id") or "").strip()
+                if pid and pid not in {str(x.get("persona_id") or "") for x in local_mirror_matches}:
+                    local_mirror_matches.append({"persona_id": pid, "razon_social": row.get("nombre"), "ruc": row.get("ruc"), "cedula": row.get("cedula"), "email": row.get("email")})
+    except Exception:
+        local_mirror_matches = []
+    if len(local_mirror_matches) == 1:
+        pid = local_mirror_matches[0]["persona_id"]
+        verified = billing.customer_get(pid, entity_id=entity_id)
+        if verified.get("ok"):
+            return {"status": "resolved", "persona_id": pid, "customer": verified.get("customer"), "source": "contifico_personas_mirror"}
+
     contifico_matches: list[dict[str, Any]] = []
     for local in local_candidates:
         tax_id = str(local.get("tax_id") or "").strip()
@@ -133,7 +189,7 @@ def _resolve_customer(quote: dict[str, Any], *, entity_id: str | None) -> dict[s
             ruc=tax_id if len(tax_id) == 13 else None,
             email=email or None,
             entity_id=entity_id,
-            max_pages=5,
+            max_pages=40,
         )
         if search.get("ok"):
             contifico_matches.extend(search.get("customers") or [])
@@ -206,15 +262,37 @@ def preflight_invoice_from_quote(
 
     resolved = quote_unify.resolve_canonical_quote(str(quote_ref or "").strip())
     if not resolved.get("ok"):
-        return {
-            "ok": True,
-            "status": "blocked",
-            "error": "quote_not_found",
-            "quote_ref": quote_ref,
-            "missing": [{"field": "quote_ref", "type": "quote_not_found", "message": "No encontré la cotización solicitada."}],
-            "questions": [f"No encontré la cotización {quote_ref}. ¿Me pasas el número o ID exacto?"],
-            "assistant_message": f"No encontré la cotización {quote_ref}. ¿Me pasas el número o ID exacto?",
-        }
+        by_text = _find_quotes_by_text(str(quote_ref or ""))
+        approved = [row for row in by_text if str(row.get("status") or "").lower() in APPROVED_QUOTE_STATUSES]
+        chosen = None
+        if len(by_text) == 1:
+            chosen = by_text[0]
+        elif len(approved) == 1:
+            chosen = approved[0]
+        if chosen:
+            resolved = {"ok": True, "canonical_quote_id": chosen.get("quote_id"), "quote": chosen, "source": "text_search"}
+        elif len(by_text) > 1:
+            options = [_public_quote_option(row) for row in by_text]
+            labels = ", ".join(f"{o.get('display_number') or o.get('quote_id')} ({o.get('title') or 'sin título'})" for o in options)
+            return {
+                "ok": True,
+                "status": "needs_input",
+                "error": "quote_ambiguous",
+                "quote_ref": quote_ref,
+                "missing": [{"field": "quote_ref", "type": "quote_disambiguation", "message": "Hay varias cotizaciones que coinciden.", "options": options}],
+                "questions": [f"Encontré varias cotizaciones para “{quote_ref}”: {labels}. ¿Cuál quieres facturar?"],
+                "assistant_message": f"Encontré varias cotizaciones para “{quote_ref}”: {labels}. ¿Cuál quieres facturar?",
+            }
+        else:
+            return {
+                "ok": True,
+                "status": "blocked",
+                "error": "quote_not_found",
+                "quote_ref": quote_ref,
+                "missing": [{"field": "quote_ref", "type": "quote_not_found", "message": "No encontré la cotización solicitada."}],
+                "questions": [f"No encontré una cotización que coincida con “{quote_ref}”. ¿Me pasas el número o ID exacto?"],
+                "assistant_message": f"No encontré una cotización que coincida con “{quote_ref}”. ¿Me pasas el número o ID exacto?",
+            }
 
     quote = resolved.get("quote") or {}
     quote_id = resolved.get("canonical_quote_id") or quote.get("quote_id")
@@ -333,6 +411,9 @@ def preflight_invoice_from_quote(
         preflight = ops._stock_shortfalls(lines=resolved_lines, bodega_id=bodega, entity_id=entity_id)
         if preflight.get("ok"):
             shortfalls = preflight.get("shortfalls") or []
+            names = {str(line.get("producto_id")): line.get("descripcion") for line in resolved_lines}
+            for row in shortfalls:
+                row["producto_nombre"] = names.get(str(row.get("producto_id"))) or row.get("producto_id")
         else:
             missing.append(
                 {
@@ -353,7 +434,7 @@ def preflight_invoice_from_quote(
                     "options": ["reabastecer primero", "facturar antes de la compra"],
                 }
             )
-            product_names = ", ".join(str(row.get("producto_id")) for row in shortfalls)
+            product_names = ", ".join(str(row.get("producto_nombre") or row.get("producto_id")) for row in shortfalls)
             questions.append(
                 f"Falta stock de: {product_names}. ¿Reabastecemos primero o facturamos antes de la compra? "
                 "Si es antes de la compra, necesito el costo unitario explícito de cada producto."
