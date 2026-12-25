@@ -143,6 +143,7 @@ def _filename_for(link: dict[str, Any], index: int) -> str:
 
 
 def _launch_context(p: Any, profile_dir: Path, *, headless: bool) -> Any:
+    _disable_password_manager(profile_dir)
     kwargs = {
         "headless": headless,
         "viewport": {"width": 1440, "height": 960},
@@ -151,7 +152,11 @@ def _launch_context(p: Any, profile_dir: Path, *, headless: bool) -> Any:
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
             "(KHTML, like Gecko) Chrome/131.0 Safari/537.36"
         ),
-        "args": ["--disable-blink-features=AutomationControlled"],
+        "args": [
+            "--disable-blink-features=AutomationControlled",
+            "--disable-save-password-bubble",
+            "--disable-features=PasswordManagerOnboarding,PasswordGeneration,AutofillServerCommunication",
+        ],
     }
     if os.name == "nt" and not headless:
         try:
@@ -164,6 +169,26 @@ def _launch_context(p: Any, profile_dir: Path, *, headless: bool) -> Any:
         except Exception:
             pass
     return p.chromium.launch_persistent_context(str(profile_dir), **kwargs)
+
+
+def _disable_password_manager(profile_dir: Path) -> None:
+    """Suppress Edge/Chromium's save-password bubble for unattended runs."""
+    prefs_path = profile_dir / "Default" / "Preferences"
+    try:
+        prefs_path.parent.mkdir(parents=True, exist_ok=True)
+        data: dict[str, Any] = {}
+        if prefs_path.is_file():
+            loaded = json.loads(prefs_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                data = loaded
+        data["credentials_enable_service"] = False
+        profile = data.get("profile") if isinstance(data.get("profile"), dict) else {}
+        profile["password_manager_enabled"] = False
+        profile["password_manager_leak_detection"] = False
+        data["profile"] = profile
+        prefs_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
 
 
 def _query_received_invoices(page: Any, *, year: int, month: int, day: int, document_type: int) -> dict[str, Any]:

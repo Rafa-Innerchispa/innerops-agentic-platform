@@ -10,6 +10,7 @@ from inneros_core_runtime import contifico_accounting_sync as acct
 from inneros_core_runtime import contifico_operations as ops
 from inneros_core_runtime import contifico_statement_bridge as statements
 from inneros_core_runtime import contifico_quote_invoice as quote_invoice
+from inneros_core_runtime import sri_received_ingest as sri_ingest
 
 
 def _schema(properties: dict[str, Any], required: list[str] | None = None) -> dict[str, Any]:
@@ -704,6 +705,24 @@ def register_contifico_capabilities() -> None:
                 ),
             ),
             statements.parse_pacifico_statement,
+        ),
+        (
+            _manifest(
+                "contifico.sri.received.scan.v1",
+                "Scan SRI received invoices against Contifico",
+                mode="read_only",
+                risk="low",
+                description="Compara XMLs de comprobantes recibidos del SRI contra facturas de proveedor (PRO/FAC) de Contífico por clave de acceso. No escribe ni duplica.",
+                keywords=["contifico", "sri", "recibidos", "facturas", "duplicados", "proveedor", "xml"],
+                parameters_schema=_schema(
+                    {
+                        "directory": {"type": "string", "description": "Subcarpeta dentro de /home/rlopez/data/sri_comprobantes; por defecto la raíz."},
+                        "entity_id": _ENTITY_PROP,
+                        "max_xml_files": {"type": "integer", "default": 5000},
+                    }
+                ),
+            ),
+            sri_ingest.scan_sri_received_invoices,
         ),
     ]
     context_handlers = {_customer_create_handler, _invoice_draft_handler, _invoice_create_handler}
