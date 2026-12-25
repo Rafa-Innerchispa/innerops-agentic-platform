@@ -110,6 +110,13 @@ class DevAgentRuntime:
     # ------------------------------------------------------------------
     def _init_db(self) -> None:
         with self._db_lock:
+            # The proxy owns the worker and the MCP gateway may enqueue/read
+            # tasks from another process. WAL + busy timeout keep that safe.
+            self._db.execute("PRAGMA busy_timeout=10000")
+            try:
+                self._db.execute("PRAGMA journal_mode=WAL")
+            except Exception:
+                pass
             self._db.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS tasks (

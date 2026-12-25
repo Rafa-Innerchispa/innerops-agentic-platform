@@ -26,6 +26,7 @@ EXPECTED_CREATORCORE_CAPABILITIES = {
     "studio.voice_compare.v1",
     "studio.assets.v1",
     "studio.design_pack.v1",
+    "studio.dev_agent.v1",
 }
 
 ALL_STUDIO = EXPECTED_STUDIO_CAPABILITIES | EXPECTED_CREATORCORE_CAPABILITIES
@@ -88,3 +89,49 @@ def test_studio_storyboard_render_requires_owner() -> None:
     )
     assert res.get("ok") is False
     assert res["result"].get("error") == "owner_approved_required_for_render"
+
+
+def test_studio_dev_agent_governance_requires_owner() -> None:
+    class _FakeRT:
+        def approve_task(self, *args, **kwargs):  # pragma: no cover - must not be called
+            raise AssertionError("approve_task called without owner approval")
+
+    with patch(
+        "inneros_core_runtime.capability_gateway_studio_creatorcore._dev_agent_runtime_instance",
+        return_value=_FakeRT(),
+    ):
+        res = capability_invoke(
+            "studio.dev_agent.v1",
+            {"action": "approve", "task_id": "dev_0123456789ab"},
+            idempotency_key="cc21-devagent-guard-pytest",
+        )
+    assert res.get("ok") is False
+    assert res["result"].get("error") == "owner_approved_required_for_task_governance"
+
+
+def test_studio_dev_agent_create_and_list_mocked() -> None:
+    class _FakeRT:
+        def create_task(self, **kwargs):
+            return {"ok": True, "task": {"id": "dev_0123456789ab", "status": "queued", **kwargs}}
+
+        def list_tasks(self, *, limit=20, status=None):
+            return [{"id": "dev_0123456789ab", "status": "queued"}]
+
+    with patch(
+        "inneros_core_runtime.capability_gateway_studio_creatorcore._dev_agent_runtime_instance",
+        return_value=_FakeRT(),
+    ):
+        created = capability_invoke(
+            "studio.dev_agent.v1",
+            {"action": "create", "prompt": "crea un smoke test", "repo": "Rafa-Innerchispa/inneros-local-studio"},
+            idempotency_key="cc21-devagent-create-pytest",
+        )
+        listed = capability_invoke(
+            "studio.dev_agent.v1",
+            {"action": "list", "limit": 5},
+            idempotency_key="cc21-devagent-list-pytest",
+        )
+    assert created.get("ok") is True
+    assert created["result"]["task"]["status"] == "queued"
+    assert listed.get("ok") is True
+    assert listed["result"]["count"] == 1

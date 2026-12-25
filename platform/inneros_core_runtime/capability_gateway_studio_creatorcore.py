@@ -269,6 +269,65 @@ def _design_pack_handler(parameters: dict[str, Any], context: dict[str, Any]) ->
     return {"ok": False, "error": f"UNKNOWN_ACTION:{action}"}
 
 
+def _dev_agent_runtime_instance() -> Any:
+    """Open the same durable SQLite runtime used by the DevStudio proxy.
+
+    The proxy owns the worker; MCP only enqueues/reads/governs tasks. No
+    second worker is started here, so there is a single OpenCode executor.
+    """
+    import sys
+    from pathlib import Path
+
+    scripts = Path("/home/rlopez/inneros/inneros_core/platform/scripts")
+    if str(scripts) not in sys.path:
+        sys.path.insert(0, str(scripts))
+    from inneros_dev_agent_runtime import DevAgentRuntime
+
+    inst = getattr(_dev_agent_runtime_instance, "_instance", None)
+    if inst is None:
+        inst = DevAgentRuntime(client=None, upstream="http://127.0.0.1:8787", auth_provider=lambda: "", logger=None)
+        _dev_agent_runtime_instance._instance = inst
+    return inst
+
+
+def _dev_agent_handler(parameters: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+    _ = context
+    action = str(parameters.get("action") or "list").strip().lower()
+    rt = _dev_agent_runtime_instance()
+    task_id = str(parameters.get("task_id") or "").strip()
+
+    if action == "list":
+        try:
+            limit = int(parameters.get("limit") or 20)
+        except Exception:
+            limit = 20
+        status = str(parameters.get("status") or "").strip() or None
+        tasks = rt.list_tasks(limit=limit, status=status)
+        return {"ok": True, "count": len(tasks), "tasks": tasks}
+    if action == "get":
+        if not task_id:
+            return {"ok": False, "error": "task_id_required"}
+        task = rt.get_task(task_id)
+        if not task:
+            return {"ok": False, "error": "task_not_found"}
+        return {"ok": True, "task": task}
+    if action == "create":
+        prompt = str(parameters.get("prompt") or "").strip()
+        if not prompt:
+            return {"ok": False, "error": "prompt_required"}
+        repo = str(parameters.get("repo") or "Rafa-Innerchispa/inneros-local-studio").strip()
+        title = str(parameters.get("title") or "").strip() or None
+        return rt.create_task(prompt=prompt, repo=repo, owner="mcp", title=title)
+    if action in {"approve", "reject", "retry", "cancel"}:
+        if not parameters.get("owner_approved"):
+            return {"ok": False, "error": "owner_approved_required_for_task_governance"}
+        if not task_id:
+            return {"ok": False, "error": "task_id_required"}
+        fn = getattr(rt, f"{action}_task")
+        return fn(task_id, note=str(parameters.get("note") or ""), actor="mcp")
+    return {"ok": False, "error": f"UNKNOWN_ACTION:{action}"}
+
+
 def register_studio_creatorcore_capabilities(
     register_fn: Optional[Callable[[dict[str, Any], Optional[Callable[..., Any]]], None]] = None,
 ) -> int:
@@ -487,6 +546,44 @@ def register_studio_creatorcore_capabilities(
                 required_scopes=["ralfia:read"],
             ),
             _design_pack_handler,
+        ),
+        (
+            _spec(
+                "studio.dev_agent.v1",
+                title="InnerOS Dev Agent — tareas de desarrollo persistentes",
+                description=(
+                    "Crea, lista, consulta y gobierna tareas de desarrollo de Qwen/OpenCode en worktrees aislados "
+                    "(estado real, checkpoints, diff, evidencia de pruebas). No hace push ni publica; aprobar/rechazar/"
+                    "reintentar/cancelar requieren owner_approved=true."
+                ),
+                keywords=["dev_agent", "codex", "qwen", "opencode", "worktree", "task", "devstudio", "agent"],
+                mode="mutation",
+                properties={
+                    "action": {
+                        "type": "string",
+                        "enum": ["list", "get", "create", "approve", "reject", "retry", "cancel"],
+                        "default": "list",
+                    },
+                    "task_id": {"type": "string"},
+                    "prompt": {"type": "string"},
+                    "title": {"type": "string"},
+                    "repo": {
+                        "type": "string",
+                        "enum": [
+                            "Rafa-Innerchispa/inneros-local-studio",
+                            "Rafa-Innerchispa/innerops-agentic-platform",
+                        ],
+                        "default": "Rafa-Innerchispa/inneros-local-studio",
+                    },
+                    "status": {"type": "string"},
+                    "limit": {"type": "integer", "default": 20},
+                    "note": {"type": "string"},
+                    "owner_approved": {"type": "boolean", "default": False},
+                },
+                required=["action"],
+                required_scopes=["ralfia:write"],
+            ),
+            _dev_agent_handler,
         ),
     ]
     for manifest, handler in specs:
