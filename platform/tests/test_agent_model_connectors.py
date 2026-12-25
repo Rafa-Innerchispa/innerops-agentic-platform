@@ -72,7 +72,7 @@ def test_model_policy_status_surface_returns_caps_and_allowlists() -> None:
     assert status["ok"] is True
     assert "providers" in status
     assert "credit_safety_caps" in status
-    assert status["credit_safety_caps"]["codex"]["daily"] == 3
+    assert status["credit_safety_caps"]["codex"]["daily"] == 12
     assert status["credit_safety_caps"]["cursor"]["daily"] == 5
     assert status["credit_safety_caps"]["antigravity"]["daily"] == 50
 
