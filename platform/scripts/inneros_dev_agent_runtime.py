@@ -150,7 +150,10 @@ class DevAgentRuntime:
                   review_note TEXT,
                   message_count INTEGER NOT NULL DEFAULT 0,
                   commit_sha TEXT,
-                  commit_message TEXT
+                  commit_message TEXT,
+                  published_at TEXT,
+                  remote_branch TEXT,
+                  pr_url TEXT
                 );
                 CREATE TABLE IF NOT EXISTS task_events (
                   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -166,6 +169,9 @@ class DevAgentRuntime:
             for col, ddl in (
                 ("commit_sha", "TEXT"),
                 ("commit_message", "TEXT"),
+                ("published_at", "TEXT"),
+                ("remote_branch", "TEXT"),
+                ("pr_url", "TEXT"),
             ):
                 if col not in existing_cols:
                     self._db.execute(f"ALTER TABLE tasks ADD COLUMN {col} {ddl}")
@@ -359,6 +365,71 @@ class DevAgentRuntime:
         )
         self._event(task_id, "retry_queued", {"actor": actor, "attempt": int(t.get("attempts") or 1) + 1})
         return {"ok": True, "task": self.get_task(task_id)}
+
+    def publish_task(self, task_id: str, *, note: str = "", actor: str = "owner", create_pr: bool = False) -> dict[str, Any]:
+        """Explicitly publish an approved local branch; never merges to main.
+
+        This is intentionally a separate action from approve. It pushes only
+        the isolated local-agent branch and optionally opens a draft PR.
+        """
+        t = self._row(task_id)
+        if not t:
+            return {"ok": False, "error": "task_not_found"}
+        if t["status"] != "finished":
+            return {"ok": False, "error": "task_not_finished", "status": t["status"]}
+        branch = str(t.get("work_branch") or "")
+        if not branch.startswith("local-agent/devstudio-") or branch in {"main", "master"}:
+            return {"ok": False, "error": "branch_not_publishable", "branch": branch}
+        if not t.get("commit_sha"):
+            return {"ok": False, "error": "no_local_commit"}
+        wt = Path(str(t.get("worktree") or ""))
+        if not wt.exists():
+            return {"ok": False, "error": "worktree_missing"}
+        current = _run(["git", "rev-parse", "--abbrev-ref", "HEAD"], wt, timeout=15)
+        if (current.get("stdout") or "").strip() != branch:
+            return {"ok": False, "error": "branch_mismatch", "expected": branch, "actual": current.get("stdout")}
+        push = _run(["git", "push", "-u", "origin", branch], wt, timeout=120)
+        if not push.get("ok"):
+            return {"ok": False, "error": "push_failed", "detail": (push.get("stderr") or push.get("stdout") or "")[:500]}
+        remote_sha = _run(["git", "rev-parse", "HEAD"], wt, timeout=15).get("stdout", "").strip()
+        pr_url = None
+        pr_error = None
+        if create_pr:
+            gh = shutil.which("gh")
+            if not gh:
+                pr_error = "gh_not_installed"
+            else:
+                title = f"devstudio: {t['title'][:72]}"
+                body = (
+                    f"Tarea `{task_id}` aprobada en InnerOS Development Studio.\n\n"
+                    f"- Rama: `{branch}`\n- Commit: `{remote_sha}`\n"
+                    f"- Evidencia: diff y pruebas en la tarea; no se modificó main.\n"
+                    f"- Nota: {note[:400]}\n"
+                )
+                pr = _run(
+                    [gh, "pr", "create", "--repo", t["repo"], "--base", "main", "--head", branch,
+                     "--title", title, "--body", body, "--draft"],
+                    wt, timeout=90,
+                )
+                if pr.get("ok"):
+                    import re as _re
+                    m = _re.search(r"https://github\.com/\S+", pr.get("stdout") or "")
+                    pr_url = m.group(0) if m else (pr.get("stdout") or "").strip().splitlines()[-1] if (pr.get("stdout") or "").strip() else None
+                else:
+                    pr_error = (pr.get("stderr") or pr.get("stdout") or "pr_create_failed")[:400]
+        self._update(
+            task_id, published_at=_now(), remote_branch=branch, pr_url=pr_url,
+            review_note=(note or t.get("review_note") or "")[:500],
+        )
+        self._event(task_id, "published", {
+            "actor": actor, "branch": branch, "remote": "origin", "commit_sha": remote_sha,
+            "pr_url": pr_url, "pr_error": pr_error, "merged_to_main": False,
+        })
+        return {
+            "ok": pr_error is None, "task": self.get_task(task_id),
+            "published": True, "remote_branch": branch, "commit_sha": remote_sha,
+            "pr_url": pr_url, **({"error": "pr_create_failed", "detail": pr_error} if pr_error else {}),
+        }
 
     # ------------------------------------------------------------------
     # worktree + git evidence

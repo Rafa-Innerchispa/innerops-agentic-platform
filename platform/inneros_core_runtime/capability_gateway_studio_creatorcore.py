@@ -318,12 +318,14 @@ def _dev_agent_handler(parameters: dict[str, Any], context: dict[str, Any]) -> d
         repo = str(parameters.get("repo") or "Rafa-Innerchispa/inneros-local-studio").strip()
         title = str(parameters.get("title") or "").strip() or None
         return rt.create_task(prompt=prompt, repo=repo, owner="mcp", title=title)
-    if action in {"approve", "reject", "retry", "cancel"}:
+    if action in {"approve", "reject", "retry", "cancel", "publish"}:
         if not parameters.get("owner_approved"):
             return {"ok": False, "error": "owner_approved_required_for_task_governance"}
         if not task_id:
             return {"ok": False, "error": "task_id_required"}
         fn = getattr(rt, f"{action}_task")
+        if action == "publish":
+            return fn(task_id, note=str(parameters.get("note") or ""), actor="mcp", create_pr=bool(parameters.get("create_pr", False)))
         return fn(task_id, note=str(parameters.get("note") or ""), actor="mcp")
     return {"ok": False, "error": f"UNKNOWN_ACTION:{action}"}
 
@@ -561,7 +563,7 @@ def register_studio_creatorcore_capabilities(
                 properties={
                     "action": {
                         "type": "string",
-                        "enum": ["list", "get", "create", "approve", "reject", "retry", "cancel"],
+                        "enum": ["list", "get", "create", "approve", "reject", "retry", "cancel", "publish"],
                         "default": "list",
                     },
                     "task_id": {"type": "string"},
@@ -578,6 +580,7 @@ def register_studio_creatorcore_capabilities(
                     "status": {"type": "string"},
                     "limit": {"type": "integer", "default": 20},
                     "note": {"type": "string"},
+                    "create_pr": {"type": "boolean", "default": False},
                     "owner_approved": {"type": "boolean", "default": False},
                 },
                 required=["action"],

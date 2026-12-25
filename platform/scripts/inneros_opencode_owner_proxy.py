@@ -600,7 +600,7 @@ async def panel_task_action(request: web.Request) -> web.Response:
         return web.json_response({"ok": False, "error": "agent_runtime_unavailable"}, status=503)
     task_id = str(request.match_info.get("task_id") or "")
     action = str(request.match_info.get("action") or "")
-    if not re.fullmatch(r"dev_[0-9a-f]{12}", task_id) or action not in {"approve", "reject", "retry", "cancel"}:
+    if not re.fullmatch(r"dev_[0-9a-f]{12}", task_id) or action not in {"approve", "reject", "retry", "cancel", "publish"}:
         return web.json_response({"ok": False, "error": "invalid_task_action"}, status=400)
     try:
         data = await request.json() if request.can_read_body else {}
@@ -608,7 +608,7 @@ async def panel_task_action(request: web.Request) -> web.Response:
     except Exception:
         note = ""
     actor = str(sess.get("username") or "owner")
-    fn = {"approve": rt.approve_task, "reject": rt.reject_task, "retry": rt.retry_task, "cancel": rt.cancel_task}[action]
+    fn = {"approve": rt.approve_task, "reject": rt.reject_task, "retry": rt.retry_task, "cancel": rt.cancel_task, "publish": rt.publish_task}[action]
     res = await asyncio.to_thread(fn, task_id, note=note, actor=actor)
     if not res.get("ok"):
         status = 404 if res.get("error") == "task_not_found" else 409
