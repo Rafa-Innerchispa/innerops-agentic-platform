@@ -369,7 +369,32 @@ def _job_query_handler(parameters: dict[str, Any], context: dict[str, Any]) -> d
     if kind == "creatorcore_video":
         if not re.fullmatch(r"[0-9a-f]{12,32}", job_id):
             return {"ok": False, "error": "valid_job_id_required"}
-        return _unwrap_studio_result(_studio_http("GET", f"/api/video/jobs/{job_id}", timeout=20.0))
+        res = _unwrap_studio_result(_studio_http("GET", f"/api/video/jobs/{job_id}", timeout=20.0))
+        if res.get("ok"):
+            # Contract: MCP consumers receive absolute HTTPS delivery URLs,
+            # never only relative /api/video/... paths.
+            try:
+                from inneros_core_runtime import universal_artifacts as ua
+
+                art = ua.get_artifact(job_id=job_id, tenant_id=ua.DEFAULT_TENANT_ID, ttl_sec=ua.DEFAULT_TTL_SEC)
+                if art.get("ok"):
+                    res["artifact_id"] = art.get("artifact_id")
+                    res["filename"] = art.get("filename")
+                    res["mime"] = art.get("mime_type")
+                    res["size_bytes"] = art.get("size_bytes")
+                    res["sha256"] = art.get("sha256")
+                    res["download_url"] = art.get("download_url")
+                    res["playback_url"] = art.get("playback_url")
+                    res["preview_url"] = art.get("preview_url")
+                    res["expires_at"] = art.get("expires_at")
+                    res["authentication_required"] = True
+                    job = res.get("job")
+                    if isinstance(job, dict):
+                        for key in ("artifact_id", "download_url", "playback_url", "preview_url", "expires_at", "authentication_required"):
+                            job[key] = res[key]
+            except Exception as exc:
+                res["artifact_delivery_warning"] = f"{type(exc).__name__}: {exc}"[:200]
+        return res
     if not job_id:
         return {"ok": False, "error": "job_id_required"}
     if kind == "voiceops":

@@ -394,6 +394,35 @@ def get_job_status(job_id: str) -> Dict[str, Any]:
 def get_media_result(job_id: str) -> Dict[str, Any]:
     job = _get_job(job_id)
     if not job:
+        # Universal Artifact Delivery: media.get_result.v1 must also recover
+        # CreatorCore video/Wan jobs (and other registered artifacts) by job_id,
+        # not only the legacy studio_jobs voice/lipsync records.
+        try:
+            from inneros_core_runtime import universal_artifacts as ua
+
+            art = ua.get_artifact(job_id=job_id, tenant_id=ua.DEFAULT_TENANT_ID, ttl_sec=ua.DEFAULT_TTL_SEC)
+            if art.get("ok"):
+                return {
+                    "ok": True,
+                    "job_id": job_id,
+                    "artifact_id": art.get("artifact_id"),
+                    "status": "finished",
+                    "filename": art.get("filename"),
+                    "mime": art.get("mime_type"),
+                    "mime_type": art.get("mime_type"),
+                    "size_bytes": art.get("size_bytes"),
+                    "file_size_bytes": art.get("size_bytes"),
+                    "sha256": art.get("sha256"),
+                    "download_url": art.get("download_url"),
+                    "playback_url": art.get("playback_url"),
+                    "preview_url": art.get("preview_url"),
+                    "expires_at": art.get("expires_at"),
+                    "authentication_required": True,
+                    "source": "universal_artifacts",
+                    "preview_mode": art.get("preview_mode"),
+                }
+        except Exception as exc:  # keep legacy contract even if registry unavailable
+            logger.warning("media_result_universal_artifact_fallback_failed job=%s error=%s", job_id, type(exc).__name__)
         return {"ok": False, "error": f"Job {job_id} not found"}
     if job.get("status") != "completed":
         return {"ok": False, "status": job.get("status"), "message": "Job not finished yet or failed"}
