@@ -40,15 +40,17 @@ def _create_task(*, provider: str, correlation_id: str, repo: str) -> dict[str, 
         f"[{provider}_canary] Editar solo {marker} en worktree aislado. "
         "Sin producción, push ni secretos. Receipt = commit nuevo + unittest canary exit 0."
     )
+    verify_tests = "platform/tests/test_provider_ops_canary_receipt.py"
     return cl.create_ops_task(
         assignee=provider,
         title=f"[provider_canary] {provider} bounded innocuous",
         correlation_id=correlation_id,
         repo=repo,
         objective=objective,
-        task_class="coding",
-        execution_lane=f"{provider}_interactive",
+        task_class="canary",
+        execution_lane="canary",
         preferred_provider=provider,
+        do_not_auto_dispatch=True,
         payload={
             "provider_canary": provider,
             "execution_mode": "SYNTHETIC_CANARY",
@@ -56,6 +58,12 @@ def _create_task(*, provider: str, correlation_id: str, repo: str) -> dict[str, 
             "synthetic_canary_issuer": "inneros_ops_provider_bounded_canary",
             "synthetic_canary_auth_token": os.getenv("INNEROS_OPS_SYNTHETIC_CANARY_TOKEN", "").strip() or None,
             "suppress_owner_whatsapp_auth": True,
+            "interaction_mode": "autonomous",
+            "fleet_canary_direct_bounded": True,
+            "headless_spawn_suppressed": True,
+            "verify_tests": verify_tests,
+            "owner_execution_node": "intel",
+            "target_node": "intel",
         },
         idempotency_key=f"{correlation_id}|{provider}",
     )
@@ -110,6 +118,22 @@ def _run_provider(
     auth = _authorize(tid, provider=provider)
     if not auth.get("ok"):
         return {"ok": False, "provider": provider, "task_id": tid, "stage": "authorize", "detail": auth}
+
+    from inneros_core_runtime.ops_deploy_execution_pause import unlock_owner_autonomous_dispatch
+
+    unlock_owner_autonomous_dispatch(tid)
+    mongo_store.get_db()[OPS_TASKS_COL].update_one(
+        {"task_id": tid},
+        {
+            "$set": {
+                "do_not_auto_dispatch": False,
+                "payload.interaction_mode": "autonomous",
+                "payload.fleet_canary_direct_bounded": True,
+                "payload.headless_spawn_suppressed": True,
+            }
+        },
+    )
+
     claim = ior.claim_ops_task(provider, task_id=tid, owner_approved=True, owner_actor="INNEROS_OPS_CANARY")
     if not claim.get("ok"):
         return {"ok": False, "provider": provider, "task_id": tid, "stage": "claim", "detail": claim}
