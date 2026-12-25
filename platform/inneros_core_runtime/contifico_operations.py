@@ -34,6 +34,9 @@ PENDING_COL = "contifico_pending_purchases"
 ALLOWED_INVENTORY_TYPES = {"ING", "EGR", "TRA"}
 ALLOWED_PAYMENT_FORMS = {"EF", "CQ", "TC", "TRA"}
 ALLOWED_DOCUMENT_TYPES = {"FAC", "LQC", "PRE", "NCT", "COT", "OCV", "NVE", "DNA"}
+DEFAULT_ACCRUAL_DEBIT_CODE = os.getenv("CONTIFICO_ACCRUAL_DEBIT_CODE", "1.1.3.7")
+DEFAULT_ACCRUAL_CREDIT_CODE = os.getenv("CONTIFICO_ACCRUAL_CREDIT_CODE", "2.1.3.1.1")
+DEFAULT_AP_ACCOUNT_CODE = os.getenv("CONTIFICO_AP_ACCOUNT_CODE", "2.1.3.1.1")
 
 
 def _now() -> str:
@@ -253,6 +256,33 @@ def _default_warehouse(entity_id: str | None = None) -> dict[str, Any] | None:
     return rows[0] if rows else None
 
 
+def _account_lookup(query: str, *, entity_id: str | None = None) -> dict[str, Any]:
+    """Resolve a Contifico chart account by code or exact name from local mirror."""
+    needle = str(query or "").strip()
+    if not needle:
+        return {"ok": False, "error": "account_query_required"}
+    try:
+        db = mongo_store.get_db()
+        doc = db["contifico_mirror"].find_one(
+            {"contifico_entity_id": _entity_id(entity_id), "resource": "cuentas_contables"}
+        ) or db["contifico_mirror"].find_one({"resource": "cuentas_contables"}) or {}
+        rows = [row for row in (doc.get("items") or []) if isinstance(row, dict)]
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": "account_mirror_unavailable", "detail": str(exc)}
+    q = needle.lower()
+    by_code = [row for row in rows if str(row.get("codigo") or "").strip().lower() == q]
+    by_name = [row for row in rows if str(row.get("nombre") or "").strip().lower() == q]
+    match = (by_code or by_name or [None])[0]
+    if not match:
+        return {"ok": False, "error": "account_not_found", "query": needle}
+    return {
+        "ok": True,
+        "account_id": str(match.get("id") or ""),
+        "codigo": match.get("codigo"),
+        "nombre": match.get("nombre"),
+    }
+
+
 def _normalize_inventory_details(detalles: list[dict[str, Any]], tipo: str) -> list[dict[str, Any]]:
     if not isinstance(detalles, list) or not detalles:
         raise ValueError("details_required")
@@ -440,6 +470,9 @@ def ensure_stock_for_lines(
     bodega_id: str | None = None,
     fecha: str | None = None,
     descripcion: str = "",
+    post_accrual: bool = True,
+    accrual_debit_account_id: str | None = None,
+    accrual_credit_account_id: str | None = None,
     dry_run: bool = True,
     owner_approved: bool = False,
     approved_by: str | None = None,
@@ -478,6 +511,24 @@ def ensure_stock_for_lines(
         {"producto_id": row["producto_id"], "cantidad": row["cantidad_faltante"], "precio": row["costo_unitario"]}
         for row in shortfalls
     ]
+    expected_total = round(sum(float(x["cantidad"]) * float(x["precio"]) for x in details), 2)
+    accrual_accounts: dict[str, str] | None = None
+    if post_accrual and expected_total > 0:
+        debit = str(accrual_debit_account_id or "").strip()
+        credit = str(accrual_credit_account_id or "").strip()
+        if not debit:
+            debit = str((_account_lookup(DEFAULT_ACCRUAL_DEBIT_CODE, entity_id=entity_id) or {}).get("account_id") or "")
+        if not credit:
+            credit = str((_account_lookup(DEFAULT_ACCRUAL_CREDIT_CODE, entity_id=entity_id) or {}).get("account_id") or "")
+        if not debit or not credit:
+            return {
+                "ok": False,
+                "error": "accrual_accounts_unavailable",
+                "debit_account_id": debit or None,
+                "credit_account_id": credit or None,
+                "shortfalls": shortfalls,
+            }
+        accrual_accounts = {"debit_account_id": debit, "credit_account_id": credit}
     movement = inventory_movement_create(
         tipo="ING",
         fecha=fecha,
@@ -502,7 +553,27 @@ def ensure_stock_for_lines(
         "provision_needed": True,
         "movement": movement,
         "pending_purchase_id": None,
+        "expected_total": expected_total,
     }
+    accrual_result: dict[str, Any] | None = None
+    if accrual_accounts and expected_total > 0:
+        accrual_result = journal_entry_create(
+            fecha=fecha,
+            glosa=f"Causación compra pendiente por facturación anticipada: {descripcion or 'provisión de stock'}",
+            detalles=[
+                {"cuenta_id": accrual_accounts["debit_account_id"], "tipo": "D", "valor": expected_total},
+                {"cuenta_id": accrual_accounts["credit_account_id"], "tipo": "H", "valor": expected_total},
+            ],
+            dry_run=dry_run,
+            owner_approved=owner_approved,
+            approved_by=approved_by,
+            idempotency_key=(f"{idempotency_key}:accrual" if idempotency_key else None),
+            entity_id=entity_id,
+        )
+        result["accrual"] = accrual_result
+        if not accrual_result.get("ok"):
+            result["ok"] = False
+            result["error"] = "accrual_failed"
     if not dry_run and idempotency_key:
         pending_id = f"pending:{_entity_id(entity_id)}:{idempotency_key}"
         record = {
@@ -513,8 +584,9 @@ def ensure_stock_for_lines(
             "bodega_id": bodega,
             "lines": details,
             "shortfalls": shortfalls,
-            "expected_total": round(sum(float(x["cantidad"]) * float(x["precio"]) for x in details), 2),
+            "expected_total": expected_total,
             "movement_id": movement.get("movement_id"),
+            "accrual_entry_id": (accrual_result or {}).get("entry_id") if isinstance(accrual_result, dict) else None,
             "created_at": _now(),
             "updated_at": _now(),
         }
@@ -768,6 +840,9 @@ def invoice_with_pre_purchase(
     allow_pre_purchase: bool = False,
     bodega_id: str | None = None,
     descripcion: str = "",
+    post_accrual: bool = True,
+    accrual_debit_account_id: str | None = None,
+    accrual_credit_account_id: str | None = None,
     dry_run: bool = True,
     owner_approved: bool = False,
     approved_by: str | None = None,
@@ -812,6 +887,9 @@ def invoice_with_pre_purchase(
             lines=lines,
             bodega_id=bodega,
             descripcion=descripcion or "Provisión de stock para facturación antes de compra",
+            post_accrual=post_accrual,
+            accrual_debit_account_id=accrual_debit_account_id,
+            accrual_credit_account_id=accrual_credit_account_id,
             dry_run=dry_run,
             owner_approved=owner_approved,
             approved_by=approved_by,
@@ -912,6 +990,74 @@ def payment_create(
     result = {"ok": True, "entity_id": _entity_id(entity_id), "document_id": did, "payment_id": payment_id, "monto": amount, "forma_cobro": form, "contifico_response": data}
     _save_idempotent(idempotency_key=idempotency_key, entity_id=entity_id, action="payment.create", result=result, contifico_id=payment_id)
     return result
+
+
+def supplier_payment_create(
+    *,
+    monto: float,
+    cuenta_bancaria_id: str | None = None,
+    cuenta_bancaria_nombre: str | None = None,
+    fecha: str | None = None,
+    glosa: str | None = None,
+    cuenta_por_pagar_id: str | None = None,
+    dry_run: bool = True,
+    owner_approved: bool = False,
+    approved_by: str | None = None,
+    idempotency_key: str | None = None,
+    entity_id: str | None = None,
+) -> dict[str, Any]:
+    """Register a supplier payment as a balanced AP/bank journal entry.
+
+    Contifico's public API exposes customer collections (cobros) directly but
+    not an equivalent supplier-payment endpoint.  The safe, auditable path is a
+    journal entry: debit Accounts Payable / credit Bank.
+    """
+    try:
+        amount = _positive(monto, "monto")
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+    banks = bank_accounts_list(entity_id=entity_id)
+    if not banks.get("ok"):
+        return {**banks, "error": "bank_accounts_unavailable"}
+    rows = banks.get("bank_accounts") or []
+    bank = None
+    if cuenta_bancaria_id:
+        bank = next((row for row in rows if str(row.get("id")) == str(cuenta_bancaria_id)), None)
+    elif cuenta_bancaria_nombre:
+        needle = str(cuenta_bancaria_nombre).strip().lower()
+        bank = next((row for row in rows if needle in str(row.get("nombre") or "").lower() or needle in str(row.get("nombre_banco") or "").lower()), None)
+    if not bank:
+        return {"ok": False, "error": "bank_account_not_found", "available": [{"id": row.get("id"), "nombre": row.get("nombre"), "numero": row.get("numero")} for row in rows]}
+    bank_account = _account_lookup(str(bank.get("cuenta_contable") or bank.get("nombre") or ""), entity_id=entity_id)
+    if not bank_account.get("ok"):
+        return {"ok": False, "error": "bank_accounting_account_not_found", "bank": bank}
+    if cuenta_por_pagar_id:
+        ap_account = {"ok": True, "account_id": str(cuenta_por_pagar_id)}
+    else:
+        ap_account = _account_lookup(DEFAULT_AP_ACCOUNT_CODE, entity_id=entity_id)
+    if not ap_account.get("ok"):
+        return {"ok": False, "error": "accounts_payable_account_not_found", "detail": ap_account}
+    entry = journal_entry_create(
+        fecha=fecha,
+        glosa=glosa or f"Pago a proveedor desde {bank.get('nombre') or 'cuenta bancaria'}",
+        detalles=[
+            {"cuenta_id": ap_account["account_id"], "tipo": "D", "valor": amount},
+            {"cuenta_id": bank_account["account_id"], "tipo": "H", "valor": amount},
+        ],
+        dry_run=dry_run,
+        owner_approved=owner_approved,
+        approved_by=approved_by,
+        idempotency_key=idempotency_key,
+        entity_id=entity_id,
+    )
+    return {
+        "ok": bool(entry.get("ok")),
+        "entity_id": _entity_id(entity_id),
+        "supplier_payment": entry,
+        "bank_account": {"id": bank.get("id"), "nombre": bank.get("nombre"), "cuenta_contable": bank.get("cuenta_contable")},
+        "accounts_payable_account": ap_account,
+        "bank_accounting_account": bank_account,
+    }
 
 
 def journal_entry_create(

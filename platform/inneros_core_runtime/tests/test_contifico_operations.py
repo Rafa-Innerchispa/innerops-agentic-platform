@@ -240,3 +240,45 @@ def test_customer_create_uses_v2_pos_param():
     kwargs = request.call_args.kwargs
     assert kwargs["api_base"] == billing.CONTIFICO_API_V2_BASE
     assert kwargs["params"] == {"pos": "pos-uuid"}
+
+
+def test_ensure_stock_dry_run_includes_accrual_journal_preview():
+    with mock.patch.object(ops, "_default_warehouse", return_value={"id": "bod-1"}), \
+         mock.patch.object(ops, "product_stock", return_value={"ok": True, "stocks": [{"bodega_id": "bod-1", "cantidad": 0}]}), \
+         mock.patch.object(ops, "_account_lookup", side_effect=[{"ok": True, "account_id": "transit"}, {"ok": True, "account_id": "ap"}]), \
+         mock.patch.object(ops, "inventory_movement_create", return_value={"ok": True, "dry_run": True, "movement_id": "mov-1"}) as movement, \
+         mock.patch.object(ops, "journal_entry_create", return_value={"ok": True, "dry_run": True, "totals": {"debit": 20.0, "credit": 20.0}}) as journal:
+        out = ops.ensure_stock_for_lines(
+            lines=[{"producto_id": "p1", "cantidad": 2, "precio": 50, "porcentaje_iva": 15, "costo_unitario": 10}],
+            entity_id="pcdoctor",
+        )
+    assert out["ok"] is True
+    assert out["expected_total"] == 20.0
+    assert out["accrual"]["ok"] is True
+    movement.assert_called_once()
+    journal.assert_called_once()
+    details = journal.call_args.kwargs["detalles"]
+    assert details == [
+        {"cuenta_id": "transit", "tipo": "D", "valor": 20.0},
+        {"cuenta_id": "ap", "tipo": "H", "valor": 20.0},
+    ]
+
+
+def test_supplier_payment_preview_uses_ap_and_bank_accounts():
+    with mock.patch.object(ops, "bank_accounts_list", return_value={"ok": True, "bank_accounts": [{"id": "bank-1", "nombre": "Banco del Pacifico", "cuenta_contable": "Banco del Pacífico Cta. Cte. 04996984"}]}), \
+         mock.patch.object(ops, "_account_lookup", side_effect=[{"ok": True, "account_id": "bank-acct"}, {"ok": True, "account_id": "ap-acct"}]), \
+         mock.patch.object(ops, "journal_entry_create", return_value={"ok": True, "dry_run": True, "totals": {"debit": 100.0, "credit": 100.0}}) as journal:
+        out = ops.supplier_payment_create(
+            monto=100,
+            cuenta_bancaria_id="bank-1",
+            glosa="Pago factura proveedor 123",
+            entity_id="pcdoctor",
+        )
+    assert out["ok"] is True
+    assert out["bank_accounting_account"]["account_id"] == "bank-acct"
+    assert out["accounts_payable_account"]["account_id"] == "ap-acct"
+    details = journal.call_args.kwargs["detalles"]
+    assert details == [
+        {"cuenta_id": "ap-acct", "tipo": "D", "valor": 100.0},
+        {"cuenta_id": "bank-acct", "tipo": "H", "valor": 100.0},
+    ]
