@@ -151,8 +151,9 @@ def _documentary_handler(parameters: dict[str, Any], context: dict[str, Any]) ->
 
     if action == "list":
         return _studio_result(_studio_http("GET", "/api/documentaries"))
-    if action == "create":
+    if action in {"create", "import_project"}:
         body = parameters.get("project") if isinstance(parameters.get("project"), dict) else parameters
+        body = {k: v for k, v in body.items() if k not in {"action", "owner_approved", "project"}}
         return _studio_result(_studio_http("POST", "/api/documentaries", body=body, timeout=30.0))
     if action == "update_chapter":
         if not project_id or not chapter_id:
@@ -201,7 +202,31 @@ def _voice_compare_handler(parameters: dict[str, Any], context: dict[str, Any]) 
 
 def _assets_handler(parameters: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
     _ = context
-    return _studio_result(_studio_http("GET", "/api/assets"))
+    action = str(parameters.get("action") or "list_brand").strip().lower()
+    if action in {"list_brand", "brand"}:
+        return _studio_result(_studio_http("GET", "/api/assets"))
+    if action == "list":
+        query = ""
+        if parameters.get("kind"):
+            query = f"?kind={parameters.get('kind')}"
+        return _studio_result(_studio_http("GET", f"/api/video/assets{query}", timeout=20.0))
+    if action == "register":
+        body = parameters.get("payload") if isinstance(parameters.get("payload"), dict) else {}
+        body = dict(body)
+        for key in ("filename", "kind", "mime", "content_base64", "source_url", "project_id", "metadata", "sha256_expected"):
+            if key not in body and key in parameters:
+                body[key] = parameters[key]
+        if not body.get("filename"):
+            return {"ok": False, "error": "filename_required"}
+        if bool(body.get("content_base64")) == bool(body.get("source_url")):
+            return {"ok": False, "error": "content_base64_or_source_url_exactly_one_required"}
+        return _studio_result(_studio_http("POST", "/api/video/assets", body=body, timeout=180.0))
+    if action == "get":
+        asset_id = str(parameters.get("asset_id") or "").strip()
+        if not asset_id:
+            return {"ok": False, "error": "asset_id_required"}
+        return _studio_result(_studio_http("GET", f"/api/video/assets/{asset_id}", timeout=20.0))
+    return {"ok": False, "error": f"UNKNOWN_ACTION:{action}"}
 
 
 def _design_pack_handler(parameters: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
@@ -369,7 +394,7 @@ def register_studio_creatorcore_capabilities(
                 properties={
                     "action": {
                         "type": "string",
-                        "enum": ["list", "create", "update_chapter", "render_chapter"],
+                        "enum": ["list", "create", "import_project", "update_chapter", "render_chapter"],
                         "default": "list",
                     },
                     "project_id": {"type": "string"},
@@ -412,11 +437,23 @@ def register_studio_creatorcore_capabilities(
         (
             _spec(
                 "studio.assets.v1",
-                title="CreatorCore brand asset library",
-                description="List governed brand asset packs from inneros-local-studio asset_library.",
-                keywords=["assets", "library", "brands", "creatorcore"],
-                mode="read_only",
-                properties={},
+                title="CreatorCore assets — ingestión, registro SHA-256 y biblioteca",
+                description="Registra imágenes/audio/video/guiones/manifiestos por base64 o URL HTTPS pública, lista y consulta asset_id persistentes; conserva la biblioteca de marca.",
+                keywords=["assets", "library", "brands", "creatorcore", "upload", "sha256", "asset_id", "ingest"],
+                mode="mutation",
+                properties={
+                    "action": {"type": "string", "enum": ["list_brand", "list", "register", "get"], "default": "list_brand"},
+                    "asset_id": {"type": "string"},
+                    "kind": {"type": "string", "enum": ["auto", "image", "audio", "video", "script", "manifest", "brand", "binary"], "default": "auto"},
+                    "filename": {"type": "string"},
+                    "mime": {"type": "string"},
+                    "content_base64": {"type": "string"},
+                    "source_url": {"type": "string"},
+                    "project_id": {"type": "string"},
+                    "metadata": {"type": "object"},
+                    "sha256_expected": {"type": "string"},
+                    "payload": {"type": "object"},
+                },
                 required=[],
                 required_scopes=["ralfia:read"],
             ),

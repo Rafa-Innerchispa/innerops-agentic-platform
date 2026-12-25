@@ -83,6 +83,15 @@ def _studio_http(method: str, path: str, body: dict[str, Any] | None = None, tim
         return {"ok": False, "status": 0, "error": str(exc)}
 
 
+def _unwrap_studio_result(res: dict[str, Any]) -> dict[str, Any]:
+    if not res.get("ok"):
+        return {"ok": False, "error": res.get("error") or "studio_http_failed", "status": res.get("status"), "detail": res}
+    data = res.get("data")
+    if isinstance(data, dict):
+        return data
+    return {"ok": True, "data": data, "status": res.get("status")}
+
+
 def _qwen_amd_infer(
     *,
     prompt: str,
@@ -244,6 +253,30 @@ def _script_generate_handler(parameters: dict[str, Any], context: dict[str, Any]
 
 def _media_generate_handler(parameters: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
     kind = str(parameters.get("kind") or "video").strip().lower()
+    if kind in {"wan_t2v", "wan_i2v", "video_edit", "video_narration", "video_cancel", "video_retry"}:
+        payload = parameters.get("payload") if isinstance(parameters.get("payload"), dict) else {}
+        owner_approved = bool(parameters.get("owner_approved") or payload.get("owner_approved"))
+        if kind in {"wan_t2v", "wan_i2v", "video_edit", "video_narration"} and not owner_approved:
+            return {"ok": False, "error": "owner_approved_required_for_video_pipeline_mutation"}
+        if kind in {"wan_t2v", "wan_i2v"}:
+            body = {k: v for k, v in payload.items() if k != "owner_approved"}
+            for key in ("title", "prompt", "negative_prompt", "negative", "preset", "seed", "asset_id", "width", "height", "frames", "fps", "steps", "cfg", "shift"):
+                if key not in body and key in parameters:
+                    body[key] = parameters[key]
+            if kind == "wan_i2v" and not body.get("asset_id"):
+                return {"ok": False, "error": "asset_id_required_for_wan_i2v"}
+            return _unwrap_studio_result(_studio_http("POST", "/api/video/wan/jobs", body=body, timeout=30.0))
+        if kind == "video_edit":
+            body = {k: v for k, v in payload.items() if k != "owner_approved"}
+            return _unwrap_studio_result(_studio_http("POST", "/api/video/edit/jobs", body=body, timeout=30.0))
+        if kind == "video_narration":
+            body = {k: v for k, v in payload.items() if k != "owner_approved"}
+            return _unwrap_studio_result(_studio_http("POST", "/api/video/narration/jobs", body=body, timeout=30.0))
+        job_id = str(parameters.get("job_id") or payload.get("job_id") or "").strip()
+        if not re.fullmatch(r"[0-9a-f]{12,32}", job_id):
+            return {"ok": False, "error": "valid_job_id_required"}
+        action = "cancel" if kind == "video_cancel" else "retry"
+        return _unwrap_studio_result(_studio_http("POST", f"/api/video/jobs/{job_id}/{action}", body={}, timeout=30.0))
     if kind == "audio":
         from inneros_core_runtime import studio_media_service as sms
 
@@ -331,6 +364,12 @@ def _media_generate_handler(parameters: dict[str, Any], context: dict[str, Any])
 def _job_query_handler(parameters: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
     job_id = str(parameters.get("job_id") or "").strip()
     kind = str(parameters.get("kind") or "video").strip().lower()
+    if kind == "creatorcore_queue":
+        return _unwrap_studio_result(_studio_http("GET", "/api/video/queue"))
+    if kind == "creatorcore_video":
+        if not re.fullmatch(r"[0-9a-f]{12,32}", job_id):
+            return {"ok": False, "error": "valid_job_id_required"}
+        return _unwrap_studio_result(_studio_http("GET", f"/api/video/jobs/{job_id}", timeout=20.0))
     if not job_id:
         return {"ok": False, "error": "job_id_required"}
     if kind == "voiceops":
@@ -777,12 +816,12 @@ def register_studio_capabilities(
         (
             _spec(
                 "studio.media_generate.v1",
-                title="Generate Studio audio, image, or video",
-                description="Trigger governed local generation for audio (XTTS/Piper/Kokoro), ComfyUI image, or Studio video.",
-                keywords=["audio", "image", "video", "xtts", "kokoro", "comfyui"],
+                title="Generate Studio audio, image, video, narration or edits",
+                description="Trigger governed local generation: audio, ComfyUI image, legacy Studio video, Wan T2V/I2V clips, FFmpeg edits, narration, cancel/retry.",
+                keywords=["audio", "image", "video", "wan", "i2v", "tts", "narration", "edit", "creatorcore"],
                 mode="mutation",
                 properties={
-                    "kind": {"type": "string", "enum": ["audio", "image", "video"]},
+                    "kind": {"type": "string", "enum": ["audio", "image", "video", "wan_t2v", "wan_i2v", "video_edit", "video_narration", "video_cancel", "video_retry"]},
                     "title": {"type": "string"},
                     "brief": {"type": "string"},
                     "text": {"type": "string"},
@@ -795,6 +834,9 @@ def register_studio_capabilities(
                     "format": {"type": "string", "default": "auto"},
                     "visual_mode": {"type": "string", "default": "auto"},
                     "async_job": {"type": "boolean", "default": True},
+                    "payload": {"type": "object", "description": "Body JSON para wan_t2v/wan_i2v/video_edit/video_narration (prompt, asset_id, preset, clips, subtitles, audio, music, etc.)"},
+                    "job_id": {"type": "string", "description": "Job a cancelar o reintentar en video_cancel/video_retry"},
+                    "owner_approved": {"type": "boolean", "default": False},
                 },
                 required=["kind"],
                 required_scopes=["ralfia:write"],
@@ -804,15 +846,15 @@ def register_studio_capabilities(
         (
             _spec(
                 "studio.job_query.v1",
-                title="Query Studio job progress and receipts",
-                description="Poll video, audio preview, VoiceOps, or ComfyUI job status and retrieve receipts.",
-                keywords=["job", "progress", "receipt", "status"],
+                title="Query Studio job progress, queue and receipts",
+                description="Poll video, audio preview, VoiceOps, ComfyUI, CreatorCore Video Pipeline jobs or queue status.",
+                keywords=["job", "progress", "receipt", "status", "creatorcore", "video", "queue"],
                 mode="read_only",
                 properties={
                     "job_id": {"type": "string"},
-                    "kind": {"type": "string", "enum": ["video", "audio_preview", "voiceops", "comfy_image"], "default": "video"},
+                    "kind": {"type": "string", "enum": ["video", "audio_preview", "voiceops", "comfy_image", "creatorcore_video", "creatorcore_queue"], "default": "video"},
                 },
-                required=["job_id"],
+                required=[],
                 required_scopes=["ralfia:read"],
             ),
             _job_query_handler,
