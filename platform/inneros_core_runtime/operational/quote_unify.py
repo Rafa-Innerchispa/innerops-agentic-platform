@@ -32,12 +32,21 @@ def ensure_quote_link_indexes() -> None:
 def _contifico_to_payload(doc: dict[str, Any]) -> dict[str, Any]:
     line_items = []
     for ln in doc.get("lineas") or []:
-        line_items.append({
+        item = {
             "description": ln.get("descripcion") or ln.get("producto") or "Item",
             "quantity": float(ln.get("cantidad", 1) or 1),
             "unit_price": float(ln.get("precio_unitario", ln.get("precio", 0)) or 0),
             "total": float(ln.get("total", 0) or 0),
-        })
+        }
+        # Preserve Contifico provenance so quote -> invoice preflight can map
+        # the line back to the exact product and IVA rate without guessing.
+        if ln.get("producto_id"):
+            item["producto_id"] = str(ln.get("producto_id"))
+        if ln.get("porcentaje_iva") is not None:
+            item["porcentaje_iva"] = ln.get("porcentaje_iva")
+        if ln.get("producto_nombre"):
+            item["producto_nombre"] = ln.get("producto_nombre")
+        line_items.append(item)
     return {
         "display_number": doc.get("ralfia_number") or doc.get("documento"),
         "client_id": str(doc.get("persona_id") or ""),
@@ -56,15 +65,25 @@ def _contifico_to_payload(doc: dict[str, Any]) -> dict[str, Any]:
 
 def _smart_quoter_to_payload(doc: dict[str, Any]) -> dict[str, Any]:
     items = doc.get("items") or []
-    line_items = [
-        {
+    line_items = []
+    for it in items:
+        item = {
             "description": it.get("name") or "Item",
             "quantity": float(it.get("quantity", 1) or 1),
             "unit_price": float(it.get("price", 0) or 0),
             "total": float(it.get("total", 0) or 0),
         }
-        for it in items
-    ]
+        for source_key, target_key in (
+            ("producto_id", "producto_id"),
+            ("product_id", "producto_id"),
+            ("sku", "sku"),
+            ("porcentaje_iva", "porcentaje_iva"),
+            ("iva_pct", "porcentaje_iva"),
+            ("unit_cost", "costo_unitario"),
+        ):
+            if it.get(source_key) not in (None, "") and target_key not in item:
+                item[target_key] = it.get(source_key)
+        line_items.append(item)
     return {
         "display_number": doc.get("quote_number"),
         "client_id": doc.get("client_id"),

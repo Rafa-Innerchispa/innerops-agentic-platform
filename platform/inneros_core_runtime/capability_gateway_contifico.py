@@ -9,6 +9,7 @@ from inneros_core_runtime import contifico_billing as bill
 from inneros_core_runtime import contifico_accounting_sync as acct
 from inneros_core_runtime import contifico_operations as ops
 from inneros_core_runtime import contifico_statement_bridge as statements
+from inneros_core_runtime import contifico_quote_invoice as quote_invoice
 
 
 def _schema(properties: dict[str, Any], required: list[str] | None = None) -> dict[str, Any]:
@@ -543,6 +544,53 @@ def register_contifico_capabilities() -> None:
         ),
         (
             _manifest(
+                "contifico.invoice.quote.preflight.v1",
+                "Preflight invoice from approved quote",
+                mode="read_only",
+                risk="low",
+                description="Resuelve una cotización aprobada y devuelve faltantes estructurados (cliente, producto, IVA, stock, costo) y preguntas para que ChatGPT/Ralfi las haga al usuario. No emite ni escribe.",
+                keywords=["contifico", "invoice", "quote", "cotizacion", "preflight", "facturar", "faltantes", "preguntas", "chatgpt", "ralfi"],
+                parameters_schema=_schema(
+                    {
+                        "quote_ref": {"type": "string", "description": "quote_id, número visible o referencia de la cotización aprobada."},
+                        "entity_id": _ENTITY_PROP,
+                        "bodega_id": {"type": "string", "description": "Bodega de venta; por defecto Bodega Principal."},
+                        "allow_pre_purchase": {"type": "boolean", "default": False},
+                        "line_mappings": {
+                            "type": "array",
+                            "items": {"type": "object"},
+                            "description": "Mapeos opcionales por índice de línea: producto_id, porcentaje_iva, costo_unitario.",
+                        },
+                    },
+                    ["quote_ref"],
+                ),
+            ),
+            quote_invoice.preflight_invoice_from_quote,
+        ),
+        (
+            _manifest(
+                "contifico.invoice.from_quote.v1",
+                "Invoice from approved quote",
+                mode="mutation",
+                risk="high",
+                description="Preflight + emisión desde cotización aprobada. Si faltan datos devuelve preguntas y no emite; si está lista respeta dry_run, aprobación, idempotencia y compuerta fiscal.",
+                keywords=["contifico", "invoice", "quote", "cotizacion", "facturar", "factura", "aprobada", "chatgpt", "ralfi"],
+                parameters_schema=_schema(
+                    {
+                        "quote_ref": {"type": "string", "description": "quote_id, número visible o referencia de la cotización aprobada."},
+                        "entity_id": _ENTITY_PROP,
+                        "bodega_id": {"type": "string"},
+                        "allow_pre_purchase": {"type": "boolean", "default": False},
+                        "line_mappings": {"type": "array", "items": {"type": "object"}},
+                        **_MUTATION_CONTROL_PROPS,
+                    },
+                    ["quote_ref"],
+                ),
+            ),
+            quote_invoice.invoice_from_quote,
+        ),
+        (
+            _manifest(
                 "contifico.journal.create.v1",
                 "Create manual journal entry",
                 mode="mutation",
@@ -629,23 +677,9 @@ def register_contifico_capabilities() -> None:
             statements.parse_pacifico_statement,
         ),
     ]
+    context_handlers = {_customer_create_handler, _invoice_draft_handler, _invoice_create_handler}
     for manifest, handler in specs:
-        if handler in (
-            bill.connection_status,
-            bill.customer_search,
-            bill.customer_get,
-            bill.item_search,
-            bill.invoice_get,
-            bill.invoice_status,
-            bill.payment_query,
-            acct.accounting_entities_status,
-            ops.contifico_operations_status,
-            ops.warehouses_list,
-            ops.bank_accounts_list,
-            ops.product_stock,
-            ops.reconcile_bank_rows,
-            statements.list_pacifico_statements,
-        ):
-            register_capability(manifest, _wrap(handler))
-        else:
+        if handler in context_handlers:
             register_capability(manifest, handler)
+        else:
+            register_capability(manifest, _wrap(handler))
