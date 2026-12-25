@@ -10,11 +10,13 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import mimetypes
 import os
 import re
 import shutil
+import socket
 import subprocess
 import time
 import urllib.parse
@@ -233,6 +235,38 @@ def _is_path_allowed(path: Path) -> bool:
         except Exception:
             continue
     return False
+
+
+def _validate_public_source_url(url: str) -> tuple[bool, str]:
+    """SSRF guard for source_url ingestion: HTTPS + public DNS result only."""
+    parsed = urllib.parse.urlparse((url or "").strip())
+    if parsed.scheme != "https" or not parsed.hostname:
+        return False, "only_https_source_url_allowed"
+    host = parsed.hostname.lower().rstrip(".")
+    if host in {"localhost", "localhost.localdomain"} or host.endswith(".local") or host.endswith(".internal"):
+        return False, "source_url_host_not_allowed"
+    try:
+        infos = socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM)
+    except Exception:
+        return False, "source_url_dns_resolution_failed"
+    if not infos:
+        return False, "source_url_dns_resolution_failed"
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(info[4][0])
+        except Exception:
+            return False, "source_url_invalid_address"
+        if not ip.is_global:
+            return False, "source_url_private_or_reserved_address_blocked"
+    return True, ""
+
+
+class _SafeHttpsRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        ok, err = _validate_public_source_url(newurl)
+        if not ok:
+            raise ValueError(err)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 # ---------------------------------------------------------------------------
@@ -604,12 +638,14 @@ def register_artifact(
         storage_path = blob
 
     elif source_url:
+        safe_url, url_err = _validate_public_source_url(source_url)
+        if not safe_url:
+            return {"ok": False, "error": url_err}
         parsed = urllib.parse.urlparse(source_url.strip())
-        if parsed.scheme != "https" or not parsed.hostname:
-            return {"ok": False, "error": "only_https_source_url_allowed"}
         req = urllib.request.Request(source_url.strip(), method="GET")
         try:
-            with urllib.request.urlopen(req, timeout=30.0) as resp:
+            opener = urllib.request.build_opener(_SafeHttpsRedirectHandler())
+            with opener.open(req, timeout=30.0) as resp:
                 raw = resp.read(MAX_REGISTER_BYTES + 1)
                 if len(raw) > MAX_REGISTER_BYTES:
                     return {"ok": False, "error": "remote_file_exceeds_max_size"}
@@ -1093,6 +1129,18 @@ def resolve_file_for_http_delivery(
         )
         if not ver.get("ok"):
             return {"ok": False, "status": 401, "error": ver.get("error", "invalid_token")}
+        claims = ver.get("claims") or {}
+        if claims.get("act") == "share":
+            sid = str(claims.get("sid") or "")
+            share = get_share_doc(sid) if sid else None
+            if not share:
+                return {"ok": False, "status": 401, "error": "invalid_share_token"}
+            if share.get("revoked"):
+                return {"ok": False, "status": 403, "error": "share_revoked"}
+            if int(share.get("expires_epoch") or 0) < int(time.time()):
+                return {"ok": False, "status": 401, "error": "share_expired"}
+            if share.get("artifact_id") != doc["artifact_id"]:
+                return {"ok": False, "status": 403, "error": "share_scope_mismatch"}
     elif has_authenticated_session:
         if session_tenant_id and doc_tenant != session_tenant_id:
             return {"ok": False, "status": 403, "error": "tenant_forbidden"}

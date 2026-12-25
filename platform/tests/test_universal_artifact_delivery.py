@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import time
+import urllib.parse
 from pathlib import Path
 
 import pytest
@@ -163,6 +164,21 @@ def test_share_link_revocation(isolated_artifact_store: Path):
     rev = ua.revoke_share(share_id=shr["share_id"], tenant_id="innerchispa", revoked_by="test")
     assert rev["ok"] is True and rev["revoked"] is True
     assert ua.get_share_doc(shr["share_id"])["revoked"] is True
+    token = urllib.parse.parse_qs(urllib.parse.urlparse(shr["share_url"]).query).get("st", [""])[0]
+    direct = ua.resolve_file_for_http_delivery(artifact_id=res["artifact_id"], signed_token=token, action="share")
+    assert direct["ok"] is False and direct["status"] == 403 and direct["error"] == "share_revoked"
+
+
+def test_source_url_ssrf_guard(isolated_artifact_store: Path):
+    for url in (
+        "http://127.0.0.1/secret",
+        "https://127.0.0.1/secret",
+        "https://localhost/secret",
+        "https://[::1]/secret",
+        "https://169.254.169.254/latest/meta-data/",
+    ):
+        res = ua.register_artifact(source_url=url, original_filename="x.pdf", tenant_id="innerchispa")
+        assert res["ok"] is False, url
 
 
 def test_incident_1c0a3cba1876bf62560eb370_media_get_result_unified(isolated_artifact_store: Path):
