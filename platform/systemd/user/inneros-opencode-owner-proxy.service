@@ -1,0 +1,23 @@
+# /home/rlopez/.config/systemd/user/inneros-opencode-owner-proxy.service
+[Unit]
+Description=InnerOS Development Studio gateway (OpenCode behind InnerOS SSO; LAN/Tailscale :8788)
+After=network-online.target inneros-opencode-intel.service
+Wants=inneros-opencode-intel.service
+
+[Service]
+Type=simple
+Environment=PYTHONPATH=/home/rlopez/inneros/inneros_core/platform
+Environment=INNEROS_OPENCODE_UPSTREAM=http://127.0.0.1:8787
+Environment=INNEROS_OPENCODE_PROXY_BIND=192.168.1.4,100.94.99.12,127.0.0.1
+Environment=INNEROS_OPENCODE_PROXY_PORT=8788
+Environment=INNEROS_DEVSTUDIO_ALLOWED_ROLES=admin,tech
+Environment=INNEROS_DEVSTUDIO_OWNER_USERS=rlopez
+Environment=INNEROS_DEVSTUDIO_COOKIE_SECURE=auto
+Environment=INNEROS_DEVSTUDIO_SESSION_MAX_AGE_SEC=43200
+ExecStart=/home/rlopez/inneros/inneros_core/platform/venv/bin/python3 /home/rlopez/inneros/inneros_core/platform/scripts/inneros_opencode_owner_proxy.py
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target

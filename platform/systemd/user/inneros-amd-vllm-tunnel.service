@@ -1,0 +1,10 @@
+[Unit]
+Description=InnerOS private Intel to AMD vLLM tunnel
+After=network-online.target
+[Service]
+Type=simple
+ExecStart=/usr/bin/ssh -NT -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -L 127.0.0.1:18000:127.0.0.1:8000 ralfiia-amd
+Restart=always
+RestartSec=5
+[Install]
+WantedBy=default.target
