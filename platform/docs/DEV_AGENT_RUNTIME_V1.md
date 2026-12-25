@@ -61,6 +61,17 @@ Repositorios permitidos inicialmente:
 - `Rafa-Innerchispa/inneros-local-studio` → CreatorCore Studio
 - `Rafa-Innerchispa/innerops-agentic-platform` → InnerOS Platform
 
+## Capacidad MCP: `studio.dev_agent.v1`
+
+El runtime también está expuesto en el gateway de capacidades MCP:
+
+- `action=list`: lista tareas recientes (`limit`, `status`).
+- `action=get`: detalle con estado, herramientas, diff, archivos y evidencia de pruebas.
+- `action=create`: crea una tarea persistente en un worktree aislado (`prompt`, `repo`, `title`).
+- `action=approve|reject|retry|cancel`: gobierno de la tarea; exige `owner_approved=true`.
+- No se abre un segundo worker: el proxy DevStudio sigue siendo el único ejecutor de OpenCode/Qwen; MCP enqueue/lee/gobierna la misma base SQLite (WAL + `busy_timeout`).
+- El gateway `ralfia-mcp.service` y los perfiles `chatgpt_compact` / `ide_ops` se reiniciaron para cargar la capacidad.
+
 ## Endurecimiento del arranque de Qwen (vLLM)
 
 - `studio/gpu_manager.py`: `ensure_vllm_healthy()` y `_amd_vllm_control("start")` detectan contenedor ausente, lo recrean desde el compose versionado con la imagen ROCm/vLLM validada y esperan `/v1/models` real (hasta 480 s configurables).
@@ -77,10 +88,11 @@ Repositorios permitidos inicialmente:
 5. **Tarea en Platform:** `dev_c34efb93f2c2`, rama `local-agent/devstudio-dev_c34efb93f2c2`; creó `docs/DEV_AGENT_PLATFORM_SMOKE.md`; `diff_check=ok`; quedó en `review` para revisión humana.
 6. **Cancelación dura:** `dev_4c0475d108c8` creada y cancelada de inmediato; tras esperar al worker siguió `cancelled` (sin resurrección).
 7. **UI pública:** `https://devstudio.pcdoctor.ai/panel` respondió 200 con SSO; sin errores de consola; panel de tarea, rama, worktree, diff y evidencia visibles. Captura: `outputs/evidence/devstudio_agent_runtime_ui.png`.
+8. **Ciclo MCP completo:** `capability_search("dev_agent")` encontró `studio.dev_agent.v1`; `capability_invoke` creó la tarea `dev_12de13ec6abe`, el worker la llevó por `planning → editing → review`, produjo `docs/MCP_DEV_AGENT_SMOKE.md` con `diff_check=ok`, y `approve` con `owner_approved=true` la dejó `finished`.
+9. **Tests:** `platform/tests/test_capability_gateway_studio_creatorcore.py`: `7 passed in 1.22s`.
 
 ## Pendientes explícitos
 
-- Exponer este runtime también como capacidad MCP para que ChatGPT pueda crear/consultar/aprobar tareas de desarrollo sin pasar por la UI.
 - Completar la producción IS01 de 5–6 minutos (9 clips restantes + guion aprobado + narración completa + export final); no se declara terminada.
 - Validar en vivo el flujo de ChatGPT sobre video y registrar mejoras concretas.
 - Evaluar `reject` desde UI en una tarea real (el endpoint existe; la cancelación y aprobación ya se validaron).
