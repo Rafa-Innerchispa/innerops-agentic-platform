@@ -55,10 +55,29 @@ def _synthetic_canary_no_credit_spend(db, task_id: str) -> bool:
     return str(payload.get("execution_mode") or "").strip().upper() == "SYNTHETIC_CANARY"
 
 
+def _minimal_paid_canary_allowance_exempt(db, task_id: str) -> bool:
+    """Owner-authorized one-line LLM cert must not consume repair-agent daily slots."""
+    tid = (task_id or "").strip()
+    if not tid:
+        return False
+    task = db[TASKS].find_one(
+        {"task_id": tid},
+        {"payload": 1, "owner_authorization_channel": 1, "from_agent": 1},
+    ) or {}
+    if str(task.get("from_agent") or "") == "ops_minimal_paid_canary":
+        return True
+    if str(task.get("owner_authorization_channel") or "") == "minimal_paid_canary":
+        return True
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    return payload.get("minimal_paid_canary") is True
+
+
 def _reserve_provider_allowance(db, provider: str, *, task_id: str = "") -> bool:
     if provider not in {"cursor", "codex", "antigravity", "gemini"}:
         return True
     if _synthetic_canary_no_credit_spend(db, task_id):
+        return True
+    if _minimal_paid_canary_allowance_exempt(db, task_id):
         return True
     from inneros_core_runtime.external_repair_agent import _credit_config
     cfg = _credit_config()
