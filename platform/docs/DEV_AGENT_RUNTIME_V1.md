@@ -90,9 +90,9 @@ El runtime también está expuesto en el gateway de capacidades MCP:
 7. **UI pública:** `https://devstudio.pcdoctor.ai/panel` respondió 200 con SSO; sin errores de consola; panel de tarea, rama, worktree, diff y evidencia visibles. Captura: `outputs/evidence/devstudio_agent_runtime_ui.png`.
 8. **Ciclo MCP completo:** `capability_search("dev_agent")` encontró `studio.dev_agent.v1`; `capability_invoke` creó la tarea `dev_12de13ec6abe`, el worker la llevó por `planning → editing → review`, produjo `docs/MCP_DEV_AGENT_SMOKE.md` con `diff_check=ok`, y `approve` con `owner_approved=true` la dejó `finished`.
 9. **Tests:** `platform/tests/test_capability_gateway_studio_creatorcore.py`: `7 passed in 1.22s`.
+10. **Rechazo real desde la UI pública:** tarea `dev_79d4a4994ef1` (Qwen local, sin créditos externos); el worker respondió `RECHAZO_OK` y quedó `review`; se pulsó **Rechazar** en `https://devstudio.pcdoctor.ai/panel` y la tarea quedó `rejected` con evento `rejected` y `rejected_at=2026-12-25T20:25:08.465445+00:00`. Sin errores de consola. Captura: `outputs/evidence/devstudio_reject_ui.png`.
 
 ## Pendientes explícitos
 
 - Completar la producción IS01 de 5–6 minutos (9 clips restantes + guion aprobado + narración completa + export final); no se declara terminada.
 - Validar en vivo el flujo de ChatGPT sobre video y registrar mejoras concretas.
-- Evaluar `reject` desde UI en una tarea real (el endpoint existe; la cancelación y aprobación ya se validaron).
