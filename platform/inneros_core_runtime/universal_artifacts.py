@@ -305,6 +305,13 @@ def _save_json_store(path: Path, data: dict[str, Any]) -> None:
     tmp.replace(path)
 
 
+def _replica_target() -> str:
+    target = os.getenv("INNEROS_ARTIFACT_REPLICA_SSH", "").strip()
+    if not target and socket.gethostname().strip().lower() in {"ralfiia-amd"}:
+        target = "rlopez@192.168.1.4"
+    return target
+
+
 def _replicate_blob_if_needed(path: Path) -> dict[str, Any]:
     """Replicate a blob created on AMD to the Intel delivery host.
 
@@ -313,9 +320,7 @@ def _replicate_blob_if_needed(path: Path) -> dict[str, Any]:
     performed there must land the blob at the same absolute path on Intel
     before the signed URL is returned.
     """
-    target = os.getenv("INNEROS_ARTIFACT_REPLICA_SSH", "").strip()
-    if not target and socket.gethostname().strip().lower() in {"ralfiia-amd"}:
-        target = "rlopez@192.168.1.4"
+    target = _replica_target()
     if not target:
         return {"ok": True, "skipped": True}
     try:
@@ -337,6 +342,37 @@ def _replicate_blob_if_needed(path: Path) -> dict[str, Any]:
         return {"ok": False, "error": f"replica_exception:{type(exc).__name__}"}
 
 
+def _sync_registry_doc_to_delivery_host(store_path: Path, doc: dict[str, Any]) -> dict[str, Any]:
+    """Merge a registry/share document into Intel's JSON store (Studio reads it)."""
+    target = _replica_target()
+    if not target:
+        return {"ok": True, "skipped": True}
+    payload = base64.b64encode(json.dumps(doc, ensure_ascii=False).encode("utf-8")).decode("ascii")
+    remote_code = (
+        "import base64,json,os,sys\n"
+        f"p={str(store_path)!r}\n"
+        "d=json.load(open(p,encoding='utf-8')) if os.path.exists(p) else {}\n"
+        "x=json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))\n"
+        "k=x.get('artifact_id') or x.get('share_id')\n"
+        "d[k]=x\n"
+        "os.makedirs(os.path.dirname(p),exist_ok=True)\n"
+        "t=p+'.tmp'\n"
+        "json.dump(d,open(t,'w',encoding='utf-8'),ensure_ascii=False,indent=2)\n"
+        "os.replace(t,p)\n"
+    )
+    try:
+        proc = subprocess.run(
+            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=4", target,
+             "python3 -c " + shlex.quote(remote_code) + " " + shlex.quote(payload)],
+            capture_output=True, text=True, timeout=25, check=False,
+        )
+        if proc.returncode != 0:
+            return {"ok": False, "error": "registry_replica_failed", "stderr": (proc.stderr or "")[:200]}
+        return {"ok": True, "target": target}
+    except Exception as exc:
+        return {"ok": False, "error": f"registry_replica_exception:{type(exc).__name__}"}
+
+
 def _save_artifact_doc(doc: dict[str, Any]) -> None:
     aid = doc["artifact_id"]
     store = _load_json_store(ARTIFACT_INDEX_FILE)
@@ -350,6 +386,7 @@ def _save_artifact_doc(doc: dict[str, Any]) -> None:
             db["inneros_artifacts"].update_one({"artifact_id": aid}, {"$set": clean}, upsert=True)
         except Exception:
             pass
+    _sync_registry_doc_to_delivery_host(ARTIFACT_INDEX_FILE, doc)
 
 
 def _get_artifact_doc(artifact_id: str) -> dict[str, Any] | None:
@@ -432,6 +469,7 @@ def _save_share_doc(share: dict[str, Any]) -> None:
             db["inneros_artifact_shares"].update_one({"share_id": sid}, {"$set": clean}, upsert=True)
         except Exception:
             pass
+    _sync_registry_doc_to_delivery_host(ARTIFACT_SHARES_FILE, share)
 
 
 def get_share_doc(share_id: str) -> dict[str, Any] | None:
