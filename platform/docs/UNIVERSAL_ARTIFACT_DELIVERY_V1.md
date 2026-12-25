@@ -32,6 +32,18 @@ Pero el gateway MCP no las registraba (`capability_gateway.py` no llamaba a `reg
 - `c6dc27e` enviado a `main` de `inneros-local-studio`.
 - `main` de `innerops-agentic-platform`: `9e4e4db` (y commits previos `4d16f57`, `c409d73` de otros agentes respetados).
 
+### Cross-node AMD (gateway que usa ChatGPT)
+
+`mcp-chatgpt.creatorcore.ai` enruta al perfil `chatgpt_compact` en AMD 1.5 (`:8112`), no al gateway de Intel. Se detectó y corrigió:
+
+- AMD no tenía los blobs ni el registro JSON de Intel; `artifacts.download.v1`/`preview.v1` fallaban con `artifact_file_missing_on_storage`.
+- La firma de tokens usaba una clave distinta en AMD (`invalid_signature` en Intel).
+- Se añadió replicación automática AMD→Intel de blobs y de documentos de registro/share antes de devolver URLs firmadas.
+- `download_artifact_url()` y `preview_artifact_url()` ya no exigen que el blob exista en el nodo del gateway; la existencia se valida en el host de entrega.
+- Se configuró `INNEROS_ARTIFACT_SIGNING_SECRET` compartido en Intel Studio/MCP y AMD MCP (valor no versionado) y se reiniciaron ambos gateways/perfiles.
+- Verificación AMD real: `media.get_result.v1`, `artifacts.get.v1`, `artifacts.download.v1`, `artifacts.preview.v1` OK; PDF registrado desde AMD (`art_f9634b2a904146f3`) descargó 200 desde Intel; share creado en AMD dio 200 y tras revocarlo dio 403.
+- Commits: `2fdcbe1`, `325f964`, `0e59347`.
+
 ## Capacidades MCP disponibles
 
 - `artifacts.register.v1`
