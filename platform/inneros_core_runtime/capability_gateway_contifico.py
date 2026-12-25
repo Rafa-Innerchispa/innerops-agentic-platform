@@ -11,6 +11,42 @@ from inneros_core_runtime import contifico_operations as ops
 from inneros_core_runtime import contifico_statement_bridge as statements
 
 
+def _schema(properties: dict[str, Any], required: list[str] | None = None) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": required or [],
+        "additionalProperties": False,
+    }
+
+
+_ENTITY_PROP = {"type": "string", "default": "pcdoctor", "description": "Entidad Contifico: pcdoctor, domotika o innerchispa."}
+_MUTATION_CONTROL_PROPS = {
+    "dry_run": {"type": "boolean", "default": True, "description": "true = solo vista previa; false = escritura real."},
+    "owner_approved": {"type": "boolean", "default": False},
+    "approved_by": {"type": "string", "description": "Actor que aprueba la escritura real."},
+    "idempotency_key": {"type": "string", "description": "Clave única obligatoria para escrituras reales."},
+    "entity_id": _ENTITY_PROP,
+}
+_SALE_LINE_SCHEMA = {
+    "type": "array",
+    "minItems": 1,
+    "description": "Líneas a facturar. producto_id/precio/porcentaje_iva deben salir del catálogo real; costo_unitario es obligatorio solo si falta stock y allow_pre_purchase=true.",
+    "items": {
+        "type": "object",
+        "properties": {
+            "producto_id": {"type": "string", "description": "ID de producto en Contifico (obtener con contifico.item.search.v1)."},
+            "cantidad": {"type": "number", "exclusiveMinimum": 0},
+            "precio": {"type": "number", "minimum": 0, "description": "Precio unitario de venta."},
+            "porcentaje_iva": {"type": "integer", "minimum": 0, "maximum": 100, "description": "Tarifa de IVA confirmada por línea (ej. 0, 5, 8, 12, 15)."},
+            "descripcion": {"type": "string"},
+            "costo_unitario": {"type": "number", "minimum": 0, "description": "Costo de compra explícito para provisión de stock; nunca se inventa."},
+        },
+        "required": ["producto_id", "cantidad", "precio", "porcentaje_iva"],
+    },
+}
+
+
 def _wrap(fn: Callable[..., dict[str, Any]]) -> Callable[[Dict[str, Any], Dict[str, Any]], Dict[str, Any]]:
     def handler(parameters: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
         _ = context
@@ -58,6 +94,7 @@ def _manifest(
     risk: str,
     description: str,
     keywords: list[str],
+    parameters_schema: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     return {
         "capability_id": capability_id,
@@ -68,6 +105,7 @@ def _manifest(
         "mode": mode,
         "description": description,
         "keywords": keywords,
+        "parameters_schema": parameters_schema or _schema({}),
         "required_scopes": ["ralfia:read"] if mode == "read_only" else ["ralfia:write"],
     }
 
@@ -94,6 +132,17 @@ def register_contifico_capabilities() -> None:
                 risk="low",
                 description="Search persona by cédula, RUC, email or name.",
                 keywords=["contifico", "customer", "persona", "search"],
+                parameters_schema=_schema(
+                    {
+                        "query": {"type": "string"},
+                        "cedula": {"type": "string"},
+                        "ruc": {"type": "string"},
+                        "email": {"type": "string"},
+                        "max_pages": {"type": "integer", "default": 40},
+                        "page_size": {"type": "integer", "default": 50},
+                        "entity_id": _ENTITY_PROP,
+                    }
+                ),
             ),
             bill.customer_search,
         ),
@@ -105,6 +154,13 @@ def register_contifico_capabilities() -> None:
                 risk="low",
                 description="Fetch persona by persona_id.",
                 keywords=["contifico", "customer", "get"],
+                parameters_schema=_schema(
+                    {
+                        "persona_id": {"type": "string"},
+                        "entity_id": _ENTITY_PROP,
+                    },
+                    ["persona_id"],
+                ),
             ),
             bill.customer_get,
         ),
@@ -116,6 +172,21 @@ def register_contifico_capabilities() -> None:
                 risk="medium",
                 description="Create persona with duplicate guard.",
                 keywords=["contifico", "customer", "create"],
+                parameters_schema=_schema(
+                    {
+                        "razon_social": {"type": "string"},
+                        "ruc": {"type": "string"},
+                        "cedula": {"type": "string"},
+                        "email": {"type": "string", "description": "Obligatorio en Contifico v2."},
+                        "direccion": {"type": "string"},
+                        "telefonos": {"type": "string"},
+                        "tipo": {"type": "string", "enum": ["N", "J", "I", "P"]},
+                        "es_proveedor": {"type": "boolean"},
+                        "allow_duplicate": {"type": "boolean", "default": False},
+                        "entity_id": _ENTITY_PROP,
+                    },
+                    ["razon_social", "email"],
+                ),
             ),
             _customer_create_handler,
         ),
@@ -127,6 +198,13 @@ def register_contifico_capabilities() -> None:
                 risk="low",
                 description="Search local catalog and live product API.",
                 keywords=["contifico", "product", "item", "service"],
+                parameters_schema=_schema(
+                    {
+                        "query": {"type": "string"},
+                        "limit": {"type": "integer", "default": 20},
+                        "entity_id": _ENTITY_PROP,
+                    }
+                ),
             ),
             bill.item_search,
         ),
@@ -138,6 +216,17 @@ def register_contifico_capabilities() -> None:
                 risk="medium",
                 description="Create COT cotización borrador (electronico=false).",
                 keywords=["contifico", "draft", "cot", "prefactura"],
+                parameters_schema=_schema(
+                    {
+                        "persona_id": {"type": "string"},
+                        "lines": _SALE_LINE_SCHEMA,
+                        "descripcion": {"type": "string"},
+                        "dry_run": {"type": "boolean", "default": False},
+                        "idempotency_key": {"type": "string"},
+                        "entity_id": _ENTITY_PROP,
+                    },
+                    ["persona_id", "lines"],
+                ),
             ),
             _invoice_draft_handler,
         ),
@@ -149,6 +238,18 @@ def register_contifico_capabilities() -> None:
                 risk="high",
                 description="FAC emit — requires owner approval and CONTIFICO_FISCAL_EMIT_ENABLED.",
                 keywords=["contifico", "invoice", "fac", "fiscal"],
+                parameters_schema=_schema(
+                    {
+                        "persona_id": {"type": "string", "description": "ID de cliente en Contifico."},
+                        "lines": _SALE_LINE_SCHEMA,
+                        "owner_approved": {"type": "boolean"},
+                        "approved_by": {"type": "string"},
+                        "idempotency_key": {"type": "string"},
+                        "dry_run": {"type": "boolean", "default": False},
+                        "entity_id": _ENTITY_PROP,
+                    },
+                    ["persona_id", "lines", "owner_approved", "approved_by"],
+                ),
             ),
             _invoice_create_handler,
         ),
@@ -215,6 +316,7 @@ def register_contifico_capabilities() -> None:
                 risk="low",
                 description="Read-only summary: warehouses and bank accounts for the selected entity.",
                 keywords=["contifico", "operations", "warehouses", "bank"],
+                parameters_schema=_schema({"entity_id": _ENTITY_PROP}),
             ),
             ops.contifico_operations_status,
         ),
@@ -226,6 +328,7 @@ def register_contifico_capabilities() -> None:
                 risk="low",
                 description="List bodegas available for inventory movements.",
                 keywords=["contifico", "warehouse", "bodega", "inventory"],
+                parameters_schema=_schema({"entity_id": _ENTITY_PROP}),
             ),
             ops.warehouses_list,
         ),
@@ -237,6 +340,7 @@ def register_contifico_capabilities() -> None:
                 risk="low",
                 description="List bank accounts for payments/reconciliation.",
                 keywords=["contifico", "bank", "account", "reconciliation"],
+                parameters_schema=_schema({"entity_id": _ENTITY_PROP}),
             ),
             ops.bank_accounts_list,
         ),
@@ -248,6 +352,13 @@ def register_contifico_capabilities() -> None:
                 risk="low",
                 description="Stock breakdown for a product across warehouses.",
                 keywords=["contifico", "stock", "inventory", "product"],
+                parameters_schema=_schema(
+                    {
+                        "product_id": {"type": "string", "description": "ID de producto en Contifico."},
+                        "entity_id": _ENTITY_PROP,
+                    },
+                    ["product_id"],
+                ),
             ),
             ops.product_stock,
         ),
@@ -259,6 +370,34 @@ def register_contifico_capabilities() -> None:
                 risk="high",
                 description="Create ING/EGR/TRA inventory movement. Preview by default; real write requires approval + idempotency.",
                 keywords=["contifico", "inventory", "movement", "ingreso", "egreso", "traslado"],
+                parameters_schema=_schema(
+                    {
+                        "tipo": {"type": "string", "enum": ["ING", "EGR", "TRA"]},
+                        "fecha": {"type": "string", "description": "DD/MM/YYYY o YYYY-MM-DD; por defecto hoy."},
+                        "bodega_id": {"type": "string", "description": "ID de bodega; usar contifico.warehouse.list.v1."},
+                        "descripcion": {"type": "string"},
+                        "detalles": {
+                            "type": "array",
+                            "minItems": 1,
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "producto_id": {"type": "string"},
+                                    "cantidad": {"type": "number", "exclusiveMinimum": 0},
+                                    "precio": {"type": "number", "minimum": 0, "description": "Obligatorio para ING."},
+                                    "serie": {"type": "string"},
+                                },
+                                "required": ["producto_id", "cantidad"],
+                            },
+                        },
+                        "codigo": {"type": "string"},
+                        "pos": {"type": "string"},
+                        "bodega_destino_id": {"type": "string", "description": "Obligatorio para TRA."},
+                        "generar_asiento": {"type": "boolean", "default": False},
+                        **_MUTATION_CONTROL_PROPS,
+                    },
+                    ["tipo", "bodega_id", "descripcion", "detalles"],
+                ),
             ),
             ops.inventory_movement_create,
         ),
@@ -270,6 +409,16 @@ def register_contifico_capabilities() -> None:
                 risk="high",
                 description="Check stock and create a provisional ING for shortfalls with explicit cost. Permite facturar antes de la compra. Preview by default.",
                 keywords=["contifico", "stock", "prepurchase", "invoice", "inventario", "facturar antes", "antes de compra", "precompra", "compras"],
+                parameters_schema=_schema(
+                    {
+                        "lines": _SALE_LINE_SCHEMA,
+                        "bodega_id": {"type": "string", "description": "Bodega destino; por defecto Bodega Principal."},
+                        "fecha": {"type": "string"},
+                        "descripcion": {"type": "string"},
+                        **_MUTATION_CONTROL_PROPS,
+                    },
+                    ["lines"],
+                ),
             ),
             ops.ensure_stock_for_lines,
         ),
@@ -281,6 +430,37 @@ def register_contifico_capabilities() -> None:
                 risk="high",
                 description="Register a supplier FAC/LQC/etc. (tipo_registro=PRO) in Contifico v2. Preview by default.",
                 keywords=["contifico", "purchase", "supplier", "compra", "proveedor", "factura"],
+                parameters_schema=_schema(
+                    {
+                        "persona_id": {"type": "string", "description": "ID de proveedor en Contifico."},
+                        "documento": {"type": "string", "description": "Número de factura/documento del proveedor."},
+                        "lines": {
+                            "type": "array",
+                            "minItems": 1,
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "producto_id": {"type": "string"},
+                                    "cantidad": {"type": "number", "exclusiveMinimum": 0},
+                                    "precio": {"type": "number", "minimum": 0},
+                                    "porcentaje_iva": {"type": "integer", "minimum": 0, "maximum": 100},
+                                    "descripcion": {"type": "string"},
+                                },
+                                "required": ["producto_id", "cantidad", "precio", "porcentaje_iva"],
+                            },
+                        },
+                        "fecha_emision": {"type": "string"},
+                        "autorizacion": {"type": "string"},
+                        "descripcion": {"type": "string"},
+                        "referencia": {"type": "string"},
+                        "tipo_documento": {"type": "string", "enum": sorted(ops.ALLOWED_DOCUMENT_TYPES)},
+                        "estado": {"type": "string", "default": "P"},
+                        "electronico": {"type": "boolean", "default": False},
+                        "documento_relacionado_id": {"type": "string"},
+                        **_MUTATION_CONTROL_PROPS,
+                    },
+                    ["persona_id", "documento", "lines"],
+                ),
             ),
             ops.purchase_document_create,
         ),
@@ -292,6 +472,24 @@ def register_contifico_capabilities() -> None:
                 risk="high",
                 description="Record the supplier document for a provisional purchase and report cost differences. Completar compra pendiente y diferencia de costo.",
                 keywords=["contifico", "purchase", "pending", "reconcile", "compra", "completar compra", "diferencia costo", "proveedor"],
+                parameters_schema=_schema(
+                    {
+                        "pending_purchase_id": {"type": "string", "description": "ID devuelto por contifico.inventory.ensure_stock.v1."},
+                        "idempotency_key": {"type": "string", "description": "Clave de la compra pendiente si no se envía pending_purchase_id."},
+                        "persona_id": {"type": "string"},
+                        "documento": {"type": "string"},
+                        "fecha_emision": {"type": "string"},
+                        "autorizacion": {"type": "string"},
+                        "descripcion": {"type": "string"},
+                        "referencia": {"type": "string"},
+                        "lines": _SALE_LINE_SCHEMA,
+                        "dry_run": _MUTATION_CONTROL_PROPS["dry_run"],
+                        "owner_approved": _MUTATION_CONTROL_PROPS["owner_approved"],
+                        "approved_by": _MUTATION_CONTROL_PROPS["approved_by"],
+                        "entity_id": _ENTITY_PROP,
+                    },
+                    ["persona_id", "documento"],
+                ),
             ),
             ops.pending_purchase_complete,
         ),
@@ -303,6 +501,17 @@ def register_contifico_capabilities() -> None:
                 risk="high",
                 description="Stock preflight + optional provisional ING + customer invoice. Facturar antes de la compra. Preview by default; fiscal gates apply.",
                 keywords=["contifico", "invoice", "prepurchase", "stock", "facturar", "facturar antes", "antes de compra", "precompra", "compra", "proveedor"],
+                parameters_schema=_schema(
+                    {
+                        "persona_id": {"type": "string", "description": "ID de cliente en Contifico; obtener con contifico.customer.search.v1 o crear con contifico.customer.create.v1."},
+                        "lines": _SALE_LINE_SCHEMA,
+                        "allow_pre_purchase": {"type": "boolean", "default": False, "description": "Si hay faltante de stock, autoriza provisión provisional usando costo_unitario explícito."},
+                        "bodega_id": {"type": "string", "description": "Bodega de venta; por defecto Bodega Principal."},
+                        "descripcion": {"type": "string"},
+                        **_MUTATION_CONTROL_PROPS,
+                    },
+                    ["persona_id", "lines"],
+                ),
             ),
             ops.invoice_with_pre_purchase,
         ),
@@ -314,6 +523,21 @@ def register_contifico_capabilities() -> None:
                 risk="high",
                 description="POST cobro on an existing customer document. Preview by default; approval + idempotency required.",
                 keywords=["contifico", "payment", "cobro", "pago", "collection"],
+                parameters_schema=_schema(
+                    {
+                        "document_id": {"type": "string", "description": "ID interno de la factura/documento de cliente."},
+                        "forma_cobro": {"type": "string", "enum": sorted(ops.ALLOWED_PAYMENT_FORMS)},
+                        "monto": {"type": "number", "exclusiveMinimum": 0},
+                        "fecha": {"type": "string"},
+                        "tipo_ping": {"type": "string", "description": "Obligatorio si forma_cobro=TC."},
+                        "numero_cheque": {"type": "string"},
+                        "cuenta_bancaria_id": {"type": "string", "description": "ID de cuenta bancaria; usar contifico.bank.accounts.list.v1."},
+                        "numero_comprobante": {"type": "string"},
+                        "lote": {"type": "string"},
+                        **_MUTATION_CONTROL_PROPS,
+                    },
+                    ["document_id", "forma_cobro", "monto"],
+                ),
             ),
             ops.payment_create,
         ),
@@ -325,6 +549,31 @@ def register_contifico_capabilities() -> None:
                 risk="high",
                 description="Create a balanced accounting journal entry. Asiento contable manual. Preview by default; approval + idempotency required.",
                 keywords=["contifico", "journal", "asiento", "asiento contable", "accounting", "contabilidad"],
+                parameters_schema=_schema(
+                    {
+                        "fecha": {"type": "string"},
+                        "glosa": {"type": "string"},
+                        "detalles": {
+                            "type": "array",
+                            "minItems": 2,
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "cuenta_id": {"type": "string"},
+                                    "centro_costo_id": {"type": "string"},
+                                    "tipo": {"type": "string", "enum": ["D", "H"]},
+                                    "valor": {"type": "number", "exclusiveMinimum": 0},
+                                },
+                                "required": ["cuenta_id", "tipo", "valor"],
+                            },
+                        },
+                        "pos_token": {"type": "string"},
+                        "gasto_no_deducible": {"type": "boolean", "default": False},
+                        "prefijo": {"type": "string", "default": "ASI"},
+                        **_MUTATION_CONTROL_PROPS,
+                    },
+                    ["glosa", "detalles"],
+                ),
             ),
             ops.journal_entry_create,
         ),
@@ -336,6 +585,15 @@ def register_contifico_capabilities() -> None:
                 risk="low",
                 description="Deterministic amount/date/reference matching with ambiguity reporting; no writes. Conciliación bancaria.",
                 keywords=["contifico", "bank", "reconciliation", "conciliacion", "conciliación bancaria", "banco", "pagos", "depositos"],
+                parameters_schema=_schema(
+                    {
+                        "statement_rows": {"type": "array", "items": {"type": "object"}, "description": "Filas del estado de cuenta normalizadas o salida OCR."},
+                        "system_rows": {"type": "array", "items": {"type": "object"}, "description": "Movimientos/transacciones de Contifico."},
+                        "date_window_days": {"type": "integer", "default": 3},
+                        "min_score": {"type": "integer", "default": 45},
+                    },
+                    ["statement_rows", "system_rows"],
+                ),
             ),
             ops.reconcile_bank_rows,
         ),
@@ -347,6 +605,7 @@ def register_contifico_capabilities() -> None:
                 risk="low",
                 description="List local Banco del Pacifico PDF statements available for OCR reconciliation.",
                 keywords=["contifico", "banco", "pacifico", "estado", "cuenta", "pdf"],
+                parameters_schema=_schema({"limit": {"type": "integer", "default": 100}}),
             ),
             statements.list_pacifico_statements,
         ),
@@ -358,6 +617,14 @@ def register_contifico_capabilities() -> None:
                 risk="medium",
                 description="Run local OCR + candidate generation for one Pacifico PDF. Never mutates Contifico; candidates require human approval. Estado de cuenta Banco del Pacífico.",
                 keywords=["contifico", "banco", "pacifico", "pacífico", "ocr", "conciliacion", "conciliación", "estado", "estado de cuenta", "cartola"],
+                parameters_schema=_schema(
+                    {
+                        "statement_path": {"type": "string", "description": "Nombre o ruta dentro del directorio permitido de estados de cuenta."},
+                        "apply": {"type": "boolean", "default": False, "description": "Solo persiste candidatos en staging; no modifica Contifico."},
+                        "timeout_s": {"type": "integer", "default": 300},
+                    },
+                    ["statement_path"],
+                ),
             ),
             statements.parse_pacifico_statement,
         ),
