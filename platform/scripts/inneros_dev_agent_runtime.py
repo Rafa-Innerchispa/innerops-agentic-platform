@@ -180,6 +180,15 @@ class DevAgentRuntime:
     def _update(self, task_id: str, **fields: Any) -> dict[str, Any] | None:
         if not fields:
             return self._row(task_id)
+        # Cancellation is a hard gate: an in-flight worker that already loaded
+        # the old row must never resurrect a cancelled task.
+        if "status" in fields and fields["status"] != "cancelled":
+            with self._db_lock:
+                cur = self._db.execute("SELECT status FROM tasks WHERE id=?", (task_id,)).fetchone()
+            if cur is not None and str(cur["status"]) == "cancelled":
+                fields.pop("status", None)
+                if not fields:
+                    return self._row(task_id)
         for key in ("tools", "changed_files", "test_evidence", "checkpoint"):
             if key in fields:
                 fields[key + "_json"] = json.dumps(fields.pop(key), ensure_ascii=False)[:200000]
@@ -428,9 +437,15 @@ class DevAgentRuntime:
             sid, err = await self._create_session(t)
             if not sid:
                 return {"ok": False, "transient": True, "error": err or "session_create_failed"}
+            fresh = self._row(t["id"])
+            if not fresh or fresh.get("status") == "cancelled":
+                return {"ok": False, "cancelled": True, "error": "task_cancelled"}
             self._update(t["id"], session_id=sid, started_at=_now(), status="planning")
             self._event(t["id"], "session_created", {"session_id": sid})
             t = self._row(t["id"]) or t
+        fresh = self._row(t["id"])
+        if not fresh or fresh.get("status") == "cancelled":
+            return {"ok": False, "cancelled": True, "error": "task_cancelled"}
         try:
             status, body = await self._http_json("POST", f"/api/session/{sid}/prompt", {"text": self._prompt_for_agent(t)}, timeout=90)
         except Exception as exc:
@@ -514,6 +529,8 @@ class DevAgentRuntime:
             if not existing_sid and (t["status"] == "queued" or not t.get("prompt_sent")):
                 res = await self._dispatch_prompt(t)
                 if not res.get("ok"):
+                    if res.get("cancelled"):
+                        return
                     if res.get("transient"):
                         self._update(task_id, status="paused_waiting_gpu", error=res.get("error"))
                         self._event(task_id, "paused_waiting_gpu", {"error": res.get("error")})
