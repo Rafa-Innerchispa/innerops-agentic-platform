@@ -235,9 +235,12 @@ def _release_claim(db, tid: str, *, reason: str, details: dict[str, Any] | None 
             pass
 
 
-CANCEL_TERMINAL_STATUSES = frozenset(
-    {"completed", "done", "failed", "blocked", "partial", "cancelled", "canceled", "superseded", "archived"}
+# Only immutable closures — owner may still cancel failed/blocked/partial/verification.
+CANCEL_IDEMPOTENT_TERMINAL = frozenset(
+    {"completed", "done", "cancelled", "canceled", "superseded", "archived"}
 )
+# Back-compat for owner channels that treat only closed rows as non-cancellable.
+CANCEL_TERMINAL_STATUSES = CANCEL_IDEMPOTENT_TERMINAL
 _ACTIVE_CLAIM_STATUSES = frozenset({"claimed", "in_progress", "running"})
 
 
@@ -262,7 +265,7 @@ def cancel_ops_task(
         return {"ok": False, "error": "task_id_required"}
     prev = dict(known_task or {})
     prev_status = str(prev.get("status") or "").lower()
-    if prev and prev_status in CANCEL_TERMINAL_STATUSES:
+    if prev and prev_status in CANCEL_IDEMPOTENT_TERMINAL:
         return {"ok": True, "task_id": tid, "status": prev_status, "evicted": False, "already_terminal": True}
     db = mongo_store.get_db()
     now = _now()
@@ -279,7 +282,7 @@ def cancel_ops_task(
     if channel:
         set_doc["cancellation_channel"] = str(channel)[:64]
     res = db[OPS_TASKS_COL].update_one(
-        {"task_id": tid, "status": {"$nin": sorted(CANCEL_TERMINAL_STATUSES)}},
+        {"task_id": tid, "status": {"$nin": sorted(CANCEL_IDEMPOTENT_TERMINAL)}},
         {
             "$set": set_doc,
             "$unset": {
@@ -301,7 +304,7 @@ def cancel_ops_task(
         if not cur:
             return {"ok": False, "error": "task_not_found", "task_id": tid}
         cur_status = str(cur.get("status") or "").lower()
-        if cur_status in CANCEL_TERMINAL_STATUSES:
+        if cur_status in CANCEL_IDEMPOTENT_TERMINAL:
             return {"ok": True, "task_id": tid, "status": cur_status, "evicted": False, "already_terminal": True}
         return {"ok": False, "error": "cancel_conflict", "task_id": tid, "status": cur_status}
     evicted = bool(str(prev.get("claim_token") or "").strip()) or prev_status in _ACTIVE_CLAIM_STATUSES

@@ -30,6 +30,16 @@ def notify_ops_owner_authorization(
 ) -> dict[str, Any]:
     from inneros_core_runtime import ops_owner_decision_registry as decisions
 
+    tid_early = str(task.get("task_id") or "")
+    st_early = str(task.get("status") or "").lower()
+    if task.get("owner_authorized_at") and st_early.startswith("awaiting_"):
+        return {
+            "ok": True,
+            "channel": "inneros_push",
+            "skipped": "already_authorized_awaiting_claim",
+            "task_id": tid_early,
+        }
+
     decision_out = decisions.publish_decision_request(task)
     if decision_out.get("duplicate"):
         from inneros_core_runtime import owner_push_history as _inbox

@@ -62,6 +62,20 @@ def test_cancel_awaiting_task_without_claim() -> None:
     assert out["evicted"] is False
 
 
+def test_cancel_blocked_task_owner_sweep() -> None:
+    db, col = _mock_db()
+    known = {"task_id": "ops_abc123", "status": "blocked"}
+    with (
+        patch("raphiia_openai.mongo_store.get_db", return_value=db),
+        patch("inneros_core_runtime.cursor_ops_runner._publish_task_event"),
+    ):
+        out = cancel_ops_task("ops_abc123", reason="owner_sweep", known_task=known)
+
+    assert out["ok"] is True
+    assert out["status"] == "cancelled"
+    col.update_one.assert_called_once()
+
+
 def test_cancel_terminal_task_is_noop() -> None:
     db, col = _mock_db()
     known = {"task_id": "ops_abc123", "status": "completed"}
