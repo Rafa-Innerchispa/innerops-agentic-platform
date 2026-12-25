@@ -110,14 +110,29 @@ def main() -> int:
                 channel="owner_sweep_script",
                 known_task=task,
             )
-            if out.get("ok"):
-                cancelled.append(
-                    {
-                        "task_id": tid,
-                        "prior_status": prior,
-                        "already_terminal": bool(out.get("already_terminal")),
-                    }
-                )
+            if out.get("ok") and not out.get("already_terminal"):
+                cancelled.append({"task_id": tid, "prior_status": prior, "via": "cancel_ops_task"})
+            elif out.get("already_terminal"):
+                cur = col.find_one({"task_id": tid}, {"_id": 0, "status": 1}) or {}
+                cur_st = str(cur.get("status") or "")
+                if cur_st not in DONE_STATUSES:
+                    col.update_one(
+                        {"task_id": tid},
+                        {
+                            "$set": {
+                                "status": "cancelled",
+                                "execution_stop": True,
+                                "cancel_reason": SWEEP_REASON,
+                                "cancelled_at": _now(),
+                                "cancelled_by": "RAFAEL",
+                                "updated_at": _now(),
+                            },
+                            "$inc": {"revision": 1},
+                        },
+                    )
+                    cancelled.append({"task_id": tid, "prior_status": cur_st, "via": "force_mongo"})
+            elif out.get("ok"):
+                cancelled.append({"task_id": tid, "prior_status": prior, "via": "noop_terminal"})
             else:
                 errors.append({"task_id": tid, **out})
         except Exception as exc:
