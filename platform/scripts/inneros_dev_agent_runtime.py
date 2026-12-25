@@ -344,12 +344,21 @@ class DevAgentRuntime:
         wt = Path(worktree)
         if not wt.exists():
             return {"diff_stat": "", "diff_check": "worktree_missing", "changed_files": []}
-        stat = _run(["git", "diff", "HEAD", "--stat"], wt)
-        check = _run(["git", "diff", "HEAD", "--check"], wt)
-        tracked = set((_run(["git", "diff", "--name-only"], wt).get("stdout") or "").splitlines())
-        staged = set((_run(["git", "diff", "--cached", "--name-only"], wt).get("stdout") or "").splitlines())
+        # Some legacy repos have CRLF blobs plus eol=lf attributes; ignore
+        # line-ending-only noise so review evidence is about real edits.
+        stat = _run(["git", "diff", "HEAD", "--stat", "--ignore-cr-at-eol"], wt)
+        numstat = _run(["git", "diff", "HEAD", "--ignore-cr-at-eol", "--numstat"], wt)
+        tracked_changed = []
+        for line in (numstat.get("stdout") or "").splitlines():
+            parts = line.split("\t")
+            if len(parts) >= 3 and parts[2].strip():
+                tracked_changed.append(parts[2].strip())
         untracked = set((_run(["git", "ls-files", "--others", "--exclude-standard"], wt).get("stdout") or "").splitlines())
-        changed = sorted(p for p in (tracked | staged | untracked) if p)
+        changed = sorted(p for p in (set(tracked_changed) | untracked) if p)
+        if tracked_changed:
+            check = _run(["git", "diff", "HEAD", "--ignore-cr-at-eol", "--check", "--", *tracked_changed], wt)
+        else:
+            check = {"ok": True, "stdout": "", "stderr": ""}
         diff_stat = (stat.get("stdout") or "")[-4000:]
         if untracked:
             diff_stat = (diff_stat + ("\n" if diff_stat else "") + "Sin seguimiento: " + ", ".join(sorted(untracked)))[:4000]
@@ -375,7 +384,8 @@ class DevAgentRuntime:
             "3. No leas ni escribas secretos (.env, tokens, claves privadas).\n"
             "4. Inspecciona el código existente antes de editar; reutiliza lo que ya hay.\n"
             "5. Ejecuta pruebas relevantes y corrige hasta que pasen.\n"
-            "6. Al terminar responde con: resumen breve, archivos modificados, comandos ejecutados y resultado de pruebas."
+            "6. Si el repo muestra ruido de CRLF, usa `git diff --ignore-cr-at-eol --stat` para ver solo cambios reales.\n"
+            "7. Al terminar responde con: resumen breve, archivos modificados, comandos ejecutados y resultado de pruebas."
         )
 
     def _headers(self) -> dict[str, str]:
