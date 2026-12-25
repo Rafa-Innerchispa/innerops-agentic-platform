@@ -3,9 +3,17 @@
 ## Cómo se elige el modelo
 
 1. **Por tarea:** `preferred_model` / `effective_model` en la OPS (vía `create_ops_task` o Mongo).
-2. **Por proveedor (env):** `{PROVIDER}_OPS_PINNED_MODEL` — p. ej. `CODEX_OPS_PINNED_MODEL`, `ANTIGRAVITY_OPS_PINNED_MODEL`.
-3. **Resolución:** `ops_dispatch_policy.resolve_preferred_model` → si la tarea prohíbe nube de pago (`local_first` / `no_external_spend`), usa etiqueta local; si no, pinned de la tarea o `interactive_ops_runner.pinned_model`.
-4. **Validación en claim:** el modelo de la fila debe coincidir con el pin activo (`model_not_pinned` si no).
+2. **Por complejidad (sin nombrar modelo):** `payload.model_tier` = `economy` | `standard` | `frontier` | `local` → `ops_model_tier.resolve_tier_model` (override env `INNEROS_CODEX_STANDARD_MODEL`, `INNEROS_CODEX_FRONTIER_MODEL`, etc.).
+3. **Por proveedor (env):** `{PROVIDER}_OPS_PINNED_MODEL` — p. ej. `CODEX_OPS_PINNED_MODEL`, `ANTIGRAVITY_OPS_PINNED_MODEL`.
+4. **Resolución:** `ops_dispatch_policy.resolve_preferred_model` → `local_first` fuerza local; si hay `preferred_model` gana; si hay `model_tier` sin pin explícito; si no, pin del proveedor.
+5. **Validación en claim:** el modelo de la fila debe coincidir con el pin activo (`model_not_pinned` si no).
+
+| Tier | Codex (default) | Antigravity | Cursor |
+|------|-----------------|-------------|--------|
+| economy | gpt-4.1-mini | gemini-2.5-flash-lite | composer-2.5-fast |
+| standard | gpt-4.1 | gemini-3.8-flash-medium | composer-2.5 |
+| frontier | gpt-6.2-sol | gemini-3.8-flash-medium | composer-2.5 |
+| local | local-first-handoff | — | — |
 
 ## Tier económico recomendado (canarios / OPS internas)
 

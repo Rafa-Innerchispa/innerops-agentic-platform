@@ -136,16 +136,23 @@ def _looks_like_paid_cloud_model(model: str) -> bool:
 
 
 def resolve_preferred_model(task: dict[str, Any], provider: str) -> str:
+    from inneros_core_runtime import ops_model_tier as omt
+
     pinned = str(task.get("preferred_model") or task.get("effective_model") or "").strip()
-    if task_forbids_paid_cloud(task):
+    tier = omt.task_model_tier(task)
+    if task_forbids_paid_cloud(task) or tier == "local":
         if pinned and not _looks_like_paid_cloud_model(pinned):
             return pinned
         return local_ops_model_label(provider)
     if pinned:
         return pinned
+    if tier:
+        tier_model = omt.resolve_tier_model(provider, tier)
+        if tier_model:
+            return tier_model
     from inneros_core_runtime import interactive_ops_runner as ior
 
-    return ior.pinned_model(provider)
+    return ior.pinned_model(provider, task)
 
 
 def is_host_service_deploy_task(task: dict[str, Any]) -> bool:
