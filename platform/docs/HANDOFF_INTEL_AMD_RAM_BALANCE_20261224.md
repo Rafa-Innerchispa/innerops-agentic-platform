@@ -118,7 +118,19 @@ Handoff de continuidad global (siempre leer al iniciar): `platform/docs/INNEROS_
 
 ---
 
-## 8. Pendiente sugerido
+## 8. Limpieza cola OPS (2026-12-25)
+
+Rafael pidió barrido total. En Intel:
+
+```bash
+PYTHONPATH=. ./venv/bin/python3 scripts/ops_owner_sweep_pending_queue.py --apply --limit 5000
+```
+
+Resultado: **0** filas no terminales en Mongo; ruido `matrix40r` / canaries / control MCP pendiente **cancelado** (`owner_sweep_queue_clean_20261225`). Evidencia: `var/evidence/ops_owner_sweep_pending_queue.json` en Intel.
+
+Reparación código: `cancel_ops_task` ya cancela `blocked`/`partial`; push duplicado a Alexa omitido si `owner_authorized_at` + `awaiting_*_claim`.
+
+## 9. Pendiente sugerido
 
 - Documentar en Notion (opcional): `python3 platform/scripts/push_gitlab_contributorops_notion.py` en **Intel** (Windows sin `NOTION_DOCS_DATABASE_ID`).
 - Política ComfyUI Intel: unit systemd on-demand vs siempre-on.
