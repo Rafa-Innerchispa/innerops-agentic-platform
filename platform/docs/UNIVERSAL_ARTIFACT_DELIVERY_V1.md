@@ -114,6 +114,20 @@ Contratos existentes corregidos:
 - El registro de artefactos y shares está en JSON/Mongo (`/home/rlopez/data/ralfia/inneros_artifacts/` + `pcdoctor_swarm.inneros_artifacts`); no borrar blobs al revertir código.
 - No se regeneró el video ni se modificó el proyecto IS01.
 
+## QA independiente (ChatGPT) — DNS, PDF multipágina, Drive, Notion, expiración
+
+- **DNS público:** `studio-privado.creatorcore.ai` resuelve A `172.67.212.1` y `104.21.53.103` en 1.1.1.1, 8.8.8.8, 9.9.9.9, Google DoH, Intel y Windows. TTL ~276 s. Cloudflare delante.
+- **Reverse proxy:** `opportunityops-cloudflared.service` con `~/.cloudflared/opportunityops.yml` enruta `studio-privado.creatorcore.ai` → `http://127.0.0.1:8767` (Studio Intel). `studio-privado.pcdoctor.ai` resuelve pero devuelve challenge Cloudflare 403 para curl; el host canónico es `studio-privado.creatorcore.ai`.
+- **Conectividad externa real:** desde Windows, vía Cloudflare (`172.67.212.1`): descarga HTTP 200, `video/mp4`, 807734 bytes, SHA exacto; Range `bytes=0-1023` → HTTP 206. `curl` de Intel y Windows resuelven y conectan; `studio-privado.creatorcore.ai/health` responde 401 privado (esperado sin sesión).
+- **Fallo de ChatGPT curl error 6:** el DNS público es correcto; el entorno de ejecución de ChatGPT no resuelve el hostname, coherente con una restricción de DNS/egress del sandbox de ChatGPT, no con un fallo del dominio ni del túnel. **Tailscale no es necesario para el navegador externo autorizado**; ChatGPT no entra en la tailnet. El MCP de ChatGPT sí llegó al gateway y ejecutó las pruebas; para descargar bytes desde el sandbox de ChatGPT habría que habilitar egress/DNS en ese entorno, pero la entrega al usuario es por navegador.
+- **PDF real multipágina:** `P1A_MULTIPAGE_TEST.pdf` (reportlab, 3 páginas, 2826 bytes, SHA-256 `cd35df66bd968fdbdafd3888c2191b8c178188742a06008e3c071d769f08995a`, artifact `art_53a3a081962444a6`): descarga 200, preview inline 200, 3 páginas verificadas.
+- **Recuperación desde Google Drive:** video restaurado desde Drive a `/tmp` con SHA exacto (`10da8b...`); PDF multipágina y PDF corto restaurados con SHA exacto (`cd35df...`, `eadef7...`).
+- **Notion:** página IS01 (`441cb2de-eb0f-8175-aa00-ebfc43e5a7ae`) y página PDF (`441cb2de-eb0f-81fe-9bfe-cb13b9b6ada1`) consultadas por API: HTTP 200, bloques con `artifact://`, SHA y ruta Drive.
+- **Expiración real:** share `shr_1bc78fe697c744` con TTL 60 s: 200 antes de expirar; tras 66 s → HTTP 401 `share_expired`.
+- **Revocación:** share `shr_69cf3b45b1d649`/`shr_de4532746c6044` desde AMD: 200 antes de revocar; tras `artifacts.revoke.v1` → HTTP 403 `share_revoked`.
+- **Enlace vigente:** share `shr_cf9d15230c804d`, expira `2027-01-01T22:22:11+00:00`, verificado desde Windows con 200/206.
+- **Redundancia:** almacenamiento local Intel + copia Google Drive + índice Notion + Mongo/JSON registry; los servicios se reiniciaron varias veces y los artefactos siguieron recuperables.
+
 ## Pendientes explícitos
 
 - Prueba en vivo desde la sesión externa de ChatGPT (el gateway MCP ya está actualizado y probado internamente).
