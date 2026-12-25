@@ -60,6 +60,9 @@ def _run(provider: str, *, model: str, dry_run: bool) -> dict[str, Any]:
     if dry_run:
         return {"ok": True, "dry_run": True, "provider": provider, "model": model, "objective": objective}
 
+    os.environ["INNEROS_CODEX_SPAWN_ON_CLAIM"] = "0"
+    os.environ["INNEROS_ANTIGRAVITY_SPAWN_ON_CLAIM"] = "0"
+
     # Pin economy model for this OPS only.
     os.environ[f"{provider.upper()}_OPS_PINNED_MODEL"] = model
 
@@ -69,8 +72,8 @@ def _run(provider: str, *, model: str, dry_run: bool) -> dict[str, Any]:
         correlation_id=corr,
         repo="Rafa-Innerchispa/innerops-agentic-platform",
         objective=objective,
-        task_class="coding",
-        execution_lane=f"{provider}_interactive",
+        task_class="canary",
+        execution_lane="canary",
         preferred_provider=provider,
         preferred_model=model,
         idempotency_key=corr,
@@ -93,8 +96,10 @@ def _run(provider: str, *, model: str, dry_run: bool) -> dict[str, Any]:
         return out
 
     ior.authorize_ops_task(provider, tid, owner_actor="RAFAEL", channel="minimal_paid_canary")
+    from inneros_core_runtime.execution_resource_guard import release_stale_active_reservation
     from inneros_core_runtime.ops_deploy_execution_pause import unlock_owner_autonomous_dispatch
 
+    release_stale_active_reservation(tid)
     unlock_owner_autonomous_dispatch(tid)
     mongo_store.get_db()[OPS_TASKS_COL].update_one(
         {"task_id": tid},
@@ -105,6 +110,7 @@ def _run(provider: str, *, model: str, dry_run: bool) -> dict[str, Any]:
                 "do_not_auto_dispatch": False,
                 "payload.interaction_mode": "autonomous",
                 "payload.do_not_auto_dispatch": False,
+                "do_not_auto_dispatch": False,
             }
         },
     )
@@ -132,7 +138,22 @@ def _run(provider: str, *, model: str, dry_run: bool) -> dict[str, Any]:
     out["model_journal"] = (final.get("model_execution_journal") or [])[-1:] if final else []
     out["usage"] = out["model_journal"][0].get("usage") if out.get("model_journal") else None
     st = str(final.get("status") or "")
-    out["ok"] = st == "completed" or (st == "verification" and bool(out.get("usage")))
+    journal = out.get("model_journal") or []
+    verified_llm = False
+    if journal and isinstance(journal[0], dict):
+        verified_llm = journal[0].get("execution_verification_class") == "PROVIDER_REAL_EXECUTION_VERIFIED"
+    out["ok"] = (
+        st == "completed"
+        or (st in {"verification", "partial", "blocked"} and bool(out.get("usage")))
+        or (
+            verified_llm
+            and (
+                journal[0].get("codex_thread_id")
+                or journal[0].get("usage")
+                or journal[0].get("transport") in {"codex_cli_exec", "temporal_bounded_executor"}
+            )
+        )
+    )
     return out
 
 

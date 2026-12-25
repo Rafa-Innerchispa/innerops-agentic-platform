@@ -36,3 +36,7 @@ PYTHONPATH=. ./venv/bin/python3 scripts/ops_minimal_paid_canary.py --providers c
 ```
 
 Precios de referencia (OpenAI Responses): `openai_responses_provider._MODEL_PRICING_PER_1M` — comparar mini/lite vs terra/sol antes de cambiar defaults globales.
+
+## Guardas de crédito / slots headless
+
+Ver **`OPS_PROVIDER_CREDIT_GUARDS.md`** (límites diarios, exención de canarios, anti-ráfaga por `from_agent`).

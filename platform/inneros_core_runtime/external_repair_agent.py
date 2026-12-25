@@ -35,8 +35,9 @@ ACTIVE_STATUSES = {"accepted", "in_progress", "verification", "awaiting_approval
 SUCCESS_RESULTS = {"PASS", "OK", "COMPLETED"}
 COMMIT_SHA_RE = re.compile(r"\b[0-9a-f]{40}\b", re.IGNORECASE)
 COMPLETION_MARKERS = ("ya integr", "ya fue cerrado", "closed by", "completed", "integrated", "reconcílialo", "ciérralo")
-DEFAULT_DAILY_HARD_LIMIT = {"codex": 3, "cursor": 5, "antigravity": 50, "meta": 2, "digitalocean-amd-cloud": 1}
-DEFAULT_MONTHLY_HARD_LIMIT = {"codex": 30, "cursor": 50, "antigravity": 500, "meta": 20, "digitalocean-amd-cloud": 6}
+# Product OPS headless slots per provider (canaries/synthetic do not consume these; see execution_resource_guard).
+DEFAULT_DAILY_HARD_LIMIT = {"codex": 12, "cursor": 12, "antigravity": 50, "meta": 2, "digitalocean-amd-cloud": 1}
+DEFAULT_MONTHLY_HARD_LIMIT = {"codex": 60, "cursor": 60, "antigravity": 500, "meta": 20, "digitalocean-amd-cloud": 6}
 RUN_ACTIVE_STATUSES = {"queued", "running", "checkpointed"}
 RUN_TERMINAL_STATUSES = {"completed", "failed", "blocked", "cancelled"}
 AUTO_CLAIM_ENV = "EXTERNAL_REPAIR_AUTO_CLAIM"
@@ -329,12 +330,26 @@ def provider_matrix() -> dict[str, Any]:
     }
 
 
+def _env_override_provider_limit(provider: str, period: str, current: int) -> int:
+    """Optional overrides: INNEROS_OPS_DAILY_LIMIT_CODEX=20 (period daily|monthly)."""
+    slug = provider.upper().replace("-", "_")
+    raw = os.getenv(f"INNEROS_OPS_{period.upper()}_LIMIT_{slug}", "").strip()
+    if raw.isdigit():
+        return max(0, int(raw))
+    return current
+
+
 def _credit_config() -> dict[str, Any]:
     state = mongo_store.get_coordination_state(CREDIT_STATE_KEY)
     cfg = dict((state.get("state") or {}) if state.get("ok") else {})
     cfg.setdefault("enabled", True)
-    cfg.setdefault("daily_hard_limit", dict(DEFAULT_DAILY_HARD_LIMIT))
-    cfg.setdefault("monthly_hard_limit", dict(DEFAULT_MONTHLY_HARD_LIMIT))
+    daily = dict(DEFAULT_DAILY_HARD_LIMIT)
+    monthly = dict(DEFAULT_MONTHLY_HARD_LIMIT)
+    for p in list(daily.keys()):
+        daily[p] = _env_override_provider_limit(p, "daily", int(daily[p]))
+        monthly[p] = _env_override_provider_limit(p, "monthly", int(monthly.get(p) or 0))
+    cfg.setdefault("daily_hard_limit", daily)
+    cfg.setdefault("monthly_hard_limit", monthly)
     cfg.setdefault("external_spend_default", False)
     cfg.setdefault("updated_at", _now())
     return cfg

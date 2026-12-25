@@ -72,6 +72,46 @@ def _minimal_paid_canary_allowance_exempt(db, task_id: str) -> bool:
     return payload.get("minimal_paid_canary") is True
 
 
+def _provider_burst_denied(db, provider: str, *, task_id: str = "") -> str | None:
+    """Block runaway batches from the same automation agent (matrix/smoke loops)."""
+    tid = (task_id or "").strip()
+    if not tid:
+        return None
+    if _synthetic_canary_no_credit_spend(db, tid) or _minimal_paid_canary_allowance_exempt(db, tid):
+        return None
+    task = db[TASKS].find_one({"task_id": tid}, {"from_agent": 1, "task_class": 1, "execution_lane": 1}) or {}
+    if str(task.get("task_class") or "").lower() == "canary":
+        return None
+    if str(task.get("execution_lane") or "") == "canary":
+        return None
+    from_agent = str(task.get("from_agent") or "").strip()
+    if not from_agent:
+        return None
+    window_min = int(os.getenv("INNEROS_OPS_BURST_WINDOW_MINUTES", "90"))
+    max_per_agent = int(os.getenv("INNEROS_OPS_BURST_MAX_HEADLESS_PER_AGENT", "8"))
+    if max_per_agent <= 0:
+        return None
+    since = (_now() - timedelta(minutes=window_min)).isoformat()
+    terminal = {
+        "completed",
+        "failed",
+        "cancelled",
+        "superseded",
+        "partial",
+    }
+    recent = db[TASKS].count_documents(
+        {
+            "assignee": provider,
+            "from_agent": from_agent,
+            "created_at": {"$gte": since},
+            "status": {"$nin": list(terminal)},
+        }
+    )
+    if recent > max_per_agent:
+        return "resource_provider_burst_from_agent"
+    return None
+
+
 def _reserve_provider_allowance(db, provider: str, *, task_id: str = "") -> bool:
     if provider not in {"cursor", "codex", "antigravity", "gemini"}:
         return True
@@ -306,6 +346,10 @@ def reserve(task_id: str, provider: str) -> dict[str, Any]:
             return denied("resource_budget_exhausted_or_execution_active")
     reservation = {"ok": True, "task_id": task_id, "token": token, "provider": provider}
     try:
+        burst = _provider_burst_denied(db, provider, task_id=task_id)
+        if burst:
+            finish(reservation, elapsed=0, success=False)
+            return denied(burst)
         if not _reserve_provider_allowance(db, provider, task_id=task_id):
             finish(reservation, elapsed=0, success=False)
             return denied("resource_provider_allowance_exhausted")
