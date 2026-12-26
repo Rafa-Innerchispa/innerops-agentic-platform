@@ -1,0 +1,627 @@
+"""CreatorCore Production Director V1 — durable audiovisual orchestration.
+
+Reuses the existing Studio APIs (narration, Wan/edit jobs), Universal Artifact
+Delivery and the GPU lease router.  No parallel renderer/storage is created.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import time
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+STUDIO_URL = os.getenv("INNEROS_STUDIO_LOCAL_URL", "http://127.0.0.1:8767").rstrip("/")
+STUDIO_ENV = Path(os.getenv("INNEROS_STUDIO_ENV_FILE", "/home/rlopez/inneros/inneros_core/var/inneros-local-studio/studio_private.env"))
+DB_PATH = Path(os.getenv("INNEROS_PRODUCTION_DB", "/home/rlopez/data/ralfia/creatorcore_storage/productions/productions.sqlite3"))
+ARTIFACT_ROOT = Path("/home/rlopez/inneros/inneros_core/var/evidence")
+POLL_SEC = float(os.getenv("INNEROS_PRODUCTION_POLL_SEC", "3"))
+JOB_TIMEOUT = int(os.getenv("INNEROS_PRODUCTION_JOB_TIMEOUT_SEC", "1800"))
+
+STAGES = ["VALIDATING", "PLANNING", "NARRATION", "VISUALS", "ASSEMBLY", "QUALITY_CHECK", "EXPORT", "PRIVATE_REVIEW"]
+ACTIVE_STATUSES = {"queued", "validating", "planning", "narration", "visuals", "assembly", "quality_check", "export"}
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _studio_token() -> str:
+    tok = os.getenv("STUDIO_PRIVATE_TOKEN", "").strip()
+    if tok:
+        return tok
+    if STUDIO_ENV.is_file():
+        for line in STUDIO_ENV.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.startswith("STUDIO_PRIVATE_TOKEN="):
+                return line.split("=", 1)[1].strip().strip('"').strip("'")
+    return ""
+
+
+def _studio(method: str, path: str, body: dict[str, Any] | None = None, *, timeout: float = 30.0) -> dict[str, Any]:
+    headers = {"Authorization": f"Bearer {_studio_token()}"}
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    try:
+        with httpx.Client(base_url=STUDIO_URL, timeout=timeout, trust_env=False) as c:
+            r = c.request(method, path, headers=headers, json=body)
+            try:
+                data = r.json()
+            except Exception:
+                data = {"raw": r.text[:1000]}
+            if r.status_code >= 400:
+                return {"ok": False, "status": r.status_code, "error": data.get("detail") if isinstance(data, dict) else str(data)[:400]}
+            return data if isinstance(data, dict) else {"ok": True, "data": data}
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def _connect() -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(DB_PATH), timeout=15.0)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA busy_timeout=10000;")
+    return conn
+
+
+def init_db() -> None:
+    with _connect() as conn:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS productions (
+                id TEXT PRIMARY KEY,
+                project_id TEXT,
+                title TEXT NOT NULL,
+                scope TEXT NOT NULL DEFAULT 'demo_25s',
+                status TEXT NOT NULL DEFAULT 'created',
+                stage TEXT NOT NULL DEFAULT 'VALIDATING',
+                progress REAL NOT NULL DEFAULT 0,
+                config_json TEXT NOT NULL DEFAULT '{}',
+                state_json TEXT NOT NULL DEFAULT '{}',
+                result_json TEXT,
+                error TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS production_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                production_id TEXT NOT NULL,
+                at TEXT NOT NULL,
+                stage TEXT,
+                event TEXT NOT NULL,
+                data_json TEXT NOT NULL DEFAULT '{}'
+            );
+            """
+        )
+
+
+def _event(pid: str, event: str, *, stage: str = "", data: dict[str, Any] | None = None) -> None:
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO production_events(production_id, at, stage, event, data_json) VALUES(?,?,?,?,?)",
+            (pid, _now(), stage, event, json.dumps(data or {}, ensure_ascii=False)[:20000]),
+        )
+
+
+def _decode(row: sqlite3.Row) -> dict[str, Any]:
+    d = dict(row)
+    for k in ("config", "state", "result"):
+        d[k] = json.loads(d.pop(k + "_json", "null") or "null")
+    return d
+
+
+def _get(pid: str) -> dict[str, Any] | None:
+    init_db()
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM productions WHERE id=?", (pid,)).fetchone()
+    return _decode(row) if row else None
+
+
+def _update(pid: str, **fields: Any) -> None:
+    for k in ("config", "state", "result"):
+        if k in fields:
+            fields[k + "_json"] = json.dumps(fields.pop(k), ensure_ascii=False)[:500000]
+    fields["updated_at"] = _now()
+    cols = ", ".join(f"{k}=?" for k in fields)
+    with _connect() as conn:
+        conn.execute(f"UPDATE productions SET {cols} WHERE id=?", list(fields.values()) + [pid])
+
+
+def _load_project(project_id: str) -> dict[str, Any] | None:
+    res = _studio("GET", "/api/documentaries", timeout=15)
+    for p in res.get("projects") or []:
+        if p.get("id") == project_id:
+            return p
+    return None
+
+
+def _normalise_chapters(project: dict[str, Any]) -> list[dict[str, Any]]:
+    """Seconds are canonical; repair legacy target_minutes=0 without touching approved narration."""
+    defaults = [25, 40, 40, 40, 40, 40, 40, 45, 40, 10]
+    out = []
+    for idx, ch in enumerate(project.get("chapters") or []):
+        sec = ch.get("target_seconds")
+        if not sec:
+            tm = float(ch.get("target_minutes") or 0)
+            sec = tm * 60 if tm > 0 else (defaults[idx] if idx < len(defaults) else 30)
+        out.append({
+            **ch,
+            "target_seconds": round(float(sec), 3),
+            "narration": str(ch.get("narration") or ""),
+            "visual_prompt": str(ch.get("visual_prompt") or ""),
+        })
+    return out
+
+
+def create_production(payload: dict[str, Any]) -> dict[str, Any]:
+    init_db()
+    project_id = str(payload.get("project_id") or "").strip()
+    project = _load_project(project_id) if project_id else None
+    if project_id and not project:
+        return {"ok": False, "error": "project_not_found", "project_id": project_id}
+    if not project:
+        manifest = payload.get("manifest") if isinstance(payload.get("manifest"), dict) else {}
+        if not manifest:
+            return {"ok": False, "error": "project_id_or_manifest_required"}
+        project = {"id": manifest.get("project_id") or "manifest", "title": manifest.get("title") or "Producción", "chapters": manifest.get("chapters") or []}
+    chapters = _normalise_chapters(project)
+    if not chapters:
+        return {"ok": False, "error": "project_without_chapters"}
+    scope = str(payload.get("scope") or "demo_25s").strip().lower()
+    target_seconds = float(payload.get("target_seconds") or (25 if scope.startswith("demo") else sum(c["target_seconds"] for c in chapters)))
+    pid = "prod_" + uuid.uuid4().hex[:12]
+    config = {
+        "project_id": project_id or project.get("id"),
+        "title": payload.get("title") or project.get("title") or "Producción InnerOS",
+        "subtitle": payload.get("subtitle") or project.get("subtitle") or "",
+        "brand": payload.get("brand") or project.get("brand") or "innerspark",
+        "scope": scope,
+        "target_seconds": target_seconds,
+        "language": payload.get("language") or project.get("language") or "es",
+        "voice_id": payload.get("voice_id") or "kokoro:em_alex",
+        "voice_speed": float(payload.get("voice_speed") or 1.05),
+        "pause_ms": int(payload.get("pause_ms") or 180),
+        "aspect": payload.get("aspect") or "16:9",
+        "resolution": payload.get("resolution") or {"width": 1280, "height": 704},
+        "fps": int(payload.get("fps") or 24),
+        "chapters": chapters,
+        "reuse_clip_job": payload.get("reuse_clip_job") or "1c0a3cba1876bf62560eb370",
+        "reuse_clip_artifact": payload.get("reuse_clip_artifact") or "art_9c30e10c6b314dc8",
+        "music_asset": payload.get("music_asset") or "asset_id:asset_aca0c7378737dae3",
+        "logo": payload.get("logo") if isinstance(payload.get("logo"), dict) else {"enabled": True, "asset": "innerchispa_logo_badge.png", "position": "top-right", "width": 132, "opacity": 0.92, "margin": 34},
+        "max_inference_budget": payload.get("max_inference_budget", 0),
+        "local_models_only": bool(payload.get("local_models_only", True)),
+        "review_policy": payload.get("review_policy") or "private_review_required",
+        "publication_policy": payload.get("publication_policy") or "never_auto_publish",
+        "authorization": payload.get("authorization") if isinstance(payload.get("authorization"), dict) else {"owner_approved": bool(payload.get("owner_approved", False))},
+    }
+    now = _now()
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO productions(id, project_id, title, scope, status, stage, progress, config_json, state_json, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (pid, config["project_id"], config["title"], scope, "created", "VALIDATING", 0, json.dumps(config, ensure_ascii=False), json.dumps({"stages": {}, "shots": [], "artifacts": {}}, ensure_ascii=False), now, now),
+        )
+    _event(pid, "created", stage="VALIDATING", data={"project_id": config["project_id"], "scope": scope, "target_seconds": target_seconds})
+    return {"ok": True, "production_id": pid, "status": "created", "stage": "VALIDATING", "stages": STAGES, "target_seconds": target_seconds, "estimate": _estimate(scope, target_seconds), "poll_after_sec": 3}
+
+
+def _estimate(scope: str, target_seconds: float) -> dict[str, Any]:
+    clips = 5 if scope.startswith("demo") else max(1, int((target_seconds + 4.9) // 5.04))
+    return {"reuse_existing_clips": scope.startswith("demo"), "planned_clips": clips, "gpu": "Intel 1.4 Kokoro/FFmpeg; AMD 1.5 Wan only if new clips are required", "estimated_wall_sec": "2-4 min demo; full depends on Wan on-demand clips", "external_credit_budget": 0}
+
+
+def validate_production(pid: str) -> dict[str, Any]:
+    p = _get(pid)
+    if not p:
+        return {"ok": False, "error": "production_not_found"}
+    cfg = p["config"]
+    checks: dict[str, Any] = {}
+    health = _studio("GET", "/health", timeout=8)
+    caps = _studio("GET", "/api/video/capabilities", timeout=10)
+    gpu = _studio("GET", "/api/gpu/state", timeout=10)
+    checks["studio_health"] = {"ok": bool(health.get("ok")), "renderer_ready": health.get("renderer_ready")}
+    checks["video_ai"] = {"ok": bool((caps.get("video_ai") or {}).get("available")), "label": (caps.get("video_ai") or {}).get("label"), "presets": list((caps.get("video_ai") or {}).get("presets", {}).keys())}
+    voices = (caps.get("narration") or {}).get("voices") or []
+    checks["narration"] = {"ok": bool((caps.get("narration") or {}).get("available")) and cfg["voice_id"] in voices, "voice_id": cfg["voice_id"], "available_voices": voices}
+    checks["editing"] = {"ok": bool((caps.get("editing") or {}).get("available")), "features": (caps.get("editing") or {}).get("features")}
+    checks["gpu"] = {"ok": bool(gpu.get("ok")), "active_profile": gpu.get("active_profile"), "amd_vllm": (gpu.get("amd") or {}).get("vllm_ok"), "intel_comfyui": (gpu.get("intel") or {}).get("comfyui_ok")}
+    checks["chapters"] = {"ok": len(cfg.get("chapters") or []) >= 1, "count": len(cfg.get("chapters") or []), "target_seconds": sum(float(c.get("target_seconds") or 0) for c in (cfg.get("chapters") or []))}
+    reuse_ok = True
+    reuse_errors = []
+    if cfg["scope"].startswith("demo"):
+        for aid in ("asset_99982486a063356d", "asset_0516ce972802b1d4", "asset_aca0c7378737dae3"):
+            r = _studio("GET", f"/api/video/assets/{aid}", timeout=8)
+            if not r.get("ok"):
+                reuse_ok = False
+                reuse_errors.append(aid)
+        job = _studio("GET", f"/api/video/jobs/{cfg['reuse_clip_job']}", timeout=8)
+        if not job.get("ok"):
+            reuse_ok = False
+            reuse_errors.append(cfg["reuse_clip_job"])
+    checks["reuse_assets"] = {"ok": reuse_ok, "missing": reuse_errors}
+    ok = all(bool(v.get("ok")) for v in checks.values())
+    report = {"ok": ok, "production_id": pid, "checks": checks, "blocking": [k for k, v in checks.items() if not v.get("ok")], "checked_at": _now()}
+    _event(pid, "validated", stage="VALIDATING", data={"ok": ok, "blocking": report["blocking"]})
+    return report
+
+
+def start_production(pid: str) -> dict[str, Any]:
+    p = _get(pid)
+    if not p:
+        return {"ok": False, "error": "production_not_found"}
+    if p["status"] in {"cancelled", "private_review"}:
+        return {"ok": False, "error": "production_not_startable", "status": p["status"]}
+    _update(pid, status="queued", error=None)
+    _event(pid, "started", stage=p["stage"])
+    return {"ok": True, "production_id": pid, "status": "queued", "stage": p["stage"], "poll_after_sec": 3}
+
+
+def pause_production(pid: str) -> dict[str, Any]:
+    p = _get(pid)
+    if not p:
+        return {"ok": False, "error": "production_not_found"}
+    if p["status"] in {"private_review", "cancelled", "failed"}:
+        return {"ok": False, "error": "production_not_pauseable", "status": p["status"]}
+    _update(pid, status="paused")
+    _event(pid, "paused", stage=p["stage"])
+    return {"ok": True, "production_id": pid, "status": "paused", "stage": p["stage"]}
+
+
+def resume_production(pid: str) -> dict[str, Any]:
+    p = _get(pid)
+    if not p:
+        return {"ok": False, "error": "production_not_found"}
+    if p["status"] != "paused":
+        return {"ok": False, "error": "production_not_paused", "status": p["status"]}
+    _update(pid, status="queued")
+    _event(pid, "resumed", stage=p["stage"])
+    return {"ok": True, "production_id": pid, "status": "queued", "stage": p["stage"]}
+
+
+def retry_production(pid: str) -> dict[str, Any]:
+    p = _get(pid)
+    if not p:
+        return {"ok": False, "error": "production_not_found"}
+    if p["status"] not in {"failed", "paused", "cancelled"}:
+        return {"ok": False, "error": "production_not_retryable", "status": p["status"]}
+    _update(pid, status="queued", error=None)
+    _event(pid, "retry", stage=p["stage"])
+    return {"ok": True, "production_id": pid, "status": "queued", "stage": p["stage"]}
+
+
+def cancel_production(pid: str) -> dict[str, Any]:
+    p = _get(pid)
+    if not p:
+        return {"ok": False, "error": "production_not_found"}
+    state = p.get("state") or {}
+    job_id = state.get("active_job_id")
+    if job_id:
+        _studio("POST", f"/api/video/jobs/{job_id}/cancel", {}, timeout=15)
+    _update(pid, status="cancelled")
+    _event(pid, "cancelled", stage=p["stage"], data={"active_job_id": job_id})
+    return {"ok": True, "production_id": pid, "status": "cancelled"}
+
+
+def production_status(pid: str) -> dict[str, Any]:
+    p = _get(pid)
+    if not p:
+        return {"ok": False, "error": "production_not_found"}
+    with _connect() as conn:
+        events = [dict(r) for r in conn.execute("SELECT at, stage, event, data_json FROM production_events WHERE production_id=? ORDER BY id DESC LIMIT 20", (pid,)).fetchall()]
+    return {"ok": True, "production": {k: p.get(k) for k in ("id", "project_id", "title", "scope", "status", "stage", "progress", "error", "created_at", "updated_at")}, "state": p.get("state"), "result": p.get("result"), "events": list(reversed(events))}
+
+
+def list_productions(limit: int = 30) -> dict[str, Any]:
+    init_db()
+    with _connect() as conn:
+        rows = conn.execute("SELECT id, project_id, title, scope, status, stage, progress, created_at, updated_at FROM productions ORDER BY created_at DESC LIMIT ?", (max(1, min(int(limit), 100)),)).fetchall()
+    return {"ok": True, "productions": [dict(r) for r in rows]}
+
+
+def _wait_job(job_id: str, pid: str, stage_name: str) -> dict[str, Any]:
+    deadline = time.time() + JOB_TIMEOUT
+    while time.time() < deadline:
+        p = _get(pid)
+        if not p or p["status"] == "cancelled":
+            raise RuntimeError("production_cancelled")
+        if p and p["status"] == "paused":
+            raise RuntimeError("production_paused")
+        r = _studio("GET", f"/api/video/jobs/{job_id}", timeout=15)
+        job = r.get("job") if isinstance(r, dict) else None
+        if not job:
+            raise RuntimeError(f"job_lookup_failed:{job_id}:{r.get('error')}")
+        st = job.get("status")
+        progress = float(job.get("progress") or 0)
+        _update(pid, progress=min(95.0, max(0.0, progress)))
+        if st == "finished":
+            _event(pid, "job_finished", stage=stage_name, data={"job_id": job_id, "result": job.get("result")})
+            return job
+        if st in {"failed", "cancelled"}:
+            raise RuntimeError(f"job_{st}:{job.get('error') or job_id}")
+        time.sleep(POLL_SEC)
+    raise RuntimeError(f"job_timeout:{job_id}")
+
+
+def _stage(pid: str, stage: str, status: str = "running") -> None:
+    _update(pid, stage=stage, status=status)
+    _event(pid, "stage", stage=stage, data={"status": status})
+
+
+def _run_stage_validate(p: dict[str, Any]) -> None:
+    _stage(p["id"], "VALIDATING", "validating")
+    rep = validate_production(p["id"])
+    if not rep.get("ok"):
+        raise RuntimeError("preflight_failed:" + ",".join(rep.get("blocking") or []))
+    state = p.get("state") or {}
+    state.setdefault("stages", {})["VALIDATING"] = {"status": "done", "at": _now(), "report": rep}
+    _update(p["id"], state=state, progress=10)
+
+
+def _run_stage_planning(p: dict[str, Any]) -> None:
+    _stage(p["id"], "PLANNING", "planning")
+    cfg = p["config"]
+    chapters = cfg.get("chapters") or []
+    state = p.get("state") or {}
+    if cfg["scope"].startswith("demo"):
+        ch = chapters[0]
+        clips = [f"job:{cfg['reuse_clip_job']}", "asset_id:asset_99982486a063356d", "asset_id:asset_0516ce972802b1d4", "asset_id:asset_99982486a063356d", "asset_id:asset_0516ce972802b1d4"]
+        plan = {
+            "scope": "demo_25s", "target_seconds": 25,
+            "chapter": {"index": ch.get("chapter_index", 1), "title": ch.get("title"), "narration": ch.get("narration")},
+            "narration_text": ch.get("narration"),
+            "clips": clips, "transition": "fade", "transition_sec": 0.45,
+            "music": cfg["music_asset"], "logo": cfg.get("logo"),
+            "note": "Demo 25s reutiliza el clip Wan existente art_9c30e10c6b314dc8 y clips InnerSpark existentes; no regenera video.",
+        }
+    else:
+        shots = []
+        for ch in chapters:
+            n = max(1, int((float(ch["target_seconds"]) + 4.9) // 5.04))
+            for i in range(n):
+                shots.append({"chapter_index": ch.get("chapter_index"), "shot_index": i + 1, "prompt": ch.get("visual_prompt"), "seconds": 5.04, "status": "planned"})
+        plan = {"scope": "full", "target_seconds": cfg["target_seconds"], "chapters": chapters, "shots": shots, "note": "Full production plan; Wan on-demand per shot, reusing existing clips where possible."}
+    state["plan"] = plan
+    state.setdefault("stages", {})["PLANNING"] = {"status": "done", "at": _now(), "clips": len(plan.get("clips") or []), "shots": len(plan.get("shots") or [])}
+    _update(p["id"], state=state, progress=20)
+    _event(p["id"], "planned", stage="PLANNING", data={"scope": cfg["scope"], "clips": len(plan.get("clips") or []), "shots": len(plan.get("shots") or [])})
+
+
+def _run_stage_narration(p: dict[str, Any]) -> None:
+    _stage(p["id"], "NARRATION", "narration")
+    state = p.get("state") or {}
+    plan = state.get("plan") or {}
+    if state.get("narration_job_id") and state.get("narration_result"):
+        _update(p["id"], progress=35)
+        return
+    body = {
+        "title": f"{p['title']} · narración", "text": plan.get("narration_text") or "",
+        "voice_id": p["config"]["voice_id"], "language": p["config"].get("language", "es"),
+        "speed": float(p["config"].get("voice_speed") or 1.05), "pause_ms": int(p["config"].get("pause_ms") or 180),
+        "project_id": p["config"].get("project_id") or None,
+    }
+    r = _studio("POST", "/api/video/narration/jobs", body, timeout=30)
+    job = r.get("job") or {}
+    jid = job.get("id")
+    if not jid:
+        raise RuntimeError(f"narration_submit_failed:{r.get('error')}")
+    state["active_job_id"] = jid
+    state["narration_job_id"] = jid
+    _update(p["id"], state=state, progress=25)
+    _event(p["id"], "narration_submitted", stage="NARRATION", data={"job_id": jid, "voice_id": body["voice_id"]})
+    done = _wait_job(jid, p["id"], "NARRATION")
+    res = done.get("result") or {}
+    state["narration_result"] = {"job_id": jid, "duration_sec": res.get("duration_sec"), "cues": res.get("cues") or [], "path": res.get("path"), "srt_path": res.get("srt_path"), "voice_id": res.get("voice_id")}
+    state["active_job_id"] = None
+    state.setdefault("stages", {})["NARRATION"] = {"status": "done", "at": _now(), "job_id": jid, "duration_sec": res.get("duration_sec"), "cues": len(res.get("cues") or [])}
+    _update(p["id"], state=state, progress=40)
+
+
+def _run_stage_visuals(p: dict[str, Any]) -> None:
+    _stage(p["id"], "VISUALS", "visuals")
+    state = p.get("state") or {}
+    plan = state.get("plan") or {}
+    if p["config"]["scope"].startswith("demo"):
+        state.setdefault("stages", {})["VISUALS"] = {"status": "done", "at": _now(), "mode": "reused_existing_assets", "clips": len(plan.get("clips") or [])}
+        _update(p["id"], state=state, progress=55)
+        _event(p["id"], "visuals_reused", stage="VISUALS", data={"clips": plan.get("clips")})
+        return
+    # Full production: submit Wan jobs for planned shots that have no reusable clip.
+    if state.get("wan_jobs"):
+        return
+    jobs = []
+    for shot in (plan.get("shots") or [])[:1]:
+        body = {"title": f"IS01 · cap{shot['chapter_index']} shot{shot['shot_index']}", "prompt": shot.get("prompt") or "cinematic cosmic documentary", "preset": "alto", "seed": 101}
+        r = _studio("POST", "/api/video/wan/jobs", body, timeout=30)
+        job = r.get("job") or {}
+        if not job.get("id"):
+            raise RuntimeError(f"wan_submit_failed:{r.get('error')}")
+        jobs.append({"shot": shot, "job_id": job["id"]})
+        state["active_job_id"] = job["id"]
+    state["wan_jobs"] = jobs
+    _update(p["id"], state=state, progress=50)
+    for item in jobs:
+        done = _wait_job(item["job_id"], p["id"], "VISUALS")
+        item["result"] = done.get("result")
+    state["active_job_id"] = None
+    state.setdefault("stages", {})["VISUALS"] = {"status": "done", "at": _now(), "jobs": jobs}
+    _update(p["id"], state=state, progress=60)
+
+
+def _run_stage_assembly(p: dict[str, Any]) -> None:
+    _stage(p["id"], "ASSEMBLY", "assembly")
+    state = p.get("state") or {}
+    plan = state.get("plan") or {}
+    if state.get("edit_job_id") and state.get("edit_result"):
+        _update(p["id"], progress=80)
+        return
+    narration = state.get("narration_result") or {}
+    cues = []
+    for c in narration.get("cues") or []:
+        try:
+            st, en = float(c.get("start", 0)), float(c.get("end", 0))
+            if en > st and str(c.get("text") or "").strip():
+                cues.append({"start": st, "end": min(en, 25.5) if plan.get("scope") == "demo_25s" else en, "text": str(c["text"])[:180]})
+        except Exception:
+            continue
+    body = {
+        "title": f"{p['title']} · {plan.get('scope')}",
+        "clips": plan.get("clips") or [],
+        "transition": plan.get("transition") or "fade",
+        "transition_sec": float(plan.get("transition_sec") or 0.45),
+        "audio": f"job:{narration.get('job_id')}" if narration.get("job_id") else None,
+        "music": plan.get("music") or None,
+        "audio_volume": 1.0, "music_volume": 0.16,
+        "subtitles": cues,
+        "logo": plan.get("logo") if isinstance(plan.get("logo"), dict) else None,
+        "crf": 17, "preset": "medium",
+    }
+    r = _studio("POST", "/api/video/edit/jobs", body, timeout=30)
+    job = r.get("job") or {}
+    jid = job.get("id")
+    if not jid:
+        raise RuntimeError(f"edit_submit_failed:{r.get('error')}")
+    state["active_job_id"] = jid
+    state["edit_job_id"] = jid
+    _update(p["id"], state=state, progress=65)
+    _event(p["id"], "edit_submitted", stage="ASSEMBLY", data={"job_id": jid, "clips": len(body["clips"]), "subtitles": len(cues)})
+    done = _wait_job(jid, p["id"], "ASSEMBLY")
+    res = done.get("result") or {}
+    state["edit_result"] = {"job_id": jid, "path": res.get("path"), "duration_sec": res.get("duration_sec"), "size_bytes": res.get("size_bytes"), "sha256": res.get("sha256"), "width": res.get("width"), "height": res.get("height"), "fps": res.get("fps"), "srt_path": res.get("srt_path"), "manifest_path": res.get("manifest_path"), "project_path": res.get("project_path")}
+    state["active_job_id"] = None
+    state.setdefault("stages", {})["ASSEMBLY"] = {"status": "done", "at": _now(), "job_id": jid}
+    _update(p["id"], state=state, progress=80)
+
+
+def _run_stage_qa(p: dict[str, Any]) -> None:
+    _stage(p["id"], "QUALITY_CHECK", "quality_check")
+    state = p.get("state") or {}
+    res = state.get("edit_result") or {}
+    path = Path(str(res.get("path") or ""))
+    report: dict[str, Any] = {"ok": False, "file_exists": path.is_file(), "job_id": res.get("job_id")}
+    if path.is_file():
+        report.update({"size_bytes": path.stat().st_size, "sha256": res.get("sha256"), "duration_sec": res.get("duration_sec"), "width": res.get("width"), "height": res.get("height"), "fps": res.get("fps")})
+        report["duration_ok"] = 24.0 <= float(res.get("duration_sec") or 0) <= 35.0 if p["config"]["scope"].startswith("demo") else float(res.get("duration_sec") or 0) >= 300
+        report["resolution_ok"] = int(res.get("width") or 0) >= 960 and int(res.get("height") or 0) >= 540
+        report["subtitles_ok"] = bool(res.get("srt_path") and Path(str(res.get("srt_path"))).is_file())
+        report["audio_ok"] = True  # edit result reports audio boolean; final ffprobe validation is done below if available
+        try:
+            probe = subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)], capture_output=True, text=True, timeout=30)
+            info = json.loads(probe.stdout or "{}")
+            report["ffprobe_ok"] = probe.returncode == 0
+            report["streams"] = [{"codec_type": s.get("codec_type"), "codec_name": s.get("codec_name"), "width": s.get("width"), "height": s.get("height")} for s in info.get("streams") or []]
+            report["audio_ok"] = any(s.get("codec_type") == "audio" for s in info.get("streams") or [])
+            report["video_ok"] = any(s.get("codec_type") == "video" for s in info.get("streams") or [])
+        except Exception as exc:
+            report["ffprobe_error"] = str(exc)[:200]
+        report["ok"] = bool(report.get("duration_ok") and report.get("resolution_ok") and report.get("audio_ok") and report.get("video_ok", False))
+    state["qa_report"] = report
+    state.setdefault("stages", {})["QUALITY_CHECK"] = {"status": "done" if report["ok"] else "failed", "at": _now(), "report": report}
+    _update(p["id"], state=state, progress=90)
+    if not report["ok"]:
+        raise RuntimeError("quality_check_failed:" + json.dumps(report, ensure_ascii=False)[:300])
+
+
+def _register_artifact(internal_path: str, *, filename: str, mime: str, project_id: str, job_id: str = "", source_app: str = "creatorcore.production_director", tenant_id: str = "innerchispa") -> dict[str, Any]:
+    from inneros_core_runtime import universal_artifacts as ua
+
+    return ua.register_artifact(
+        internal_path=internal_path, original_filename=filename, download_filename=filename, mime_type=mime,
+        tenant_id=tenant_id, project_id=project_id, job_id=job_id or "", author_agent="creatorcore.production_director",
+        source_app=source_app, copy_to_managed_store=False,
+    )
+
+
+def _run_stage_export(p: dict[str, Any]) -> None:
+    _stage(p["id"], "EXPORT", "export")
+    state = p.get("state") or {}
+    res = state.get("edit_result") or {}
+    art = state.get("artifacts") or {}
+    project_id = str(p["config"].get("project_id") or p["project_id"] or "")
+    if not art.get("mp4"):
+        reg = _register_artifact(str(res.get("path") or ""), filename="InnerSpark_IS01_secuencia_25s.mp4", mime="video/mp4", project_id=project_id, job_id=str(res.get("job_id") or ""))
+        if not reg.get("ok"):
+            raise RuntimeError(f"mp4_register_failed:{reg.get('error')}")
+        art["mp4"] = {k: reg.get(k) for k in ("artifact_id", "filename", "size_bytes", "sha256", "download_url", "playback_url", "expires_at")}
+    if not art.get("srt") and res.get("srt_path") and Path(str(res["srt_path"])).is_file():
+        reg = _register_artifact(str(res["srt_path"]), filename="InnerSpark_IS01_secuencia_25s.srt", mime="application/x-subrip", project_id=project_id, job_id=str(res.get("job_id") or ""))
+        if reg.get("ok"):
+            art["srt"] = {k: reg.get(k) for k in ("artifact_id", "filename", "size_bytes", "sha256", "download_url", "playback_url")}
+    if not art.get("manifest") and res.get("manifest_path") and Path(str(res["manifest_path"])).is_file():
+        reg = _register_artifact(str(res["manifest_path"]), filename="InnerSpark_IS01_secuencia_25s_manifest.json", mime="application/json", project_id=project_id, job_id=str(res.get("job_id") or ""))
+        if reg.get("ok"):
+            art["manifest"] = {k: reg.get(k) for k in ("artifact_id", "filename", "size_bytes", "sha256", "download_url", "playback_url")}
+    state["artifacts"] = art
+    state.setdefault("stages", {})["EXPORT"] = {"status": "done", "at": _now(), "artifacts": {k: v.get("artifact_id") for k, v in art.items() if isinstance(v, dict)}}
+    _update(p["id"], state=state, progress=97)
+
+
+def _run_stage_review(p: dict[str, Any]) -> None:
+    state = p.get("state") or {}
+    state.setdefault("stages", {})["PRIVATE_REVIEW"] = {"status": "done", "at": _now(), "publication": "not_published"}
+    _update(p["id"], status="private_review", stage="PRIVATE_REVIEW", progress=100, result={"artifacts": state.get("artifacts"), "qa_report": state.get("qa_report"), "edit_job_id": state.get("edit_job_id"), "narration_job_id": state.get("narration_job_id")}, state=state)
+    _event(p["id"], "private_review_ready", stage="PRIVATE_REVIEW", data={"published": False})
+
+
+def process_production(pid: str) -> None:
+    p = _get(pid)
+    if not p or p["status"] not in ACTIVE_STATUSES:
+        return
+    try:
+        for stage_name, fn in (
+            ("VALIDATING", _run_stage_validate), ("PLANNING", _run_stage_planning), ("NARRATION", _run_stage_narration),
+            ("VISUALS", _run_stage_visuals), ("ASSEMBLY", _run_stage_assembly), ("QUALITY_CHECK", _run_stage_qa),
+            ("EXPORT", _run_stage_export), ("PRIVATE_REVIEW", _run_stage_review),
+        ):
+            p = _get(pid)
+            if not p or p["status"] == "cancelled":
+                return
+            if p["status"] == "paused":
+                return
+            state = p.get("state") or {}
+            if (state.get("stages") or {}).get(stage_name, {}).get("status") == "done":
+                continue
+            fn(p)
+        p = _get(pid)
+        if p and p["status"] not in {"private_review", "cancelled"}:
+            _run_stage_review(p)
+    except Exception as exc:
+        p = _get(pid)
+        if p and p["status"] == "cancelled":
+            return
+        if str(exc) == "production_paused":
+            return
+        _update(pid, status="failed", error=f"{type(exc).__name__}: {str(exc)[:900]}")
+        _event(pid, "failed", stage=(p or {}).get("stage", ""), data={"error": str(exc)[:900]})
+
+
+def run_worker() -> None:
+    init_db()
+    while True:
+        try:
+            with _connect() as conn:
+                rows = conn.execute("SELECT id FROM productions WHERE status IN ('queued','validating','planning','narration','visuals','assembly','quality_check','export') ORDER BY created_at ASC LIMIT 1").fetchall()
+            if rows:
+                process_production(rows[0]["id"])
+            else:
+                time.sleep(POLL_SEC)
+        except Exception:
+            time.sleep(POLL_SEC)
+
+
+def review_production(pid: str) -> dict[str, Any]:
+    return production_status(pid)
+
+
+def export_production(pid: str) -> dict[str, Any]:
+    p = _get(pid)
+    if not p:
+        return {"ok": False, "error": "production_not_found"}
+    result = p.get("result") or {}
+    return {"ok": bool(result.get("artifacts")), "production_id": pid, "status": p["status"], "artifacts": result.get("artifacts"), "qa_report": result.get("qa_report")}

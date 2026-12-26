@@ -691,6 +691,10 @@ from inneros_core_runtime.capability_gateway_artifacts import register_artifact_
 
 register_artifact_capabilities(register_capability)
 
+from inneros_core_runtime.capability_gateway_production import register_production_capabilities
+
+register_production_capabilities(register_capability)
+
 from inneros_core_runtime.capability_gateway_hosting import register_hosting_capabilities
 
 register_hosting_capabilities()
