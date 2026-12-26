@@ -153,7 +153,8 @@ class DevAgentRuntime:
                   commit_message TEXT,
                   published_at TEXT,
                   remote_branch TEXT,
-                  pr_url TEXT
+                  pr_url TEXT,
+                  diff_patch TEXT
                 );
                 CREATE TABLE IF NOT EXISTS task_events (
                   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -177,6 +178,7 @@ class DevAgentRuntime:
                 ("published_at", "TEXT"),
                 ("remote_branch", "TEXT"),
                 ("pr_url", "TEXT"),
+                ("diff_patch", "TEXT"),
             ):
                 if col not in existing_cols:
                     self._db.execute(f"ALTER TABLE tasks ADD COLUMN {col} {ddl}")
@@ -530,6 +532,16 @@ class DevAgentRuntime:
             check = _run(["git", "diff", "HEAD", "--ignore-cr-at-eol", "--check", "--", *tracked_changed], wt)
         else:
             check = {"ok": True, "stdout": "", "stderr": ""}
+        patch = _run(["git", "diff", "HEAD", "--ignore-cr-at-eol", "--no-color"], wt, timeout=30)
+        patch_text = (patch.get("stdout") or "")[:40000]
+        for rel in sorted(untracked):
+            if len(patch_text) >= 48000:
+                break
+            new_file = _run(["git", "diff", "--no-index", "--no-color", "--", "/dev/null", rel], wt, timeout=15)
+            chunk = (new_file.get("stdout") or "")[:12000]
+            if chunk:
+                patch_text += ("\n" if patch_text else "") + chunk
+        patch_text = patch_text[:50000]
         diff_stat = (stat.get("stdout") or "")[-4000:]
         if untracked:
             diff_stat = (diff_stat + ("\n" if diff_stat else "") + "Sin seguimiento: " + ", ".join(sorted(untracked)))[:4000]
@@ -537,6 +549,7 @@ class DevAgentRuntime:
             "diff_stat": diff_stat,
             "diff_check": (check.get("stdout") or check.get("stderr") or ("ok" if check.get("ok") else "diff_check_failed"))[-2000:],
             "changed_files": changed[:100],
+            "diff_patch": patch_text,
         }
 
     # ------------------------------------------------------------------
@@ -776,7 +789,8 @@ class DevAgentRuntime:
             "last_text": parsed["last_text"][-12000:] if parsed["last_text"] else t.get("last_text"),
             "tools": parsed["tools"], "test_evidence": parsed["test_evidence"],
             "diff_stat": git["diff_stat"], "diff_check": git["diff_check"],
-            "changed_files": git["changed_files"], "checkpoint": checkpoint,
+            "changed_files": git["changed_files"], "diff_patch": git["diff_patch"],
+            "checkpoint": checkpoint,
         }
         if parsed["done"]:
             updates["outcome"] = parsed["outcome"]
