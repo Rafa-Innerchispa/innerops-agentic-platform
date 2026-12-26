@@ -387,7 +387,13 @@ def _run_stage_planning(p: dict[str, Any]) -> None:
             n = max(1, int((float(ch["target_seconds"]) + 4.9) // 5.04))
             for i in range(n):
                 shots.append({"chapter_index": ch.get("chapter_index"), "shot_index": i + 1, "prompt": ch.get("visual_prompt"), "seconds": 5.04, "status": "planned"})
-        plan = {"scope": "full", "target_seconds": cfg["target_seconds"], "chapters": chapters, "shots": shots, "note": "Full production plan; Wan on-demand per shot, reusing existing clips where possible."}
+        plan = {
+            "scope": "full", "target_seconds": cfg["target_seconds"], "chapters": chapters, "shots": shots,
+            "narration_text": "\n\n".join(str(ch.get("narration") or "") for ch in chapters),
+            "clips": [], "transition": "fade", "transition_sec": 0.45,
+            "music": cfg["music_asset"], "logo": cfg.get("logo"),
+            "note": "Full production plan; Wan on-demand per shot, reusing existing clips where possible.",
+        }
     state["plan"] = plan
     state.setdefault("stages", {})["PLANNING"] = {"status": "done", "at": _now(), "clips": len(plan.get("clips") or []), "shots": len(plan.get("shots") or [])}
     _update(p["id"], state=state, progress=20)
@@ -433,26 +439,65 @@ def _run_stage_visuals(p: dict[str, Any]) -> None:
         _update(p["id"], state=state, progress=55)
         _event(p["id"], "visuals_reused", stage="VISUALS", data={"clips": plan.get("clips")})
         return
-    # Full production: submit Wan jobs for planned shots that have no reusable clip.
-    if state.get("wan_jobs"):
-        return
-    jobs = []
-    for shot in (plan.get("shots") or [])[:1]:
-        body = {"title": f"IS01 · cap{shot['chapter_index']} shot{shot['shot_index']}", "prompt": shot.get("prompt") or "cinematic cosmic documentary", "preset": "alto", "seed": 101}
-        r = _studio("POST", "/api/video/wan/jobs", body, timeout=30)
-        job = r.get("job") or {}
-        if not job.get("id"):
-            raise RuntimeError(f"wan_submit_failed:{r.get('error')}")
-        jobs.append({"shot": shot, "job_id": job["id"]})
-        state["active_job_id"] = job["id"]
-    state["wan_jobs"] = jobs
-    _update(p["id"], state=state, progress=50)
-    for item in jobs:
-        done = _wait_job(item["job_id"], p["id"], "VISUALS")
-        item["result"] = done.get("result")
+    # Full production: generate Wan on-demand per planned shot, checkpointing
+    # after every clip so retry/resume never regenerates a valid clip.
+    jobs = state.get("wan_jobs") if isinstance(state.get("wan_jobs"), dict) else {}
+    plan["clips"] = []
+    shots = plan.get("shots") or []
+    for idx, shot in enumerate(shots):
+        key = f"{shot.get('chapter_index')}_{shot.get('shot_index')}"
+        item = jobs.get(key)
+        if not item or not item.get("result"):
+            body = {
+                "title": f"IS01 · cap{shot['chapter_index']} shot{shot['shot_index']}",
+                "prompt": shot.get("prompt") or "cinematic cosmic documentary",
+                "preset": "alto", "seed": 101 + idx,
+            }
+            r = _studio("POST", "/api/video/wan/jobs", body, timeout=30)
+            job = r.get("job") or {}
+            if not job.get("id"):
+                raise RuntimeError(f"wan_submit_failed:{r.get('error')}")
+            item = {"job_id": job["id"], "shot": shot, "result": None}
+            jobs[key] = item
+            state["wan_jobs"] = jobs
+            state["active_job_id"] = job["id"]
+            _update(p["id"], state=state, progress=min(70, 40 + int(idx / max(1, len(shots)) * 30)))
+            done = _wait_job(job["id"], p["id"], "VISUALS")
+            item["result"] = done.get("result") or {}
+            state["wan_jobs"] = jobs
+            state["active_job_id"] = None
+            _update(p["id"], state=state, progress=min(75, 40 + int((idx + 1) / max(1, len(shots)) * 35)))
+        plan["clips"].append(f"job:{item['job_id']}")
+        state["plan"] = plan
+        _update(p["id"], state=state)
     state["active_job_id"] = None
-    state.setdefault("stages", {})["VISUALS"] = {"status": "done", "at": _now(), "jobs": jobs}
+    state.setdefault("stages", {})["VISUALS"] = {"status": "done", "at": _now(), "jobs": len(jobs), "clips": len(plan["clips"])}
     _update(p["id"], state=state, progress=60)
+
+
+def continue_full(pid: str) -> dict[str, Any]:
+    """Promote a QA-passed demo to the full documentary using the same production_id."""
+    p = _get(pid)
+    if not p:
+        return {"ok": False, "error": "production_not_found"}
+    if p["status"] != "private_review":
+        return {"ok": False, "error": "production_not_in_private_review", "status": p["status"]}
+    if p["scope"] == "full":
+        return {"ok": False, "error": "production_already_full"}
+    state = p.get("state") or {}
+    state["demo_snapshot"] = {"result": p.get("result"), "stages": state.get("stages"), "artifacts": state.get("artifacts")}
+    state["stages"] = {"VALIDATING": (state.get("stages") or {}).get("VALIDATING", {})}
+    for key in ("plan", "narration_job_id", "narration_result", "edit_job_id", "edit_result", "qa_report", "artifacts", "wan_jobs", "active_job_id"):
+        state.pop(key, None)
+    cfg = p["config"]
+    project = _load_project(cfg.get("project_id") or "")
+    if project:
+        cfg["chapters"] = _normalise_chapters(project)
+    cfg["scope"] = "full"
+    cfg["target_seconds"] = float(sum(float(c.get("target_seconds") or 0) for c in (cfg.get("chapters") or [])) or 360)
+    _update(pid, scope="full", config=cfg, state=state, status="queued", stage="VALIDATING", progress=0, result=None, error=None)
+    _event(pid, "continued_full", stage="VALIDATING", data={"target_seconds": cfg["target_seconds"], "demo_artifacts_preserved": True})
+    return {"ok": True, "production_id": pid, "status": "queued", "scope": "full", "target_seconds": cfg["target_seconds"], "demo_artifacts_preserved": True}
 
 
 def _run_stage_assembly(p: dict[str, Any]) -> None:

@@ -30,6 +30,10 @@ def _handler(parameters: dict[str, Any], context: dict[str, Any]) -> dict[str, A
         return pd.review_production(pid)
     if action == "export":
         return pd.export_production(pid)
+    if action == "continue_full":
+        if not parameters.get("owner_approved"):
+            return {"ok": False, "error": "owner_approved_required_for_production_control"}
+        return pd.continue_full(pid)
     if action in {"start", "pause", "resume", "retry", "cancel"}:
         if not parameters.get("owner_approved"):
             return {"ok": False, "error": "owner_approved_required_for_production_control"}
@@ -59,7 +63,7 @@ def register_production_capabilities(register_fn: Optional[Callable[..., Any]] =
         "parameters_schema": {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["create", "validate", "start", "status", "pause", "resume", "retry", "cancel", "review", "export", "list"], "default": "list"},
+                "action": {"type": "string", "enum": ["create", "validate", "start", "status", "pause", "resume", "retry", "cancel", "review", "export", "continue_full", "list"], "default": "list"},
                 "production_id": {"type": "string"},
                 "project_id": {"type": "string"},
                 "manifest": {"type": "object"},
