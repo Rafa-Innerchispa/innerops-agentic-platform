@@ -40,8 +40,8 @@ PROFILES: dict[str, dict[str, Any]] = {
             "device_fabric_health",
             "device_fabric_get",
             "device_fabric_inventory",
-            "device_fabric_discover",
-            "device_fabric_providers",
+            "dmx_status",
+            "dmx_set_scene",
         ],
     },
 
@@ -1621,7 +1621,12 @@ def list_profiles(*, for_model: str | None = None) -> dict[str, Any]:
                     "capability_invoke project.handoff.get.v1 | "
                     "capability_invoke agent.context.bootstrap.v1 | "
                     "capability_invoke inneros.resume_ops_task.v1 | "
-                    "route_mcp_tools(requested_profile='coordination'|'ide_ops')"
+                    "route_mcp_tools(requested_profile='coordination'|'ide_ops'|'home')"
+                ),
+                "dmx_lights": (
+                    "dmx_status then dmx_set_scene. Pulpos/tachos/beams = target, not scene: "
+                    "dmx_set_scene(color='magenta', target='pulpos', brightness=200) or scene='frenzy'|'rainbow'. "
+                    "No canales DMX crudos. Perfil home tiene dmx_blackout."
                 ),
                 "orchestrator_observability": "get_coordination_live + list_ops_tasks (ralfia:read)",
             }
