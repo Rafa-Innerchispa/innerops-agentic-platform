@@ -97,10 +97,11 @@ El runtime también está expuesto en el gateway de capacidades MCP:
 14. **Herramienta MCP usada por Qwen dentro del bucle:** tarea `dev_54afb7729ade`; Qwen llamó `await tools["inneros_mcp_router"]["capability_search"]("artifacts")` mediante la herramienta `execute` y devolvió los 10 `artifacts.*.v1` (register/get/list/download/preview/share/backup/link/versions/revoke). Sin modificar archivos; aprobada → `finished`.
 15. **Memoria de proyecto entre tareas:** tabla SQLite `project_memory` por repo; al completar una tarea se guardan las últimas 8 entradas (título, estado, diff, pruebas, resumen). `studio.dev_agent.v1` añade `action=memory`. El prompt incluye `CONTEXTO OBLIGATORIO — MEMORIA RECIENTE DEL PROYECTO`. Prueba: tarea `dev_257b1fe1a62b` recordó `task_id anterior: dev_5d19cfc9bd82` y su texto sin usar herramientas ni leer archivos.
 16. **Diff completo y log de herramientas en UI:** tarea `dev_fc2fa0103806` creó `docs/DEV_AGENT_DIFF_PROBE.md`; `diff_patch` guardó el diff completo (242 chars, incluye archivo nuevo) y la UI desplegó `write · completed` y el parche. Captura: `outputs/evidence/devstudio_diff_tools_ui.png`; sin errores de consola. Aprobada con commit `38daf7a5bf632426d9c5d0799555fb5ea904bdb4`.
+17. **Mapa de repositorio persistente:** tabla `repo_maps`; `studio.dev_agent.v1` añade `action=repo_map` (con `refresh`). Genera y cachea por 1 h: ref/main SHA, tracked files, directorios top-level, root/key files y últimos 6 commits; se inyecta en el prompt. Prueba Studio: `main_sha=c6dc27e`, 23 tracked files; tarea `dev_410e60f37c04` respondió usando el mapa.
 
 ## Pendientes explícitos
 
 - Completar la producción IS01 de 5–6 minutos (9 clips restantes + guion aprobado + narración completa + export final); no se declara terminada.
 - Validar en vivo el flujo de ChatGPT sobre video y registrar mejoras concretas.
 - PR draft opcional (`create_pr=true`) implementado pero no ejecutado aún en un PR real; el push de rama sí está verificado. No existe auto-merge ni push a `main`.
-- Mapa de repositorio persistente; la memoria de tareas y la UI de diff/log ya están operativas.
+- Limpieza/retención de worktrees antiguos; la memoria, el mapa de repo y la UI de diff/log ya están operativos.
