@@ -304,6 +304,13 @@ def _dev_agent_handler(parameters: dict[str, Any], context: dict[str, Any]) -> d
         status = str(parameters.get("status") or "").strip() or None
         tasks = rt.list_tasks(limit=limit, status=status)
         return {"ok": True, "count": len(tasks), "tasks": tasks}
+    if action == "memory":
+        try:
+            limit = int(parameters.get("limit") or 10)
+        except Exception:
+            limit = 10
+        repo = str(parameters.get("repo") or "").strip()
+        return rt.get_project_memory(repo=repo, limit=limit)
     if action == "get":
         if not task_id:
             return {"ok": False, "error": "task_id_required"}
@@ -563,7 +570,7 @@ def register_studio_creatorcore_capabilities(
                 properties={
                     "action": {
                         "type": "string",
-                        "enum": ["list", "get", "create", "approve", "reject", "retry", "cancel", "publish"],
+                        "enum": ["list", "get", "memory", "create", "approve", "reject", "retry", "cancel", "publish"],
                         "default": "list",
                     },
                     "task_id": {"type": "string"},

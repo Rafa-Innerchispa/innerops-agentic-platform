@@ -163,6 +163,11 @@ class DevAgentRuntime:
                   data_json TEXT NOT NULL DEFAULT '{}'
                 );
                 CREATE INDEX IF NOT EXISTS idx_task_events_task ON task_events(task_id, id);
+                CREATE TABLE IF NOT EXISTS project_memory (
+                  repo TEXT PRIMARY KEY,
+                  entries_json TEXT NOT NULL DEFAULT '[]',
+                  updated_at TEXT NOT NULL
+                );
                 """
             )
             existing_cols = {row[1] for row in self._db.execute("PRAGMA table_info(tasks)").fetchall()}
@@ -232,6 +237,49 @@ class DevAgentRuntime:
         for row in reversed(rows):
             out.append({"at": row["at"], "kind": row["kind"], "data": _json_load(row["data_json"], {})})
         return out
+
+    def _project_memory(self, repo: str, limit: int = 5) -> list[dict[str, Any]]:
+        with self._db_lock:
+            row = self._db.execute("SELECT entries_json FROM project_memory WHERE repo=?", (repo,)).fetchone()
+        entries = _json_load(row["entries_json"], []) if row else []
+        return entries[-max(1, min(int(limit), 20)):]
+
+    def get_project_memory(self, repo: str = "", limit: int = 10) -> dict[str, Any]:
+        if repo:
+            return {"ok": True, "repo": repo, "entries": self._project_memory(repo, limit=limit)}
+        with self._db_lock:
+            rows = self._db.execute("SELECT repo, entries_json, updated_at FROM project_memory ORDER BY updated_at DESC").fetchall()
+        out = []
+        for row in rows:
+            out.append({"repo": row["repo"], "updated_at": row["updated_at"], "entries": _json_load(row["entries_json"], [])[-max(1, min(int(limit), 20)):]})
+        return {"ok": True, "projects": out}
+
+    def _record_project_memory(self, task: dict[str, Any], *, status: str, outcome: Any, git: dict[str, Any], last_text: str, test_evidence: list[Any]) -> None:
+        repo = str(task.get("repo") or "")
+        if not repo:
+            return
+        entry = {
+            "task_id": task["id"],
+            "title": task.get("title") or "",
+            "status": status,
+            "outcome": outcome,
+            "changed_files": (git.get("changed_files") or [])[:30],
+            "diff_stat": (git.get("diff_stat") or "")[:1200],
+            "tests_count": len(test_evidence or []),
+            "last_text": (last_text or "")[-800:],
+            "at": _now(),
+        }
+        with self._db_lock:
+            row = self._db.execute("SELECT entries_json FROM project_memory WHERE repo=?", (repo,)).fetchone()
+            entries = _json_load(row["entries_json"], []) if row else []
+            entries.append(entry)
+            entries = entries[-8:]
+            self._db.execute(
+                "INSERT INTO project_memory(repo, entries_json, updated_at) VALUES(?,?,?) "
+                "ON CONFLICT(repo) DO UPDATE SET entries_json=excluded.entries_json, updated_at=excluded.updated_at",
+                (repo, json.dumps(entries, ensure_ascii=False), _now()),
+            )
+            self._db.commit()
 
     # ------------------------------------------------------------------
     # public operations
@@ -503,6 +551,19 @@ class DevAgentRuntime:
                 "\nCONTEXTO DEL INTENTO ANTERIOR (resumen; el worktree puede contener cambios ya hechos):\n"
                 f"{prior_text}\n"
             )
+        memory = self._project_memory(str(t.get("repo") or ""), limit=4)
+        memory_block = ""
+        if memory:
+            lines = []
+            for e in memory:
+                lines.append(
+                    f"- {e.get('task_id')} [{e.get('status')}] {str(e.get('title') or '')[:100]}: "
+                    f"{(e.get('last_text') or '').replace(chr(10), ' ')[:260]}"
+                )
+            memory_block = (
+                "\nMEMORIA RECIENTE DEL PROYECTO (contexto de tareas anteriores; no repetir errores):\n"
+                + "\n".join(lines) + "\n"
+            )
         return (
             "Eres el agente de desarrollo local de InnerOS (Qwen3-Coder), trabajando como Codex.\n"
             "Tu método: explorar -> planificar -> editar -> probar -> corregir -> resumir con evidencia.\n"
@@ -510,6 +571,7 @@ class DevAgentRuntime:
             f"Rama de trabajo: {t['work_branch']}\n\n"
             f"OBJETIVO DEL USUARIO:\n{t['prompt']}\n\n"
             f"{prior_block}"
+            f"{memory_block}"
             "REGLAS OBLIGATORIAS:\n"
             "1. Trabaja únicamente dentro de este worktree; no salgas de él.\n"
             "2. No hagas push, no cambies de rama y no toques main.\n"
@@ -721,6 +783,10 @@ class DevAgentRuntime:
             updates["error"] = None if new_status == "review" else f"agent_outcome:{parsed['outcome']}"
         self._update(task_id, **updates)
         if parsed["done"]:
+            self._record_project_memory(
+                t, status=new_status, outcome=parsed["outcome"], git=git,
+                last_text=parsed["last_text"], test_evidence=parsed["test_evidence"],
+            )
             self._event(task_id, "review_ready" if new_status == "review" else "failed", {
                 "outcome": parsed["outcome"], "diff_stat": git["diff_stat"], "changed_files": git["changed_files"],
             })
