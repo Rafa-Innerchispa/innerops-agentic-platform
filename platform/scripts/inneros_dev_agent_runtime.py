@@ -561,7 +561,8 @@ class DevAgentRuntime:
                     f"{(e.get('last_text') or '').replace(chr(10), ' ')[:260]}"
                 )
             memory_block = (
-                "\nMEMORIA RECIENTE DEL PROYECTO (contexto de tareas anteriores; no repetir errores):\n"
+                "\nCONTEXTO OBLIGATORIO — MEMORIA RECIENTE DEL PROYECTO (ya está incluida en este mensaje; "
+                "úsala directamente sin buscar archivos para recordarla; no repetir errores):\n"
                 + "\n".join(lines) + "\n"
             )
         return (
