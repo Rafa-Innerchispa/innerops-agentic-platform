@@ -314,6 +314,16 @@ def _dev_agent_handler(parameters: dict[str, Any], context: dict[str, Any]) -> d
     if action == "repo_map":
         repo = str(parameters.get("repo") or "Rafa-Innerchispa/inneros-local-studio").strip()
         return rt.get_repo_map(repo=repo, refresh=bool(parameters.get("refresh", False)))
+    if action == "cleanup":
+        dry_run = bool(parameters.get("dry_run", True))
+        if not dry_run and not parameters.get("owner_approved"):
+            return {"ok": False, "error": "owner_approved_required_for_cleanup"}
+        try:
+            keep_last = int(parameters.get("keep_last") or 20)
+            max_age_days = float(parameters.get("max_age_days") if parameters.get("max_age_days") is not None else 14)
+        except Exception:
+            return {"ok": False, "error": "invalid_cleanup_parameters"}
+        return rt.cleanup_worktrees(keep_last=keep_last, max_age_days=max_age_days, dry_run=dry_run)
     if action == "get":
         if not task_id:
             return {"ok": False, "error": "task_id_required"}
@@ -573,7 +583,7 @@ def register_studio_creatorcore_capabilities(
                 properties={
                     "action": {
                         "type": "string",
-                        "enum": ["list", "get", "memory", "repo_map", "create", "approve", "reject", "retry", "cancel", "publish"],
+                        "enum": ["list", "get", "memory", "repo_map", "cleanup", "create", "approve", "reject", "retry", "cancel", "publish"],
                         "default": "list",
                     },
                     "task_id": {"type": "string"},
@@ -590,6 +600,9 @@ def register_studio_creatorcore_capabilities(
                     "status": {"type": "string"},
                     "limit": {"type": "integer", "default": 20},
                     "refresh": {"type": "boolean", "default": False},
+                    "keep_last": {"type": "integer", "default": 20},
+                    "max_age_days": {"type": "number", "default": 14},
+                    "dry_run": {"type": "boolean", "default": True},
                     "note": {"type": "string"},
                     "create_pr": {"type": "boolean", "default": False},
                     "owner_approved": {"type": "boolean", "default": False},

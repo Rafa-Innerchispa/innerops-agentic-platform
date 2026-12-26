@@ -326,6 +326,62 @@ class DevAgentRuntime:
             self._db.commit()
         return {"ok": True, "repo": repo, "map": built["map_text"], "main_sha": built["main_sha"], "updated_at": now, "cached": False}
 
+    def cleanup_worktrees(self, *, keep_last: int = 20, max_age_days: float = 14.0, dry_run: bool = True) -> dict[str, Any]:
+        """Safely prune old, clean, terminal DevStudio worktrees only.
+
+        Never touches other agents' worktrees, active tasks, dirty worktrees,
+        or branches. Uses git worktree remove without --force.
+        """
+        keep_last = max(1, min(int(keep_last), 200))
+        max_age_days = max(0.0, float(max_age_days))
+        with self._db_lock:
+            rows = self._db.execute(
+                "SELECT * FROM tasks WHERE worktree LIKE ? ORDER BY created_at DESC",
+                ("%local-agent__devstudio-dev_%",),
+            ).fetchall()
+        tasks = [self._decode(r) for r in rows]
+        protected = {t["id"] for t in tasks[:keep_last]}
+        now = time.time()
+        candidates: list[dict[str, Any]] = []
+        removed: list[dict[str, Any]] = []
+        skipped: list[dict[str, Any]] = []
+        for t in tasks:
+            if t["id"] in protected:
+                skipped.append({"task_id": t["id"], "reason": "recent_keep_last"})
+                continue
+            if t["status"] in ACTIVE_STATUSES:
+                skipped.append({"task_id": t["id"], "reason": "active"})
+                continue
+            age_days = (now - _iso_to_ts(str(t.get("created_at") or ""))) / 86400.0
+            if age_days < max_age_days:
+                skipped.append({"task_id": t["id"], "reason": "too_new", "age_days": round(age_days, 3)})
+                continue
+            wt = Path(str(t.get("worktree") or ""))
+            if not wt.exists():
+                skipped.append({"task_id": t["id"], "reason": "already_missing"})
+                continue
+            if not wt.name.startswith("local-agent__devstudio-dev_") or "local-agent__devstudio-dev_" not in str(wt):
+                skipped.append({"task_id": t["id"], "reason": "outside_devstudio_namespace"})
+                continue
+            dirty = _run(["git", "status", "--porcelain"], wt, timeout=20)
+            if not dirty.get("ok") or (dirty.get("stdout") or "").strip():
+                skipped.append({"task_id": t["id"], "reason": "dirty_worktree"})
+                continue
+            item = {"task_id": t["id"], "status": t["status"], "worktree": str(wt), "age_days": round(age_days, 3)}
+            candidates.append(item)
+            if not dry_run:
+                source = Path(ALLOWED_REPOS[t["repo"]]["source"])
+                rm = _run(["git", "worktree", "remove", str(wt)], source, timeout=60)
+                if rm.get("ok"):
+                    removed.append(item)
+                    self._event(t["id"], "worktree_cleaned", {"worktree": str(wt), "dry_run": False})
+                else:
+                    skipped.append({"task_id": t["id"], "reason": "worktree_remove_failed", "detail": (rm.get("stderr") or rm.get("stdout") or "")[:200]})
+        return {
+            "ok": True, "dry_run": bool(dry_run), "keep_last": keep_last, "max_age_days": max_age_days,
+            "candidates": candidates, "removed": removed, "skipped": skipped[:80],
+        }
+
     def _record_project_memory(self, task: dict[str, Any], *, status: str, outcome: Any, git: dict[str, Any], last_text: str, test_evidence: list[Any]) -> None:
         repo = str(task.get("repo") or "")
         if not repo:
