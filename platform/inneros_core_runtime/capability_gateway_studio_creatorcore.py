@@ -311,6 +311,9 @@ def _dev_agent_handler(parameters: dict[str, Any], context: dict[str, Any]) -> d
             limit = 10
         repo = str(parameters.get("repo") or "").strip()
         return rt.get_project_memory(repo=repo, limit=limit)
+    if action == "repo_map":
+        repo = str(parameters.get("repo") or "Rafa-Innerchispa/inneros-local-studio").strip()
+        return rt.get_repo_map(repo=repo, refresh=bool(parameters.get("refresh", False)))
     if action == "get":
         if not task_id:
             return {"ok": False, "error": "task_id_required"}
@@ -570,7 +573,7 @@ def register_studio_creatorcore_capabilities(
                 properties={
                     "action": {
                         "type": "string",
-                        "enum": ["list", "get", "memory", "create", "approve", "reject", "retry", "cancel", "publish"],
+                        "enum": ["list", "get", "memory", "repo_map", "create", "approve", "reject", "retry", "cancel", "publish"],
                         "default": "list",
                     },
                     "task_id": {"type": "string"},
@@ -586,6 +589,7 @@ def register_studio_creatorcore_capabilities(
                     },
                     "status": {"type": "string"},
                     "limit": {"type": "integer", "default": 20},
+                    "refresh": {"type": "boolean", "default": False},
                     "note": {"type": "string"},
                     "create_pr": {"type": "boolean", "default": False},
                     "owner_approved": {"type": "boolean", "default": False},

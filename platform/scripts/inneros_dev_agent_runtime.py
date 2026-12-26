@@ -20,6 +20,7 @@ import sqlite3
 import subprocess
 import threading
 import time
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -169,6 +170,12 @@ class DevAgentRuntime:
                   entries_json TEXT NOT NULL DEFAULT '[]',
                   updated_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS repo_maps (
+                  repo TEXT PRIMARY KEY,
+                  map_text TEXT NOT NULL,
+                  main_sha TEXT,
+                  updated_at TEXT NOT NULL
+                );
                 """
             )
             existing_cols = {row[1] for row in self._db.execute("PRAGMA table_info(tasks)").fetchall()}
@@ -255,6 +262,69 @@ class DevAgentRuntime:
         for row in rows:
             out.append({"repo": row["repo"], "updated_at": row["updated_at"], "entries": _json_load(row["entries_json"], [])[-max(1, min(int(limit), 20)):]})
         return {"ok": True, "projects": out}
+
+    def _build_repo_map(self, repo: str) -> dict[str, Any]:
+        source = Path(ALLOWED_REPOS[repo]["source"])
+        if not source.exists():
+            return {"ok": False, "error": "source_repo_missing"}
+        files_res = _run(["git", "ls-files"], source, timeout=40)
+        paths = [p for p in (files_res.get("stdout") or "").splitlines() if p]
+        if not paths:
+            return {"ok": False, "error": "repo_map_no_files", "detail": files_res.get("stderr")}
+        dir_counts = Counter(p.split("/", 1)[0] for p in paths if "/" in p)
+        top_lines = [f"{d}/ ({n} files)" for d, n in dir_counts.most_common(18)]
+        root_files = [p for p in paths if "/" not in p][:30]
+        key_candidates = [
+            "README.md", "platform/README.md", "studio/README.md", "package.json",
+            "platform/package.json", "pyproject.toml", "platform/pyproject.toml",
+            "requirements.txt", "platform/requirements.txt", "AGENTS.md", "AGENT_CONTRACT.md",
+        ]
+        path_set = set(paths)
+        keys = [k for k in key_candidates if k in path_set]
+        main_ref = "refs/remotes/origin/main"
+        has_main = _run(["git", "rev-parse", "--verify", main_ref], source, timeout=10).get("ok")
+        ref = main_ref if has_main else "HEAD"
+        sha = (_run(["git", "rev-parse", "--short", ref], source, timeout=10).get("stdout") or "").strip()
+        log = _run(["git", "log", "-6", "--oneline", ref], source, timeout=15)
+        log_lines = (log.get("stdout") or "").splitlines()
+        lines = [
+            f"Repo: {repo}",
+            f"Ref: {ref} @ {sha}",
+            f"Tracked files: {len(paths)}",
+            "Top-level directories:",
+            *[f"  {x}" for x in top_lines],
+            "Root files: " + (", ".join(root_files) if root_files else "(none)"),
+            "Key files: " + (", ".join(keys) if keys else "(none detected)"),
+            "Recent commits:",
+            *[f"  {x}" for x in log_lines],
+        ]
+        return {"ok": True, "map_text": "\n".join(lines)[:8000], "main_sha": sha, "files_count": len(paths)}
+
+    def get_repo_map(self, *, repo: str = DEFAULT_REPO, refresh: bool = False) -> dict[str, Any]:
+        if repo not in ALLOWED_REPOS:
+            return {"ok": False, "error": "repo_not_allowed", "allowed": list(ALLOWED_REPOS)}
+        now = _now()
+        if not refresh:
+            with self._db_lock:
+                row = self._db.execute("SELECT map_text, main_sha, updated_at FROM repo_maps WHERE repo=?", (repo,)).fetchone()
+            if row:
+                try:
+                    age = time.time() - _iso_to_ts(row["updated_at"])
+                except Exception:
+                    age = 10**9
+                if age < 3600:
+                    return {"ok": True, "repo": repo, "map": row["map_text"], "main_sha": row["main_sha"], "updated_at": row["updated_at"], "cached": True}
+        built = self._build_repo_map(repo)
+        if not built.get("ok"):
+            return built
+        with self._db_lock:
+            self._db.execute(
+                "INSERT INTO repo_maps(repo, map_text, main_sha, updated_at) VALUES(?,?,?,?) "
+                "ON CONFLICT(repo) DO UPDATE SET map_text=excluded.map_text, main_sha=excluded.main_sha, updated_at=excluded.updated_at",
+                (repo, built["map_text"], built["main_sha"], now),
+            )
+            self._db.commit()
+        return {"ok": True, "repo": repo, "map": built["map_text"], "main_sha": built["main_sha"], "updated_at": now, "cached": False}
 
     def _record_project_memory(self, task: dict[str, Any], *, status: str, outcome: Any, git: dict[str, Any], last_text: str, test_evidence: list[Any]) -> None:
         repo = str(task.get("repo") or "")
@@ -578,6 +648,13 @@ class DevAgentRuntime:
                 "úsala directamente sin buscar archivos para recordarla; no repetir errores):\n"
                 + "\n".join(lines) + "\n"
             )
+        repo_map_res = self.get_repo_map(repo=str(t.get("repo") or DEFAULT_REPO), refresh=False)
+        repo_map_block = ""
+        if repo_map_res.get("ok"):
+            repo_map_block = (
+                "\nMAPA PERSISTENTE DEL REPOSITORIO (resumen cacheado; usa read/shell para detalles):\n"
+                + str(repo_map_res.get("map") or "")[:3500] + "\n"
+            )
         return (
             "Eres el agente de desarrollo local de InnerOS (Qwen3-Coder), trabajando como Codex.\n"
             "Tu método: explorar -> planificar -> editar -> probar -> corregir -> resumir con evidencia.\n"
@@ -586,6 +663,7 @@ class DevAgentRuntime:
             f"OBJETIVO DEL USUARIO:\n{t['prompt']}\n\n"
             f"{prior_block}"
             f"{memory_block}"
+            f"{repo_map_block}"
             "REGLAS OBLIGATORIAS:\n"
             "1. Trabaja únicamente dentro de este worktree; no salgas de él.\n"
             "2. No hagas push, no cambies de rama y no toques main.\n"
