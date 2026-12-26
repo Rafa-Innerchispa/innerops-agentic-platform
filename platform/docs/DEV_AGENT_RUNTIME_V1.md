@@ -96,10 +96,11 @@ El runtime también está expuesto en el gateway de capacidades MCP:
 13. **Publicación explícita de rama:** `studio.dev_agent.v1` añade `action=publish` con `owner_approved=true`; la UI muestra **Publicar rama** solo tras aprobación. Hace `git push -u origin local-agent/devstudio-dev_<id>` y opcionalmente `gh pr create --draft`; nunca fusiona ni escribe `main`. Probado con `dev_6cda0f481602`: rama remota `local-agent/devstudio-dev_6cda0f481602` publicada en `8c167e7`; `main` de Studio permaneció en `c6dc27e`.
 14. **Herramienta MCP usada por Qwen dentro del bucle:** tarea `dev_54afb7729ade`; Qwen llamó `await tools["inneros_mcp_router"]["capability_search"]("artifacts")` mediante la herramienta `execute` y devolvió los 10 `artifacts.*.v1` (register/get/list/download/preview/share/backup/link/versions/revoke). Sin modificar archivos; aprobada → `finished`.
 15. **Memoria de proyecto entre tareas:** tabla SQLite `project_memory` por repo; al completar una tarea se guardan las últimas 8 entradas (título, estado, diff, pruebas, resumen). `studio.dev_agent.v1` añade `action=memory`. El prompt incluye `CONTEXTO OBLIGATORIO — MEMORIA RECIENTE DEL PROYECTO`. Prueba: tarea `dev_257b1fe1a62b` recordó `task_id anterior: dev_5d19cfc9bd82` y su texto sin usar herramientas ni leer archivos.
+16. **Diff completo y log de herramientas en UI:** tarea `dev_fc2fa0103806` creó `docs/DEV_AGENT_DIFF_PROBE.md`; `diff_patch` guardó el diff completo (242 chars, incluye archivo nuevo) y la UI desplegó `write · completed` y el parche. Captura: `outputs/evidence/devstudio_diff_tools_ui.png`; sin errores de consola. Aprobada con commit `38daf7a5bf632426d9c5d0799555fb5ea904bdb4`.
 
 ## Pendientes explícitos
 
 - Completar la producción IS01 de 5–6 minutos (9 clips restantes + guion aprobado + narración completa + export final); no se declara terminada.
 - Validar en vivo el flujo de ChatGPT sobre video y registrar mejoras concretas.
 - PR draft opcional (`create_pr=true`) implementado pero no ejecutado aún en un PR real; el push de rama sí está verificado. No existe auto-merge ni push a `main`.
-- Mapa de repositorio persistente y UI de diff completo/log de herramientas; la memoria de tareas por repo ya está operativa.
+- Mapa de repositorio persistente; la memoria de tareas y la UI de diff/log ya están operativas.
