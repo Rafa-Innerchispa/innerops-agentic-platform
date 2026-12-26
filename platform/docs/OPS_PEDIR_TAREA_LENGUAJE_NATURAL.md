@@ -11,6 +11,15 @@ Incluye **quién**, **qué** y **que autorizas**. El **repo de GitHub** solo hac
 3. **Repo** — solo si vas a tocar código: puedes decir el proyecto (“GhostBridge”, “innerops”) sin el nombre completo; InnerOS intenta resolverlo al crear la tarea.
 4. **Que autorizas** que trabaje (gasto de agente si aplica).
 
+### Complejidad / modelo (opcional, sin memorizar nombres)
+
+Puedes decir **`model_tier economy`** (barato, por defecto), **`standard`**, **`frontier`** (trabajo difícil), o **`local`** (sin créditos nube). ChatGPT lo pasa en el payload; InnerOS elige el modelo del proveedor. Si no dices nada, va **economy**.
+
+> Autorizo a Codex en `Rafa-Innerchispa/innerops-agentic-platform`, **tier economy**: arreglar el test X.  
+> Autorizo a Codex, **tier frontier**: diseño de arquitectura multi-nodo con evidencia.
+
+Ver también `OPS_INTERNAL_MODEL_ECONOMY.md`.
+
 ### Nodo Intel vs AMD (Antigravity / Codex)
 
 Si no dices nada, **Antigravity va a Intel** (`.4`). Puedes forzar en la misma frase:

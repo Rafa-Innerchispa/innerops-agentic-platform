@@ -51,6 +51,11 @@ def _run_script(script: str, argv: list[str], *, env: dict[str, str] | None = No
 
 
 def _git_head() -> str:
+    sha_file = ROOT / ".runtime_git_sha"
+    if sha_file.is_file():
+        pinned = sha_file.read_text(encoding="utf-8").strip()
+        if pinned:
+            return pinned
     proc = subprocess.run(
         ["git", "-C", str(ROOT.parent), "rev-parse", "HEAD"],
         capture_output=True,
