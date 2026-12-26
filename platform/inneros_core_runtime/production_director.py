@@ -12,6 +12,7 @@ import sqlite3
 import subprocess
 import time
 import uuid
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -557,6 +558,62 @@ def _run_stage_export(p: dict[str, Any]) -> None:
         reg = _register_artifact(str(res["manifest_path"]), filename="InnerSpark_IS01_secuencia_25s_manifest.json", mime="application/json", project_id=project_id, job_id=str(res.get("job_id") or ""))
         if reg.get("ok"):
             art["manifest"] = {k: reg.get(k) for k in ("artifact_id", "filename", "size_bytes", "sha256", "download_url", "playback_url")}
+    narration = state.get("narration_result") or {}
+    if not art.get("wav") and narration.get("path") and Path(str(narration["path"])).is_file():
+        reg = _register_artifact(str(narration["path"]), filename="InnerSpark_IS01_secuencia_25s_narracion.wav", mime="audio/wav", project_id=project_id, job_id=str(narration.get("job_id") or ""))
+        if reg.get("ok"):
+            art["wav"] = {k: reg.get(k) for k in ("artifact_id", "filename", "size_bytes", "sha256", "download_url", "playback_url")}
+    ARTIFACT_ROOT.mkdir(parents=True, exist_ok=True)
+    qa_path = ARTIFACT_ROOT / f"{p['id']}_qa_report.json"
+    if not art.get("qa_report"):
+        qa_path.write_text(json.dumps(state.get("qa_report") or {}, ensure_ascii=False, indent=2), encoding="utf-8")
+        reg = _register_artifact(str(qa_path), filename="InnerSpark_IS01_secuencia_25s_qa_report.json", mime="application/json", project_id=project_id)
+        if reg.get("ok"):
+            art["qa_report"] = {k: reg.get(k) for k in ("artifact_id", "filename", "size_bytes", "sha256", "download_url", "playback_url")}
+    script_path = ARTIFACT_ROOT / f"{p['id']}_script.json"
+    if not art.get("script"):
+        script_path.write_text(json.dumps({"project_id": project_id, "title": p["title"], "chapters": p["config"].get("chapters") or []}, ensure_ascii=False, indent=2), encoding="utf-8")
+        reg = _register_artifact(str(script_path), filename="InnerSpark_IS01_secuencia_25s_script.json", mime="application/json", project_id=project_id)
+        if reg.get("ok"):
+            art["script"] = {k: reg.get(k) for k in ("artifact_id", "filename", "size_bytes", "sha256", "download_url", "playback_url")}
+    story_path = ARTIFACT_ROOT / f"{p['id']}_storyboard.json"
+    if not art.get("storyboard"):
+        story_path.write_text(json.dumps(state.get("plan") or {}, ensure_ascii=False, indent=2), encoding="utf-8")
+        reg = _register_artifact(str(story_path), filename="InnerSpark_IS01_secuencia_25s_storyboard.json", mime="application/json", project_id=project_id)
+        if reg.get("ok"):
+            art["storyboard"] = {k: reg.get(k) for k in ("artifact_id", "filename", "size_bytes", "sha256", "download_url", "playback_url")}
+    final_path = Path(str(res.get("path") or ""))
+    sheet_path = ARTIFACT_ROOT / f"{p['id']}_contact_sheet.jpg"
+    if not art.get("contact_sheet") and final_path.is_file():
+        try:
+            subprocess.run(
+                ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(final_path),
+                 "-vf", "select='eq(n,0)+eq(n,120)+eq(n,240)+eq(n,360)+eq(n,480)',scale=480:-1,tile=3x2",
+                 "-frames:v", "1", str(sheet_path)],
+                capture_output=True, text=True, timeout=60,
+            )
+            if sheet_path.is_file():
+                reg = _register_artifact(str(sheet_path), filename="InnerSpark_IS01_secuencia_25s_contact_sheet.jpg", mime="image/jpeg", project_id=project_id)
+                if reg.get("ok"):
+                    art["contact_sheet"] = {k: reg.get(k) for k in ("artifact_id", "filename", "size_bytes", "sha256", "download_url", "playback_url")}
+        except Exception:
+            pass
+    zip_path = ARTIFACT_ROOT / f"{p['id']}_source_package.zip"
+    if not art.get("source_package") and final_path.is_file():
+        try:
+            with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+                for name, path in (("script.json", script_path), ("storyboard.json", story_path), ("qa_report.json", qa_path)):
+                    if path.is_file():
+                        zf.write(path, name)
+                for name, key in (("manifest.json", "manifest_path"), ("editable_project.json", "project_path"), ("subtitles.srt", "srt_path")):
+                    fp = Path(str(res.get(key) or ""))
+                    if fp.is_file():
+                        zf.write(fp, name)
+            reg = _register_artifact(str(zip_path), filename="InnerSpark_IS01_secuencia_25s_source_package.zip", mime="application/zip", project_id=project_id)
+            if reg.get("ok"):
+                art["source_package"] = {k: reg.get(k) for k in ("artifact_id", "filename", "size_bytes", "sha256", "download_url", "playback_url")}
+        except Exception:
+            pass
     state["artifacts"] = art
     state.setdefault("stages", {})["EXPORT"] = {"status": "done", "at": _now(), "artifacts": {k: v.get("artifact_id") for k, v in art.items() if isinstance(v, dict)}}
     _update(p["id"], state=state, progress=97)
