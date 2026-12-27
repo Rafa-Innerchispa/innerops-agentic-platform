@@ -1279,6 +1279,7 @@ def run_local_model(
     temperature: float = 0.2,
     preferred_node: str | None = None,
     preferred_model: str | None = None,
+    fail_closed_node_routing: bool = False,
 ) -> dict[str, Any]:
     classification = classify_task_runtime(prompt, task_type=task_type)
     selected = model or preferred_model or classification["recommended_model"] or _pick_model(classification["task_type"])
@@ -1324,6 +1325,19 @@ def run_local_model(
         and capacity.get("preferred_node") == "intel"
         and capacity.get("intel_relief_available")
     ):
+        if fail_closed_node_routing and node_hint in {"amd", "local-amd-5"}:
+            return {
+                "ok": False,
+                "error": "execution_node_mismatch_fail_closed",
+                "fallback_silent": False,
+                "fallback_reason": "amd_unavailable_fail_closed",
+                "selected_node": "amd",
+                "requested_node": node_hint,
+                "provider_id": provider_id,
+                "recommended_model": selected,
+                "selected_model": selected,
+                "capacity": capacity,
+            }
         provider_id = "local-intel-4"
         backend = "ollama"
         if not _sel or ":" not in _sel:

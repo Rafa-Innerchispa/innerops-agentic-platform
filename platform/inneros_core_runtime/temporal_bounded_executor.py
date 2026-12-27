@@ -306,7 +306,64 @@ def is_read_only_audit_task(envelope_dict: Dict[str, Any]) -> bool:
     return task_class in {"read_only", "audit"}
 
 
-def _default_verify_command(envelope_dict: Dict[str, Any]) -> List[str]:
+def _bridge_only_verify_paths() -> tuple[str, ...]:
+    return DEFAULT_OFFLINE_VERIFY
+
+
+def _skip_default_bridge_verify(envelope_dict: Dict[str, Any], *, generated_tests: list[str] | None = None) -> bool:
+    """Do not run the Temporal bridge self-test when the task has real objective tests."""
+    payload = envelope_dict.get("payload") if isinstance(envelope_dict.get("payload"), dict) else {}
+    if payload.get("scope") == "control_plane_temporal_dev_swarm_worktree_only":
+        return True
+    if _parse_required_objective_paths(envelope_dict):
+        return True
+    if generated_tests:
+        return True
+    if envelope_dict.get("verify_tests") or envelope_dict.get("verify_command"):
+        return True
+    return False
+
+
+def _detect_worktree_contamination(wt_path: Path, *, max_files: int = 40) -> dict[str, Any]:
+    """Block bounded runs when the checkout has mass line-ending-only drift."""
+    if not wt_path.is_dir() or not (wt_path / ".git").exists():
+        return {"contaminated": False, "skipped": "not_git_worktree"}
+    try:
+        raw = subprocess.run(
+            ["git", "diff", "--numstat", "HEAD"],
+            cwd=str(wt_path),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        ignore = subprocess.run(
+            ["git", "diff", "--ignore-cr-at-eol", "--numstat", "HEAD"],
+            cwd=str(wt_path),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    except Exception as exc:
+        return {"contaminated": False, "skipped": type(exc).__name__}
+    raw_lines = [ln for ln in (raw.stdout or "").splitlines() if ln.strip()]
+    ignore_lines = [ln for ln in (ignore.stdout or "").splitlines() if ln.strip()]
+    if len(raw_lines) < max_files:
+        return {"contaminated": False, "raw_changed_files": len(raw_lines)}
+    if len(ignore_lines) == 0 and len(raw_lines) >= max_files:
+        return {
+            "contaminated": True,
+            "reason": "mass_line_ending_or_metadata_drift",
+            "raw_changed_files": len(raw_lines),
+            "substantive_changed_files": len(ignore_lines),
+        }
+    return {"contaminated": False, "raw_changed_files": len(raw_lines), "substantive_changed_files": len(ignore_lines)}
+
+
+def _default_verify_command(
+    envelope_dict: Dict[str, Any],
+    *,
+    generated_tests: list[str] | None = None,
+) -> List[str]:
     from inneros_core_runtime import ops_studio_render_routing as osr
 
     if osr.is_studio_render_task(envelope_dict):
@@ -323,7 +380,11 @@ def _default_verify_command(envelope_dict: Dict[str, Any]) -> List[str]:
         repo_name = str(envelope_dict.get("repo") or "")
         # This bridge suite only exists in the InnerOS platform repository.
         # External product repositories must verify their own tests instead.
-        paths = list(DEFAULT_OFFLINE_VERIFY) if "innerops-agentic-platform" in repo_name else []
+        use_bridge = (
+            "innerops-agentic-platform" in repo_name
+            and not _skip_default_bridge_verify(envelope_dict, generated_tests=generated_tests)
+        )
+        paths = list(_bridge_only_verify_paths()) if use_bridge else []
     repo = str(envelope_dict.get("repo") or "")
     if "innerops-agentic-platform" in repo:
         # --import-mode=importlib + PYTHONSAFEPATH prevents repo-root platform/ from
@@ -389,6 +450,26 @@ def run_bounded_executor(
     except Exception:
         _baseline_sha = ""
 
+    contamination = _detect_worktree_contamination(wt_path)
+    if contamination.get("contaminated"):
+        return {
+            "ok": False,
+            "task_id": envelope_dict.get("task_id"),
+            "repo": repo,
+            "worktree": str(wt_path),
+            "work_branch": work_branch,
+            "git_before_sha": _baseline_sha or None,
+            "worktree_preflight": contamination,
+            "test_results": {
+                "exit_code": 2,
+                "ok": False,
+                "reason": "worktree_contamination_preflight_failed",
+                "bounded_executor": True,
+            },
+            "candidate_only": False,
+            "requires_bounded_executor": False,
+        }
+
     from inneros_core_runtime import ops_studio_render_routing as osr
 
     engine_block = osr.render_engine_blocker(envelope_dict)
@@ -447,11 +528,9 @@ def run_bounded_executor(
         if generated_tests:
             verify_envelope = {
                 **envelope_dict,
-                "verify_tests": (
-                    list(DEFAULT_OFFLINE_VERIFY) if "innerops-agentic-platform" in repo else []
-                ) + generated_tests,
+                "verify_tests": generated_tests,
             }
-    verify_cmd = _default_verify_command(verify_envelope)
+    verify_cmd = _default_verify_command(verify_envelope, generated_tests=generated_tests)
     test_results: Dict[str, Any] = {
         "exit_code": None,
         "ok": False,

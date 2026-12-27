@@ -982,6 +982,7 @@ def _resolve_inference_host(res: Dict[str, Any], worker_host: str) -> str:
 @guard_execution("temporal", "envelope_dict")
 async def _execute_budgeted_internal_graph(envelope_dict: Dict[str, Any], worktree_info: Dict[str, Any]) -> Dict[str, Any]:
     import socket
+    from inneros_core_runtime import ops_coordination_evidence_routing as ocer
     from inneros_core_runtime import temporal_bounded_executor
 
     envelope = TaskEnvelopeV1.from_dict(envelope_dict)
@@ -1008,6 +1009,18 @@ async def _execute_budgeted_internal_graph(envelope_dict: Dict[str, Any], worktr
     ).strip().lower()
     if target_node in {"amd", "intel", "local-amd-5", "local-intel-4"}:
         model_kw["preferred_node"] = target_node
+    fail_closed_node = payload.get("fail_closed_on_node_mismatch") is not False and target_node in {
+        "amd",
+        "intel",
+        "local-amd-5",
+        "local-intel-4",
+    }
+    if fail_closed_node:
+        model_kw["fail_closed_node_routing"] = True
+
+    payload_paths = payload.get("required_objective_paths") or payload.get("required_implementation_paths")
+    if isinstance(payload_paths, list) and payload_paths and not envelope_dict.get("required_objective_paths"):
+        envelope_dict = {**envelope_dict, "required_objective_paths": [str(p) for p in payload_paths if p]}
 
     task_class_hint = str(envelope.task_class or "").strip().lower()
     placement_overridden: str | None = None
@@ -1044,15 +1057,22 @@ async def _execute_budgeted_internal_graph(envelope_dict: Dict[str, Any], worktr
     )
     worker_host = socket.gethostname()
     inference_host = _resolve_inference_host(res, worker_host)
+    selected_model = res.get("selected_model") or res.get("model")
     inference_evidence = {
         "worker_host": worker_host,
         "inference_host": inference_host,
-        "model": res.get("model"),
+        "execution_host": inference_host,
+        "model": selected_model,
+        "effective_model": selected_model,
         "provider": res.get("provider") or res.get("provider_id"),
         "endpoint": res.get("endpoint"),
+        "request_id": res.get("request_id") or res.get("id"),
         "preferred_node": target_node or None,
+        "selected_node": res.get("selected_node"),
         "placement_node": target_node or None,
         "placement_overridden_for_model": placement_overridden,
+        "fallback_silent": res.get("fallback_silent"),
+        "fallback_reason": res.get("fallback_reason"),
         "ok": bool(res.get("ok")),
         "error": res.get("error"),
     }
@@ -1063,10 +1083,46 @@ async def _execute_budgeted_internal_graph(envelope_dict: Dict[str, Any], worktr
         "requires_bounded_executor": True,
         "worker_host": worker_host,
         "inference_host": inference_host,
-        "model": res.get("model"),
+        "execution_host": inference_host,
+        "model": selected_model,
+        "effective_model": selected_model,
+        "selected_model": selected_model,
+        "selected_node": res.get("selected_node"),
         "provider": res.get("provider") or res.get("provider_id"),
         "inference_evidence": inference_evidence,
     }
+    stamped = ocer.stamp_execution_plane(envelope_dict, {**candidate, **inference_evidence})
+    node_block = ocer.node_mismatch_blocks_completion(envelope_dict, stamped)
+    if node_block:
+        return {
+            "ok": False,
+            "task_id": envelope_dict.get("task_id"),
+            "error": node_block,
+            "execution_node_mismatch": True,
+            "execution_node_mismatch_detail": stamped.get("execution_node_mismatch_detail"),
+            "inference_evidence": inference_evidence,
+            "model": selected_model,
+            "test_results": {
+                "exit_code": 2,
+                "ok": False,
+                "reason": node_block,
+                "bounded_executor": False,
+            },
+            "candidate_only": False,
+            "requires_bounded_executor": False,
+        }
+    if fail_closed_node and not selected_model:
+        return {
+            "ok": False,
+            "task_id": envelope_dict.get("task_id"),
+            "error": "model_not_pinned_fail_closed",
+            "inference_evidence": inference_evidence,
+            "test_results": {
+                "exit_code": 2,
+                "ok": False,
+                "reason": "model_not_pinned_fail_closed",
+            },
+        }
 
     return temporal_bounded_executor.run_bounded_executor(
         envelope_dict,

@@ -126,14 +126,12 @@ def pinned_model(provider: str, task: dict[str, Any] | None = None) -> str:
 
 
 def _validate_pinned_model(*, provider: str, task: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    from inneros_core_runtime import ops_model_pin as omp
+
     expected = pinned_model(provider, task)
     if not expected:
         return {"ok": False, "error": f"{provider}_pinned_model_unset"}
-    for field in ("preferred_model", "effective_model"):
-        val = str((task or {}).get(field) or "").strip()
-        if val and val != expected:
-            return {"ok": False, "error": "model_not_pinned", "expected": expected, "got": val}
-    return None
+    return omp.validate_pinned_model_fields(expected=expected, task=task)
 
 
 def _agent_result(provider: str, evidence: dict[str, Any], *, status: str) -> dict[str, Any]:

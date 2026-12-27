@@ -27,6 +27,9 @@ def _spawn_failed(task: dict[str, Any]) -> tuple[bool, str]:
 
 def _is_zombie(task: dict[str, Any]) -> tuple[bool, str]:
     status = str(task.get("status") or "").lower()
+    # Verification means completion was already handed off; never zombie-reclaim it.
+    if status in {"verification", "changes_required", "review_changes_required"}:
+        return False, ""
     if status not in {"in_progress", "claimed", "running"}:
         return False, ""
     prov = str(task.get("claimed_by") or task.get("assignee") or "").lower()
@@ -109,11 +112,10 @@ def repair_headless_zombie(task: dict[str, Any], *, dry_run: bool = False) -> di
 
     if reason == "headless_finished_status_stuck":
         hl = task.get("headless_last_result") if isinstance(task.get("headless_last_result"), dict) else {}
-        guard = task.get("resource_guard") if isinstance(task.get("resource_guard"), dict) else {}
         completion_done = bool(
             hl.get("completion_submitted")
             or hl.get("completion_policy_blocked")
-            or guard.get("last_outcome") == "success"
+            or isinstance(task.get("pending_temporal_completion"), dict)
         )
         if completion_done:
             from inneros_core_runtime import ops_lifecycle as ol

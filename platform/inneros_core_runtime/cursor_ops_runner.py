@@ -12,6 +12,7 @@ from raphiia_openai import mongo_store
 
 from inneros_core_runtime import cursor_execution_plane as cep
 from inneros_core_runtime import execution_binding as eb
+from inneros_core_runtime import ops_model_pin as omp
 from inneros_core_runtime.coordination_live import OPS_TASKS_COL, _publish_task_event, heartbeat_ops_task
 from inneros_core_runtime.ops_deploy_execution_pause import cursor_claimable_statuses
 
@@ -43,11 +44,10 @@ def _validate_pinned_model(*, task: dict[str, Any] | None = None) -> dict[str, A
     expected = CURSOR_PINNED_MODEL.strip()
     if not expected:
         return {"ok": False, "error": "CURSOR_OPS_PINNED_MODEL_unset"}
-    for field in ("preferred_model", "effective_model"):
-        val = str((task or {}).get(field) or "").strip()
-        if val and val != expected:
-            return {"ok": False, "error": "model_not_pinned", "expected": expected, "got": val}
-    return None
+    err = omp.validate_pinned_model_fields(expected=expected, task=task)
+    if err and err.get("error") == "pinned_model_unset":
+        err["error"] = "CURSOR_OPS_PINNED_MODEL_unset"
+    return err
 
 
 def _validate_completion_evidence(status: str, evidence: dict[str, Any] | None) -> str | None:

@@ -152,7 +152,8 @@ def resolve_preferred_model(task: dict[str, Any], provider: str) -> str:
             return tier_model
     from inneros_core_runtime import interactive_ops_runner as ior
 
-    return ior.pinned_model(provider, task)
+    # Env/provider default only — passing task here would recurse via pinned_model().
+    return ior.pinned_model(provider, None)
 
 
 def is_host_service_deploy_task(task: dict[str, Any]) -> bool:
