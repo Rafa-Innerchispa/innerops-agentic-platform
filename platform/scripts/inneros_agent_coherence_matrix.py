@@ -129,8 +129,10 @@ def _provider_flow(
     from inneros_core_runtime.ops_verification_autofinish import try_finish_verification_task
 
     out: dict[str, Any] = {"provider": provider, "task_id": task_id}
-    ior.authorize_ops_task(provider, task_id, owner_actor="RAFAEL", channel="coherence_matrix")
-    claim = ior.claim_ops_task(provider, task_id=task_id, owner_approved=True)
+    ior.authorize_ops_task(provider, task_id, owner_actor="RAFAEL", channel="owner_shell")
+    claim = ior.claim_ops_task(
+        provider, task_id=task_id, owner_approved=True, owner_channel="owner_shell"
+    )
     out["claim_ok"] = bool(claim.get("ok"))
     if not claim.get("ok"):
         out["error"] = claim.get("error")
@@ -205,7 +207,12 @@ def _reassign_for_handoff(task_id: str, next_provider: str) -> None:
                 "status": awaiting_claim_status_for_provider(prov),
                 "updated_at": datetime.now(timezone.utc).isoformat(),
                 "handoff_coherence_matrix": True,
-            }
+            },
+            "$unset": {
+                "consecutive_claim_failures": "",
+                "claim_backoff_until": "",
+                "claim_error": "",
+            },
         },
     )
 
