@@ -641,6 +641,7 @@ def _safe_local_failover(
     temperature: float,
     fallback_reason: str,
     preferred_model: str | None = None,
+    amd_reserved_for_video: bool = False,
 ) -> dict[str, Any]:
     """Two-way local inference failover. No external billing or hidden reroutes.
 
@@ -671,6 +672,9 @@ def _safe_local_failover(
                 max_tokens=max_tokens, temperature=temperature, fallback_reason=fallback_reason,
             ),
         ]
+    # A video reservation is not an inference outage to work around on AMD.
+    if amd_reserved_for_video:
+        candidates = candidates[:1] if preferred_provider == "local-amd-5" else []
     failures: list[str] = []
     for attempt in candidates:
         try:
@@ -1314,26 +1318,27 @@ def run_local_model(
             provider_id = "local-intel-4"
             backend = "ollama"
 
-    # Si el AMD está en modo video (gpu_switch), el 30B no existe y el
-    # failover reactivo costaría un timeout por petición. Se redirige antes de
-    # intentar: el relevo Intel responde en ~0.3 s y el agente ni se entera.
+    # Route AMD capacity relief through the same audited fallback as a
+    # transport failure instead of silently replacing the selected backend.
     capacity = classification.get("capacity") or gpu_capacity_state()
-    if (
+    capacity_redirect = (
         backend == "vllm"
         and provider_id == "local-amd-5"
         and capacity.get("preferred_node") == "intel"
         and capacity.get("intel_relief_available")
-    ):
-        provider_id = "local-intel-4"
-        backend = "ollama"
-        if not _sel or ":" not in _sel:
-            selected = capacity.get("intel_relief_model") or _pick_installed_ollama_model(OLLAMA_URL) or selected
-        classification["capacity_redirect"] = "amd_busy_using_intel_relief"
+        and not capacity.get("amd_30b_available")
+    )
 
     ollama_url = _ollama_url_for_provider(provider_id)
     vllm_url = _vllm_url_for_provider(provider_id)
     health = local_model_health()
-    provider_health = _http_ok(f"{vllm_url}/v1/models") if backend == "vllm" and provider_id == "local-amd-5" else _http_ok(f"{ollama_url}/api/tags")
+    provider_health = (
+        {"ok": False, "reason": "amd_capacity_using_intel_relief"}
+        if capacity_redirect
+        else _http_ok(f"{vllm_url}/v1/models")
+        if backend == "vllm" and provider_id == "local-amd-5"
+        else _http_ok(f"{ollama_url}/api/tags")
+    )
     if (
         provider_id in {"local-amd-5", "local-intel-4"}
         and not provider_health.get("ok")
@@ -1348,6 +1353,7 @@ def run_local_model(
             temperature=temperature,
             fallback_reason=unavailable,
             preferred_model=selected,
+            amd_reserved_for_video=capacity.get("amd_mode") == "video",
         )
         if fb.get("ok"):
             return fb
