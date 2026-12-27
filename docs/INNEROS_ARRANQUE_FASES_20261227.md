@@ -1,0 +1,55 @@
+# InnerOS — cómo arrancar por fases (dic 2026)
+
+**Autorización owner:** 2026-12-27 — ejecutar mejoras preferible fallar en staging que en producción comercial plena.
+
+## Fase 1 — Reconciliación y documentación ✅ (repo)
+
+- [x] `docs/INNEROS_OWNER_PROMPTS.md`
+- [x] `docs/INNEROS_CARRILES.md`
+- [x] `docs/INNEROS_ESTRATEGIA_CONTINUIDAD_20261227.md`
+- [x] `docs/INNEROS_ENTREGABLE_CURSOR_20261227.md`
+- [x] Enlaces en `AGENTS.md`
+- [ ] Espejo Notion START HERE (owner o ChatGPT)
+- [x] Binding `ops_bc3da7f6642e` en Mongo (repo + carril D)
+
+**Sin cambios disruptivos de runtime en Fase 1** salvo despliegue opcional Fase 2.
+
+## Fase 2 — Estabilidad y gates (en curso)
+
+1. Desplegar `ops_verification_fast_lane.py` endurecido a Intel runtime.
+2. `INNEROS_FAST_LANE_AUTO_PASS=0`, `INNEROS_FAST_LANE_SIMPLIFY_REQUIREMENTS=0` en Intel `.env` o unit drop-in.
+3. Reclamar y ejecutar `ops_444b08483101` (governor/admisión/RAM).
+4. Integrar fencing recover (PR #416) en rama `ops_3c5cf0199fcd`.
+5. Tests regresión fast lane en CI.
+
+**No:** merge main, fleet sync masivo, recover cluster completed sin Dot.
+
+## Fase 3 — Distribución y multi-tenant
+
+1. Workers batch en `inneros-core` `.3` (sin mover Mongo primario).
+2. Bench tenants 1→2→5→10 sintético.
+3. Cutover ERP solo con plan reversible (`ops_bc3da7`).
+
+## Fase 4 — Prueba aceptación §14
+
+Runbook coexistencia (AMD video + MCP + ERP + cola ligera). **Staging primero**; no pico IS01 sin autorización.
+
+## Arranque diario (cualquier agente)
+
+```text
+1. AGENTS.md + INNEROS_OWNER_PROMPTS.md (si owner humano)
+2. inneros_resume_ops_task / agent_context_bootstrap
+3. get_coordination_live + ops del carril
+4. Trabajo en worktree
+5. agent_context_checkpoint
+```
+
+## Deploy runtime Intel (fast lane)
+
+```bash
+# En Intel, tras pull/rsync de platform:
+systemctl --user restart inneros-coordination-cycle.timer  # si aplica
+# o solo el drainer tick según instalación local
+```
+
+Ruta canónica runtime: `/home/rlopez/inneros/inneros_core/platform/` — verificar `.runtime_git_sha` tras sync.
