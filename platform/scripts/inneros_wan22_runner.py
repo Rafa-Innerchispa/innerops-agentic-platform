@@ -19,23 +19,14 @@ def workflow(prompt: str, negative: str, prefix: str, *, width: int, height: int
       "6":{"class_type":"ModelSamplingSD3","inputs":{"model":["1",0],"shift":float(shift)}},
       "7":{"class_type":"Wan22ImageToVideoLatent","inputs":{"vae":["3",0],"width":int(width),"height":int(height),"length":int(length),"batch_size":1}},
       "8":{"class_type":"KSampler","inputs":{"model":["6",0],"positive":["4",0],"negative":["5",0],"latent_image":["7",0],"seed":int(seed),"steps":int(steps),"cfg":float(cfg),"sampler_name":"euler","scheduler":"simple","denoise":1.0}},
-      # Wan 2.2 VAE decode full-frame needs ~12.4 GB and OOMs on the 32 GB
-      # R9700 after sampling; ComfyUI then falls back to very slow 256px
-      # tiles. Decode directly with 512px spatial tiles to keep VRAM bounded.
-      # IMPORTANT: Wan's causal video VAE must see the WHOLE temporal axis in
-      # one call. temporal_size is divided by the VAE temporal compression
-      # (4) inside VAEDecodeTiled; 64 -> 16 latent frames split the clip in
-      # two and produced dark/black frames. 1024 -> 256 latent frames keeps
-      # all 31 latents of a 121-frame clip in a single temporal tile, so only
-      # space is tiled (same code path as ComfyUI's own tiled fallback, but
-      # with 512px tiles instead of 256px).
-      "9":{"class_type":"VAEDecodeTiled","inputs":{
-        "samples":["8",0],"vae":["3",0],
-        "tile_size":int(os.getenv("INNEROS_WAN_VAE_TILE_SIZE","512")),
-        "overlap":int(os.getenv("INNEROS_WAN_VAE_OVERLAP","64")),
-        "temporal_size":int(os.getenv("INNEROS_WAN_VAE_TEMPORAL_SIZE","1024")),
-        "temporal_overlap":int(os.getenv("INNEROS_WAN_VAE_TEMPORAL_OVERLAP","8")),
-      }},
+      # Standard ComfyUI full-frame decode. Wan 2.2's causal VAE must decode
+      # the whole latent as one call: VAEDecodeTiled (temporal chunks or
+      # spatial-only) was tested on 2026-12-27 and produced dark/black frames.
+      # Custom unload nodes (InnerOSUnloadModels) also stalled ComfyUI's
+      # model manager under host memory pressure. Quality wins: plain VAEDecode.
+      # If full decode OOMs, ComfyUI itself retries with its verified tiled
+      # fallback (slow but visually correct).
+      "9":{"class_type":"VAEDecode","inputs":{"samples":["8",0],"vae":["3",0]}},
       "10":{"class_type":"CreateVideo","inputs":{"images":["9",0],"fps":float(fps)}},
       "11":{"class_type":"SaveVideo","inputs":{"video":["10",0],"filename_prefix":prefix,"format":"mp4","codec":"h264"}},
     }
