@@ -21,7 +21,7 @@ def _coding_task(**overrides):
         "payload": {"execution_profile": "coding"},
         "candidate_evidence": {
             "commit_sha": "d" * 40,
-            "test_results": {"exit_code": 0, "ok": True},
+            "test_results": {"exit_code": 0, "ok": True, "paths": ["tests/test_objective.py"]},
         },
     }
     base.update(overrides)
@@ -40,6 +40,33 @@ def test_assess_changes_when_missing_tests():
     assessment = oir.assess_task(task)
     assert assessment.recommended_verdict == otrc.VERDICT_CHANGES_REQUIRED
     assert any("test_results" in f for f in assessment.findings.split(";"))
+
+
+def test_generic_green_does_not_satisfy_business_criteria():
+    task = _coding_task(evidence_required=["real GPU rollback after timeout"])
+    task["objective"] = "real GPU rollback after timeout"
+    task["candidate_evidence"]["notes"] = "real GPU rollback after timeout"
+    assert oir.assess_task(task).recommended_verdict == otrc.VERDICT_CHANGES_REQUIRED
+
+
+def test_payload_must_not_override_original_requirements():
+    task = _coding_task(evidence_required=["canary AMD actual"])
+    task["payload"]["evidence_required"] = ["commit/tests"]
+    assert oir.assess_task(task).recommended_verdict == otrc.VERDICT_CHANGES_REQUIRED
+
+
+def test_green_without_paths_or_with_failed_exit_is_not_evidence():
+    for tr in ({"ok": True, "exit_code": 0, "paths": []},
+               {"ok": True, "exit_code": 1, "paths": ["tests/test_objective.py"]}):
+        task = _coding_task()
+        task["candidate_evidence"]["test_results"] = tr
+        assert oir.assess_task(task).recommended_verdict == otrc.VERDICT_CHANGES_REQUIRED
+
+
+def test_prior_review_pending_is_blocking():
+    task = _coding_task(review_journal=[{"verdict": "CHANGES_REQUIRED",
+        "reviewer_id": "chatgpt", "checklist_pending": ["real canary"]}])
+    assert oir.assess_task(task).recommended_verdict == otrc.VERDICT_CHANGES_REQUIRED
 
 
 def test_parse_message_ops_id():

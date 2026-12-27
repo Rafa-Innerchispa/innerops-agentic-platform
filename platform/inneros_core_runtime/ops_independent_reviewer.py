@@ -46,7 +46,11 @@ def _baseline_evidence(task: dict[str, Any]) -> dict[str, Any]:
     cand = task.get("candidate_evidence") if isinstance(task.get("candidate_evidence"), dict) else {}
     agent = task.get("candidate_agent_result") if isinstance(task.get("candidate_agent_result"), dict) else {}
     ev = task.get("evidence") if isinstance(task.get("evidence"), dict) else {}
-    return {**ev, **agent, **cand}
+    hr = task.get("headless_evidence_receipt") if isinstance(task.get("headless_evidence_receipt"), dict) else {}
+    merged = {**ev, **agent, **cand, **hr}
+    if not _test_results_ok(merged) and isinstance(hr.get("test_results"), dict):
+        merged.setdefault("test_results", hr["test_results"])
+    return merged
 
 
 def _task_blob(task: dict[str, Any]) -> str:
@@ -63,16 +67,15 @@ def _task_blob(task: dict[str, Any]) -> str:
 
 def _evidence_required(task: dict[str, Any]) -> list[str]:
     payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
-    raw = payload.get("evidence_required") or task.get("evidence_required")
     items: list[str] = []
-    if isinstance(raw, list):
-        items = [str(x).strip() for x in raw if str(x).strip()]
-    elif isinstance(raw, str) and raw.strip():
-        items = [ln.strip() for ln in raw.splitlines() if ln.strip()]
-    pending = payload.get("review_checklist_pending")
-    if isinstance(pending, list):
-        items.extend(str(x).strip() for x in pending if str(x).strip())
-    return items[:40]
+    # A projection or payload override may never erase original requirements.
+    for raw in (task.get("evidence_required"), payload.get("evidence_required"),
+                payload.get("review_checklist_pending")):
+        if isinstance(raw, str):
+            raw = raw.splitlines()
+        if isinstance(raw, list):
+            items.extend(str(x).strip() for x in raw if str(x).strip())
+    return list(dict.fromkeys(items))
 
 
 def _coding_task(task: dict[str, Any]) -> bool:
@@ -85,16 +88,16 @@ def _coding_task(task: dict[str, Any]) -> bool:
 
 def _test_results_ok(ev: dict[str, Any]) -> bool:
     tr = ev.get("test_results")
-    if isinstance(tr, dict):
-        if tr.get("ok") is True:
-            return True
-        try:
-            return int(tr.get("exit_code")) == 0
-        except (TypeError, ValueError):
-            pass
-    if isinstance(tr, list) and tr:
-        return any(isinstance(row, dict) and (row.get("ok") is True or row.get("exit_code") == 0) for row in tr)
-    return False
+    rows = tr if isinstance(tr, list) else [tr]
+    if not rows:
+        return False
+    for row in rows:
+        if not isinstance(row, dict) or row.get("ok") is not True or row.get("exit_code") != 0:
+            return False
+        targets = row.get("paths") or row.get("targets")
+        if not isinstance(targets, list) or not any(str(path).strip() for path in targets):
+            return False
+    return True
 
 
 @dataclass
@@ -172,14 +175,23 @@ def assess_task(task: dict[str, Any]) -> ReviewAssessment:
     for req in _evidence_required(task):
         low = req.lower()
         satisfied = False
-        if "pytest" in low or "test" in low:
+        # Only exact machine-checkable criteria can be satisfied by this heuristic.
+        # Natural-language requirements require independent objective evidence,
+        # not matching their own text or a generic passing test.
+        if low in {"pytest", "tests", "pytest objective", "test_results", "test_results.exit_code"}:
             satisfied = _test_results_ok(ev)
-        elif "commit" in low or "sha" in low:
-            satisfied = len(sha) >= 7
-        elif "doc" in low or ".md" in low:
-            satisfied = bool(ev.get("docs_path") or ev.get("documentation_paths") or ev.get("files_changed"))
-        else:
-            satisfied = req.lower() in blob or any(req.lower() in str(v).lower() for v in ev.values())
+        elif low in {"commit_sha", "commit", "sha"}:
+            satisfied = len(sha) == 40
+        elif low == "commit/tests":
+            satisfied = len(sha) == 40 and _test_results_ok(ev)
+        elif low == "worktree":
+            satisfied = bool(ev.get("worktree") or task.get("worktree"))
+        elif low == "task/id":
+            satisfied = bool(tid and ev.get("task_id") == tid)
+        elif low == "objective_paths":
+            satisfied = bool(ev.get("objective_paths"))
+        elif low in {"docs_path", "documentation_paths"}:
+            satisfied = bool(ev.get("docs_path") or ev.get("documentation_paths"))
         if not satisfied:
             fail(f"evidence_required_pendiente:{req[:120]}", weight=0.15, blocking=True)
         else:
@@ -191,7 +203,7 @@ def assess_task(task: dict[str, Any]) -> ReviewAssessment:
         if str(last.get("verdict") or "").upper() == "CHANGES_REQUIRED" and str(last.get("reviewer_id") or "") != REVIEWER_ID:
             for item in last.get("checklist_pending") or []:
                 if str(item).strip() and str(item).strip() not in pending:
-                    pending.append(str(item).strip()[:240])
+                    fail(f"checklist_chatgpt_pendiente:{str(item).strip()[:180]}", blocking=True)
             notes.append("checklist_chatgpt_pendiente_conservada")
 
     llm_note = _optional_llm_synthesis(task, notes, checks)
@@ -203,7 +215,7 @@ def assess_task(task: dict[str, Any]) -> ReviewAssessment:
 
     if any(m in blob for m in _HUMAN_ONLY) and blocking_failures:
         verdict = otrc.VERDICT_BLOCKED
-    elif not blocking_failures and confidence >= 0.88:
+    elif not blocking_failures and not pending and confidence >= 0.88:
         verdict = otrc.VERDICT_PASS
     else:
         verdict = otrc.VERDICT_CHANGES_REQUIRED

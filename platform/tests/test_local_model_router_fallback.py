@@ -28,7 +28,7 @@ class LocalModelRouterFallbackTests(unittest.TestCase):
             "fallback_reason": "amd_vllm_unreachable",
         }
 
-        with patch.object(lmr, "classify_task_runtime") as mock_classify:
+        with patch.object(lmr, "gpu_capacity_state", return_value={"preferred_node": "intel", "intel_relief_available": True, "amd_30b_available": False, "amd_mode": "video"}), patch.object(lmr, "classify_task_runtime") as mock_classify:
             mock_classify.return_value = {
                 "task_type": "coding",
                 "recommended_model": "QuantTrio/Qwen3-Coder-30B-A3B-Instruct-AWQ",
@@ -52,7 +52,7 @@ class LocalModelRouterFallbackTests(unittest.TestCase):
             "ok": True, "runtime": "local_model", "selected_node": "intel",
             "response": "fallback generated", "fallback_reason": "amd_vllm_generation_failed",
         }
-        with patch.object(lmr, "classify_task_runtime") as classifier, patch.object(lmr, "_vllm_chat") as vllm:
+        with patch.object(lmr, "gpu_capacity_state", return_value={"preferred_node": "amd", "amd_30b_available": True}), patch.object(lmr, "classify_task_runtime") as classifier, patch.object(lmr, "_vllm_chat") as vllm:
             classifier.return_value = {
                 "task_type": "coding", "recommended_model": "amd-qwen",
                 "recommended_provider": "local-amd-5", "recommended_backend": "vllm",
@@ -71,7 +71,8 @@ class LocalModelRouterFallbackTests(unittest.TestCase):
         mock_health.return_value = {"ok": True}
         mock_ok.side_effect = lambda url: {"ok": "/v1/models" not in url}
         mock_fallback.return_value = {"ok": False, "error": "intel_ollama_no_models"}
-        with patch.object(lmr, "classify_task_runtime") as classifier:
+        # Never contact the live secondary GPU service in this unit test.
+        with patch.object(lmr, "gpu_capacity_state", return_value={"preferred_node": "intel", "intel_relief_available": True, "amd_30b_available": False, "amd_mode": "video"}), patch.object(lmr, "_amd_local_ollama_fallback") as amd_fallback, patch.object(lmr, "classify_task_runtime") as classifier:
             classifier.return_value = {
                 "task_type": "coding", "recommended_model": "amd-qwen",
                 "recommended_provider": "local-amd-5", "recommended_backend": "vllm",
@@ -82,6 +83,7 @@ class LocalModelRouterFallbackTests(unittest.TestCase):
         self.assertEqual(result["error"], "intel_ollama_no_models")
         self.assertFalse(result["external_needed"])
         mock_fallback.assert_called_once()
+        amd_fallback.assert_not_called()
 
 if __name__ == "__main__":
     unittest.main()

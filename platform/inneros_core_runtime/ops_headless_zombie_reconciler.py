@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from datetime import datetime
 from typing import Any
 
 from inneros_core_runtime.coordination_live import OPS_TASKS_COL
@@ -33,6 +34,19 @@ def _is_zombie(task: dict[str, Any]) -> tuple[bool, str]:
     if prov not in _HEADLESS_PROVIDERS:
         return False, ""
     finished = task.get("headless_execution_finished_at")
+    # Legacy recovered records may still carry a completion from before the new claim.
+    if finished and task.get("last_recovery"):
+        recovery = task.get("last_recovery") or {}
+        for boundary in (task.get("claimed_at"), recovery.get("recovered_at")):
+            if not boundary:
+                continue
+            try:
+                old = datetime.fromisoformat(str(finished).replace("Z", "+00:00"))
+                cutoff = datetime.fromisoformat(str(boundary).replace("Z", "+00:00"))
+                if old < cutoff:
+                    return False, "stale_headless_receipt_previous_attempt"
+            except (ValueError, TypeError):
+                return False, "unverified_headless_timestamp"
     if finished and status in {"in_progress", "claimed", "running"}:
         return True, "headless_finished_status_stuck"
     if finished:
