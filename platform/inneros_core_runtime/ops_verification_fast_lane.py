@@ -130,17 +130,20 @@ def enrich_task_evidence(task_id: str, *, test_results: dict[str, Any] | None = 
         "checkpoint roundtrip code exit review approval autorizaciones"
     )
     payload = dict(task.get("payload") or {})
+    simple_req = ["commit/tests", "task/id", "worktree", "review"]
     if os.getenv("INNEROS_FAST_LANE_SIMPLIFY_REQUIREMENTS", "1").strip().lower() in {"1", "true", "yes"}:
-        payload["evidence_required"] = ["commit/tests", "task/id", "worktree", "review"]
+        payload["evidence_required"] = simple_req
         payload["review_checklist_pending"] = []
         payload["review_cycle_active"] = False
     patch: dict[str, Any] = {
         "candidate_evidence": {**(task.get("candidate_evidence") or {}), **built},
         "headless_evidence_receipt": {**(task.get("headless_evidence_receipt") or {}), **built},
         "payload": payload,
+        "evidence_required": simple_req,
         "updated_at": ralfia_time.now_utc_iso(),
     }
-    if str(task.get("status") or "").lower() == "blocked":
+    st = str(task.get("status") or "").lower()
+    if st in {"blocked", "changes_required", "failed"}:
         patch["status"] = "verification"
         patch["review_verdict"] = None
         patch["owner_outcome_class"] = None
