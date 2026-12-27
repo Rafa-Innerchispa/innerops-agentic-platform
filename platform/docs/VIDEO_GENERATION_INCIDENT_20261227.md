@@ -51,3 +51,47 @@ auxiliares no usados por el workflow Wan; no fueron la causa del bloqueo.
 Revertir `a5a785b` en platform main, restaurar runtime canónico, reiniciar
 `inneros-gpu-lease-router.service` e `inneros-production-director.service`.
 No borrar clips ya generados ni la base de producciones.
+
+---
+
+## Addendum 2026-12-27 20:31 UTC — rendimiento, verdades medidas y estado
+
+### Lo que se arregló y quedó en main
+
+- `inneros-local-studio` main `84732ea`: lease GPU por lotes ("warm batch") para
+  clipes Wan consecutivos, acquire idempotente con reintento ante ReadTimeout y
+  timeout de arranque de Qwen leído dinámicamente.
+- `innerops-agentic-platform` main `642cfd8`, `a43fa3b`, `b690bea`:
+  router con `MAX_TTL=14400 s`, ventana de asentamiento VRAM de 10 s, release que
+  no retiene el lease mientras Qwen termina de cargar; Production Director con
+  lotes de 4 clips / 90 min máx., rotación y liberación garantizada; runner Wan
+  restaurado a `VAEDecode` estándar.
+- Runtime canónico y worktrees actualizados; servicios reiniciados.
+
+### Evidencia real de la primera pasada (clip 3_4, job 3682b2b206f0cf94a8a595c7)
+
+- `VAEDecodeTiled` con `temporal_size=64` (16 latentes) terminó en 493.9 s de
+  prompt / 511.9 s de job, pero el MP4 salió **negro**: YAVG=16.0, YMAX=17 en
+  los fotogramas 30/60/90/120. **Inválido, descartado.**
+- Segunda prueba con `temporal_size=1024` (eje temporal completo, solo tiles
+  espaciales 512/64): 435.4 s de prompt / 453.8 s de job, también **negro**
+  (YAVG≈16, YMAX 17). **Inválido, descartado.**
+- Se probó un nodo custom de liberación de modelos antes de la decodificación;
+  bajo presión de memoria del host (swap casi lleno y otro proceso de restauración
+  Mongo en el mismo nodo) ComfyUI quedó atascado moviendo pesos a CPU. Nodo
+  eliminado de `custom_nodes`. No queda código experimentado activo.
+- Conclusión: el VAE causal Wan 2.2 exige `VAEDecode` completo; el fallback tiled
+  propio de ComfyUI es lento pero visualmente correcto. No se acepta un clip por
+  velocidad si el contenido es negro.
+
+### Estado operativo al escribir esto
+
+- Producción `prod_781288468d6d`: 16/72 clips válidos conservados; clip 3_4 en
+  regeneración con job `b0510585312092874027549d` (lease batch
+  `creatorcore_batch_88468d6d_1798403420`, ComfyUI arriba en AMD 1.5).
+- vLLM Qwen volvió a `healthy` tras el release asíncrono.
+- La mejora de tiempo queda **condicionada** al coste real del decode completo de
+  Wan 2.2 en la R9700. El warm batch elimina el intercambio de modelos por clip
+  (Qwen/ComfyUI) y el arranque repetido de ComfyUI; no elimina el coste del VAE.
+  Próximo paso honesto: medir este clip con VAEDecode y, si el fallback tiled se
+  repite, valorar fp16-VAE/otra GPU o mantener calidad con tiempos largos.
