@@ -340,7 +340,10 @@ def _wait_job(job_id: str, pid: str, stage_name: str) -> dict[str, Any]:
             raise RuntimeError(f"job_lookup_failed:{job_id}:{r.get('error')}")
         st = job.get("status")
         progress = float(job.get("progress") or 0)
-        _update(pid, progress=min(95.0, max(0.0, progress)))
+        current_progress = float((_get(pid) or {}).get("progress") or 0)
+        new_progress = max(current_progress, min(95.0, max(0.0, progress)))
+        if new_progress > current_progress:
+            _update(pid, progress=new_progress)
         if st == "finished":
             _event(pid, "job_finished", stage=stage_name, data={"job_id": job_id, "result": job.get("result")})
             return job
