@@ -25,6 +25,15 @@ DB_PATH = Path(os.getenv("INNEROS_PRODUCTION_DB", "/home/rlopez/data/ralfia/crea
 ARTIFACT_ROOT = Path("/home/rlopez/inneros/inneros_core/var/evidence")
 POLL_SEC = float(os.getenv("INNEROS_PRODUCTION_POLL_SEC", "3"))
 JOB_TIMEOUT = int(os.getenv("INNEROS_PRODUCTION_JOB_TIMEOUT_SEC", "7200"))
+# Warm GPU lease batching for the VISUALS stage.  Wan 2.2 clips are rendered
+# back-to-back on the same R9700; stopping ComfyUI and reloading Qwen after
+# every 5 s clip cost minutes of model swapping per clip (and each vLLM
+# restart could OOM-loop).  The Director keeps one exclusive lease warm for a
+# bounded batch of clips and restores Qwen once per batch.
+ROUTER_URL = os.getenv("INNEROS_GPU_ROUTER_URL", "http://127.0.0.1:8799").rstrip("/")
+LEASE_BATCH_CLIPS = max(1, int(os.getenv("INNEROS_PRODUCTION_LEASE_BATCH_CLIPS", "4")))
+LEASE_BATCH_MAX_SEC = float(os.getenv("INNEROS_PRODUCTION_LEASE_BATCH_MAX_SEC", "5400"))
+LEASE_BATCH_TTL_SEC = int(os.getenv("INNEROS_PRODUCTION_LEASE_BATCH_TTL_SEC", "900"))
 
 STAGES = ["VALIDATING", "PLANNING", "NARRATION", "VISUALS", "ASSEMBLY", "QUALITY_CHECK", "EXPORT", "PRIVATE_REVIEW"]
 ACTIVE_STATUSES = {"queued", "validating", "planning", "narration", "visuals", "assembly", "quality_check", "export"}
@@ -61,6 +70,55 @@ def _studio(method: str, path: str, body: dict[str, Any] | None = None, *, timeo
             return data if isinstance(data, dict) else {"ok": True, "data": data}
     except Exception as exc:
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def _router(method: str, path: str, body: dict[str, Any] | None = None, *, read_timeout: float = 60.0) -> tuple[int | None, dict[str, Any]]:
+    """Call the loopback GPU lease router (never exposes its token in logs)."""
+    try:
+        with httpx.Client(base_url=ROUTER_URL, timeout=httpx.Timeout(30.0, read=read_timeout), trust_env=False) as c:
+            r = c.request(method, path, json=body)
+            try:
+                data = r.json()
+            except Exception:
+                data = {"raw": r.text[:600]}
+            return r.status_code, data if isinstance(data, dict) else {"data": data}
+    except Exception as exc:
+        return None, {"error": f"{type(exc).__name__}: {exc}"[:300]}
+
+
+def _lease_acquire(holder: str, *, wait_sec: float = 900.0) -> dict[str, Any]:
+    """Acquire (or idempotently re-attach to) the exclusive video lease."""
+    deadline = time.time() + wait_sec
+    last = ""
+    while True:
+        code, data = _router("POST", "/lease/acquire", {"job_id": holder, "ttl_sec": LEASE_BATCH_TTL_SEC, "reuse": True}, read_timeout=300.0)
+        if code == 200 and data.get("lease_token"):
+            return data
+        if code == 409:
+            retry = max(3, min(30, int(data.get("retry_after_sec") or 15)))
+            last = f"gpu_busy:{data.get('holder')}"
+            if time.time() + retry > deadline:
+                raise RuntimeError(f"gpu_lease_busy:{data.get('holder')}")
+            time.sleep(retry)
+            continue
+        if code is None:
+            # Client read timeout: the router may still have completed the
+            # acquire.  Retrying with reuse=true returns the same lease.
+            last = str(data)[:200]
+            if time.time() > deadline:
+                raise RuntimeError(f"gpu_lease_timeout:{last}")
+            time.sleep(5)
+            continue
+        raise RuntimeError(f"gpu_lease_error:{code}:{str(data)[:200]}")
+
+
+def _lease_renew(token: str) -> bool:
+    code, _ = _router("POST", "/lease/renew", {"lease_token": token, "extend_sec": 300}, read_timeout=20.0)
+    return code == 200
+
+
+def _lease_release(token: str, reason: str) -> tuple[int | None, dict[str, Any]]:
+    return _router("POST", "/lease/release", {"lease_token": token, "reason": reason}, read_timeout=700.0)
 
 
 def _connect() -> sqlite3.Connection:
@@ -447,53 +505,114 @@ def _run_stage_visuals(p: dict[str, Any]) -> None:
     jobs = state.get("wan_jobs") if isinstance(state.get("wan_jobs"), dict) else {}
     plan["clips"] = []
     shots = plan.get("shots") or []
-    for idx, shot in enumerate(shots):
-        key = f"{shot.get('chapter_index')}_{shot.get('shot_index')}"
-        item = jobs.get(key)
-        if item and item.get("job_id") and not item.get("result"):
-            # Resume/retry after a pause or stale worker: never submit a
-            # duplicate Wan job. Adopt a finished job or keep waiting for a
-            # still-running one; only replace failed/cancelled jobs.
-            probe = _studio("GET", f"/api/video/jobs/{item['job_id']}", timeout=15)
-            job_now = probe.get("job") if isinstance(probe, dict) else None
-            if job_now and job_now.get("status") == "finished":
-                item["result"] = job_now.get("result") or {}
-            elif job_now and job_now.get("status") in {"queued", "running"}:
-                state["active_job_id"] = item["job_id"]
-                _update(p["id"], state=state)
-                done = _wait_job(item["job_id"], p["id"], "VISUALS")
+    saved_batch = state.get("lease_batch") if isinstance(state.get("lease_batch"), dict) else {}
+    preferred_holder = str(saved_batch.get("holder") or "").strip()
+    batch: dict[str, Any] = {"token": "", "holder": "", "clips": 0, "started": 0.0}
+
+    def _attach_batch(holder: str, token: str) -> None:
+        batch.update({"token": token, "holder": holder, "clips": 0, "started": time.time()})
+        state["lease_batch"] = {"holder": holder, "started_at": _now()}
+
+    def _start_batch() -> None:
+        nonlocal preferred_holder
+        holder = preferred_holder or f"creatorcore_batch_{p['id'][-8:]}_{int(time.time())}"
+        data = _lease_acquire(holder)
+        preferred_holder = ""
+        _attach_batch(holder, str(data["lease_token"]))
+        _event(p["id"], "gpu_batch_acquired", stage="VISUALS", data={"holder": holder, "batch_clips": LEASE_BATCH_CLIPS, "batch_max_sec": LEASE_BATCH_MAX_SEC, "reused": bool(data.get("reused"))})
+
+    def _close_batch(reason: str) -> None:
+        if batch.get("token"):
+            code, data = _lease_release(batch["token"], reason)
+            _event(p["id"], "gpu_batch_released", stage="VISUALS", data={"holder": batch.get("holder"), "reason": reason, "clips": batch.get("clips"), "status": code, "vllm_healthy": bool((data.get("result") or {}).get("vllm_healthy_after_restore")) if isinstance(data, dict) else None})
+        batch.update({"token": "", "holder": "", "clips": 0, "started": 0.0})
+        state.pop("lease_batch", None)
+
+    try:
+        for idx, shot in enumerate(shots):
+            key = f"{shot.get('chapter_index')}_{shot.get('shot_index')}"
+            item = jobs.get(key)
+            if item and item.get("job_id") and not item.get("result"):
+                # Resume/retry after a pause or stale worker: never submit a
+                # duplicate Wan job. Adopt a finished job or keep waiting for a
+                # still-running one; only replace failed/cancelled jobs.
+                probe = _studio("GET", f"/api/video/jobs/{item['job_id']}", timeout=15)
+                job_now = probe.get("job") if isinstance(probe, dict) else None
+                if job_now and job_now.get("status") == "finished":
+                    item["result"] = job_now.get("result") or {}
+                elif job_now and job_now.get("status") in {"queued", "running"}:
+                    grp = str((job_now.get("params") or {}).get("gpu_lease_group") or "").strip()
+                    if grp and not batch.get("token"):
+                        try:
+                            data = _lease_acquire(grp, wait_sec=45.0)
+                            _attach_batch(grp, str(data["lease_token"]))
+                            _event(p["id"], "gpu_batch_attached", stage="VISUALS", data={"holder": grp, "job_id": item["job_id"]})
+                        except Exception:
+                            pass
+                    state["active_job_id"] = item["job_id"]
+                    _update(p["id"], state=state)
+                    done = _wait_job(item["job_id"], p["id"], "VISUALS")
+                    item["result"] = done.get("result") or {}
+                    if grp and batch.get("holder") == grp:
+                        batch["clips"] = int(batch.get("clips") or 0) + 1
+                else:
+                    item = None
+                    jobs.pop(key, None)
+            if not item or not item.get("result"):
+                # Rotate the warm lease before the batch limit, or when the
+                # hard time budget is reached, so renewals never hit MAX_TTL
+                # in the middle of a clip.
+                if batch.get("token") and (int(batch.get("clips") or 0) >= LEASE_BATCH_CLIPS or (time.time() - float(batch.get("started") or 0)) >= LEASE_BATCH_MAX_SEC):
+                    _close_batch("production_batch_rotate")
+                    state["wan_jobs"] = jobs
+                    _update(p["id"], state=state)
+                if not batch.get("token"):
+                    _start_batch()
+                else:
+                    _lease_renew(str(batch["token"]))
+                body = {
+                    "title": f"IS01 · cap{shot['chapter_index']} shot{shot['shot_index']}",
+                    "prompt": shot.get("prompt") or "cinematic cosmic documentary",
+                    "preset": "alto", "seed": 101 + idx,
+                    "gpu_lease_group": batch["holder"],
+                }
+                r = _studio("POST", "/api/video/wan/jobs", body, timeout=30)
+                job = r.get("job") or {}
+                if not job.get("id"):
+                    raise RuntimeError(f"wan_submit_failed:{r.get('error')}")
+                item = {"job_id": job["id"], "shot": shot, "result": None}
+                jobs[key] = item
+                state["wan_jobs"] = jobs
+                state["active_job_id"] = job["id"]
+                _update(p["id"], state=state, progress=min(70, 40 + int(idx / max(1, len(shots)) * 30)))
+                done = _wait_job(job["id"], p["id"], "VISUALS")
                 item["result"] = done.get("result") or {}
-            else:
-                item = None
-                jobs.pop(key, None)
-        if not item or not item.get("result"):
-            body = {
-                "title": f"IS01 · cap{shot['chapter_index']} shot{shot['shot_index']}",
-                "prompt": shot.get("prompt") or "cinematic cosmic documentary",
-                "preset": "alto", "seed": 101 + idx,
-            }
-            r = _studio("POST", "/api/video/wan/jobs", body, timeout=30)
-            job = r.get("job") or {}
-            if not job.get("id"):
-                raise RuntimeError(f"wan_submit_failed:{r.get('error')}")
-            item = {"job_id": job["id"], "shot": shot, "result": None}
-            jobs[key] = item
-            state["wan_jobs"] = jobs
-            state["active_job_id"] = job["id"]
-            _update(p["id"], state=state, progress=min(70, 40 + int(idx / max(1, len(shots)) * 30)))
-            done = _wait_job(job["id"], p["id"], "VISUALS")
-            item["result"] = done.get("result") or {}
-            state["wan_jobs"] = jobs
-            state["active_job_id"] = None
-            _update(p["id"], state=state, progress=min(75, 40 + int((idx + 1) / max(1, len(shots)) * 35)))
-        elif item and item.get("result"):
-            state["wan_jobs"] = jobs
-        plan["clips"].append(f"job:{item['job_id']}")
-        state["plan"] = plan
-        _update(p["id"], state=state)
-    state["active_job_id"] = None
-    state.setdefault("stages", {})["VISUALS"] = {"status": "done", "at": _now(), "jobs": len(jobs), "clips": len(plan["clips"])}
-    _update(p["id"], state=state, progress=60)
+                batch["clips"] = int(batch.get("clips") or 0) + 1
+                state["wan_jobs"] = jobs
+                state["active_job_id"] = None
+                _update(p["id"], state=state, progress=min(75, 40 + int((idx + 1) / max(1, len(shots)) * 35)))
+            elif item and item.get("result"):
+                state["wan_jobs"] = jobs
+            plan["clips"].append(f"job:{item['job_id']}")
+            state["plan"] = plan
+            _update(p["id"], state=state)
+        state["active_job_id"] = None
+        state.setdefault("stages", {})["VISUALS"] = {"status": "done", "at": _now(), "jobs": len(jobs), "clips": len(plan["clips"])}
+        _update(p["id"], state=state, progress=60)
+    finally:
+        # Always hand the GPU back: on success, pause, cancel or failure.
+        try:
+            _close_batch("production_visuals_finished")
+        except Exception:
+            pass
+        try:
+            cur = _get(p["id"])
+            if cur and isinstance(cur.get("state"), dict) and "lease_batch" in cur["state"]:
+                st = cur["state"]
+                st.pop("lease_batch", None)
+                _update(p["id"], state=st)
+        except Exception:
+            pass
 
 
 def continue_full(pid: str) -> dict[str, Any]:

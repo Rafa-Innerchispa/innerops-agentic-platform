@@ -24,7 +24,11 @@ DEFAULT_TTL = int(os.getenv("INNEROS_GPU_ROUTER_TTL_SEC", "600"))
 # Wan 2.2 clips at 1280x704 can take >30 min on the R9700.  Studio renews
 # the lease every 25 s; the previous 1800 s hard ceiling expired mid-render
 # and made the router restore vLLM over a live ComfyUI job.
-MAX_TTL = int(os.getenv("INNEROS_GPU_ROUTER_MAX_TTL_SEC", "7200"))
+# Hard ceiling for renewals from acquired_at.  Warm production batches keep
+# renewing every 25 s while clips render; a single 1280x704 clip can already
+# take close to two hours on a busy R9700, so 7200 s was too tight and the
+# watchdog restored vLLM over a live render at the worst moment.
+MAX_TTL = int(os.getenv("INNEROS_GPU_ROUTER_MAX_TTL_SEC", "14400"))
 SELFHEAL_SEC = int(os.getenv("INNEROS_GPU_ROUTER_SELFHEAL_SEC", "60"))
 _LOCK = asyncio.Lock()
 
@@ -116,13 +120,23 @@ async def _release_locked(st: dict[str, Any], reason: str, token: str | None = N
         return False, {"ok": False, "error": "invalid_lease_token"}
     # Free AMD VRAM held by ComfyUI/LTX before restarting vLLM.
     await asyncio.to_thread(_comfy_control, "stop")
+    # Docker stop returns before the ROCm/KFD memory is always reclaimed.
+    # Give the driver a short settle window so vLLM does not start into OOM.
+    await asyncio.sleep(float(os.getenv("INNEROS_GPU_ROUTER_VRAM_SETTLE_SEC", "10")))
     res = await asyncio.to_thread(_switch, "ai_inference", f"lease_release:{lease.get('job_id')}:{reason}")
     if res.get("ok") and not DRY_RUN:
-        healthy = await asyncio.to_thread(_wait_vllm_healthy, 480)
+        # Never keep the video lease pinned while Qwen finishes loading.  The
+        # R9700 can need several minutes to page in the 30B weights (the
+        # allocator retries small allocations while the model is loading).
+        # The GPU is already free of ComfyUI at this point; if vLLM is still
+        # warming up, release the lease and let the watchdog/self-heal report
+        # its health.  Holding the lease here used to make every following
+        # acquire return 409 gpu_busy or time out.
+        wait_s = int(float(os.getenv("INNEROS_GPU_ROUTER_VLLM_WAIT_SEC", "30")))
+        healthy = await asyncio.to_thread(_wait_vllm_healthy, max(0, wait_s))
         res["vllm_healthy_after_restore"] = healthy
-        # P2 policy: ComfyUI/video resources stay OFF while idle. Acquire starts them on demand.
         if not healthy:
-            res = {"ok": False, "error": "vllm_not_healthy_after_restore", "detail": res}
+            res["vllm_restore_pending"] = True
     if not res.get("ok"):
         _append_history(st, "release_failed", job_id=lease.get("job_id"), reason=reason, result=res); _write(st)
         return False, {"ok": False, "error": "gpu_restore_failed", "detail": res}
@@ -140,6 +154,13 @@ async def acquire(request: web.Request) -> web.Response:
     async with _LOCK:
         st = _read(); lease = st.get("active_lease") if st.get("active") else None
         if lease and not _expired(lease):
+            # Idempotent acquire: a client whose first HTTP request timed out
+            # while the router was still stopping vLLM/starting ComfyUI can
+            # re-attach to the lease it already owns.  Batch/production jobs
+            # use the same holder id for consecutive clips and reuse the warm
+            # ComfyUI lease instead of paying a full model swap per clip.
+            if bool(body.get("reuse")) and str(job_id) == str(lease.get("job_id") or ""):
+                return web.json_response({"ok": True, "lease_token": lease.get("token"), "job_id": lease.get("job_id"), "expires_at": _iso(float(lease["expires_at"])), "ttl_sec": lease.get("ttl_sec"), "reused": True, "dry_run": DRY_RUN})
             retry = max(1, int(float(lease["expires_at"]) - _now()))
             return web.json_response({"ok": False, "error": "gpu_busy", "holder": lease.get("job_id"), "retry_after_sec": retry, "expires_at": _iso(float(lease["expires_at"]))}, status=409, headers={"Retry-After": str(retry)})
         if lease and _expired(lease):
