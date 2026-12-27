@@ -1073,18 +1073,26 @@ def gpu_capacity_state() -> dict[str, Any]:
         except Exception:
             continue
 
-    # El estado publicado puede estar viejo; la salud real manda.
+    # El estado publicado puede estar viejo; la salud real manda, salvo señal
+    # explícita del daemon de relevo (AMD en video u hint de enrutamiento).
     vllm_ok = bool(_http_ok(f"{VLLM_URL}/v1/models").get("ok"))
-    state["amd_30b_available"] = vllm_ok
     intel_ok = bool(_http_ok(f"{OLLAMA_URL}/api/tags").get("ok"))
+    amd_mode = str(state.get("amd_mode") or "unknown").lower()
+    amd_reserved_for_video = amd_mode == "video"
+    amd_serves_30b = vllm_ok and not amd_reserved_for_video
+
+    state["amd_30b_available"] = amd_serves_30b
     state["intel_relief_available"] = intel_ok
 
-    if vllm_ok:
+    if amd_serves_30b:
         state["preferred_node"] = "amd"
         state["reason"] = "amd_30b_healthy"
     elif intel_ok:
         state["preferred_node"] = "intel"
-        state["reason"] = "amd_busy_or_down_using_intel"
+        if amd_reserved_for_video:
+            state["reason"] = "amd_video_reserved_using_intel_relief"
+        else:
+            state["reason"] = "amd_busy_or_down_using_intel"
     else:
         state["preferred_node"] = None
         state["reason"] = "sin_inferencia_local"

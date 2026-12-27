@@ -9,16 +9,23 @@
 - [x] `docs/INNEROS_ESTRATEGIA_CONTINUIDAD_20261227.md`
 - [x] `docs/INNEROS_ENTREGABLE_CURSOR_20261227.md`
 - [x] Enlaces en `AGENTS.md`
-- [ ] Espejo Notion START HERE (owner o ChatGPT)
+- [x] Espejo Notion START HERE (página Prompts enlazada, 2026-12-27)
 - [x] Binding `ops_bc3da7f6642e` en Mongo (repo + carril D)
 
 **Sin cambios disruptivos de runtime en Fase 1** salvo despliegue opcional Fase 2.
+
+## Fase 1b — Universal Memory ✅ (repo, dic 2026)
+
+- [x] `docs/INNEROS_UNIVERSAL_MEMORY.md`
+- [x] `universal_memory` en `get_coordination_live` + capability `inneros.universal_memory.snapshot.v1`
+- [x] Probe `inneros_universal_memory_handoff_probe.py` (contratos; E2E handoff = staging + fencing)
+- [ ] Desplegar runtime Intel (rsync) y `certified: true` tras ensayo completo
 
 ## Fase 2 — Estabilidad y gates (en curso)
 
 1. [x] Desplegar `ops_verification_fast_lane.py` endurecido a Intel runtime (2026-12-27).
 2. [x] `INNEROS_FAST_LANE_*` en Intel `platform/.env` (guards en `deploy/intel/inneros-fast-lane-guards.env`).
-3. [ ] Reclamar y ejecutar `ops_444b08483101` (governor/admisión/RAM).
+3. [~] Reclamar y ejecutar `ops_444b08483101` — **claim** en Intel ✅; código relevo/video en router + tests ✅; deploy/PR pendiente.
 4. Integrar fencing recover (PR #416) en rama `ops_3c5cf0199fcd`.
 5. Tests regresión fast lane en CI.
 
@@ -32,7 +39,8 @@
 
 ## Fase 4 — Prueba aceptación §14
 
-Runbook coexistencia (AMD video + MCP + ERP + cola ligera). **Staging primero**; no pico IS01 sin autorización.
+- [x] Probe solo lectura: `platform/scripts/inneros_coexistence_acceptance_probe.py` (9/9 Intel 2026-12-27)
+- [ ] Escenario con carga video real IS01 — **staging** o ventana acordada; no pico producción sin autorización.
 
 ## Arranque diario (cualquier agente)
 

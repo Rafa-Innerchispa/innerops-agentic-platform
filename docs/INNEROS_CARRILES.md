@@ -12,6 +12,8 @@ El carril es **propósito de la tarea**, no un servidor ni un agente exclusivo.
 
 **Transversales:** Development Studio, artifact delivery, seguridad, backups, observabilidad — declarar carril primario + `capabilities: [...]` en payload.
 
+**Memoria universal:** misma infra para A–D; ver [INNEROS_UNIVERSAL_MEMORY.md](INNEROS_UNIVERSAL_MEMORY.md). Studio: `dev_swarm_launch_task` crea **`ops_*`**; no hay segunda verdad `dev_*` en Mongo.
+
 ## Metadata opcional (sin migración masiva Mongo)
 
 En `create_ops_task` / payload:

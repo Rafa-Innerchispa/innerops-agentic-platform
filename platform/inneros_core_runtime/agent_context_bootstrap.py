@@ -27,7 +27,7 @@ GLOBAL_AGENT_BOOTSTRAP_INSTRUCTIONS = """
 # InnerOS — inicio de sesión (compacto)
 
 1. **No confíes en el historial del chat.** Llama `agent_context_bootstrap` (o reanuda con el `checkpoint_id` del paquete).
-2. **Estado vivo:** `get_coordination_live()` — no asumas deploy por CI o ACK.
+2. **Estado vivo:** `get_coordination_live()` — campo `universal_memory`; detalle: capability `inneros.universal_memory.snapshot.v1`.
 3. **Tarea OPS:** reutiliza `task_id`/correlación; verifica lease/worktree antes de escribir.
 4. **Secretos:** solo `owner_vault_*` — nunca en markdown de bootstrap ni en AGENTS.md.
 5. **Al cerrar fase:** `agent_context_checkpoint` con `next_action`, archivos y bloqueos.

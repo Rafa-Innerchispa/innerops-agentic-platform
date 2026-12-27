@@ -1,29 +1,22 @@
-# Pendiente solo Rafael (owner) — último
+# Pendiente solo Rafael — lista mínima (dic 2026)
 
-Cosas que **no** puede cerrar Cursor/Codex sin ti.
+**Glosario:** [`INNEROS_GLOSARIO_OWNER.md`](INNEROS_GLOSARIO_OWNER.md) (cluster 26-dic, prueba §14, dev_c41).
 
-## Físico / infra
+## Ya hecho por agentes (no te toca)
 
-1. **USB / cutover ERP a Proxmox `.3`** — solo cuando Fase 3 esté lista y backups verificados (`ops_bc3da7f6642e`).
-2. **RDP / SSH en VM Windows** `win10-restored` (VM 100) si quieres inspección remota directa.
-3. **Reconectar discos USB I:/L:** en Proxmox si hace falta otra restauración.
+- Prompts en Notion bajo START HERE: [Prompts Rafael · InnerOS](https://app.notion.com/p/443cb2deeb0f813ea782e85609ff84dc)
+- Autorización + **claim** `ops_444b08483101` en Intel (lease activa, worktree en servidor)
+- **Inbox Codex** `msg_3a99f8a68085550d` → reclamar `ops_bc3da7f6642e`
+- **Prueba §14** automática 9/9 en Intel (`inneros_coexistence_acceptance_probe.py`)
+- Fast lane endurecido + binding Mongo Carril D
+- `dev_c41ab878ee13`: **sin fila** en `ralfia_ops_tasks` → tratar como sesión cerrada/archivo
 
-## Decisiones
+## Solo tú (físico o decisión grande)
 
-4. **¿Reabrir ops del cluster 26-dic** (bridge, IS01, P0) tras gates? Sí/no por `task_id`.
-5. **Merge PR #416 / #417** a `main` — cuando CI y Dot lo autoricen.
-6. **Despliegue fleet** SHA P0 a Intel+AMD — permiso explícito + ventana sin IS01 crítico.
-7. **Prueba §14 en producción** vs staging — fecha y tolerancia IS01.
+1. **USB / cutover ERP a VM `.3`** — cuando Fase 3 + backups + `ops_bc3da7` lo autoricen.
+2. **RDP/SSH VM 100** `win10-restored` si quieres entrar a Windows en Proxmox.
+3. **Reconectar discos USB** en Proxmox si otra restauración lo requiere.
+4. **Merge PR #416 / #417** y **deploy fleet** SHA — cuando CI/Dot den luz verde (riesgo IS01).
+5. **Reabrir ops cluster 26-dic** para recovery producto — solo si quieres forzar retrabajo (por defecto: no, gates primero).
 
-## Cuentas (no en repo)
-
-8. Confirmar que **Codex** reclama `ops_bc3da7f6642e` tras binding (notificación si sigue en awaiting).
-9. **Notion:** pin página Prompts + link desde START HERE (puedes pegar desde `INNEROS_OWNER_PROMPTS.md`).
-
-## Dev Studio
-
-10. Localizar sesión **`dev_c41ab878ee13`** (OpenCode / logs) o autorizar cierre si obsoleta.
-
----
-
-Cuando completes un ítem, comenta en owner-ops o en la ops correspondiente; los agentes leen Mongo, no este archivo automáticamente.
+No hace falta pegar prompts, autorizar Codex en el chat ni correr la prueba §14 a mano.

@@ -1,0 +1,6 @@
+{
+  "amd_mode": "video",
+  "relief_active": true,
+  "relief_model": "qwen2.5-coder:7b",
+  "routing_hint": "usar_intel_relevo"
+}

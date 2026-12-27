@@ -49,8 +49,34 @@ def register_context_engine_capabilities() -> int:
     from inneros_core_runtime import agent_context_bootstrap as acb
     from inneros_core_runtime import ide_agent_fabric as iaf
     from inneros_core_runtime import project_dossiers as pd
+    from inneros_core_runtime import universal_memory as um
 
     specs: list[tuple[dict[str, Any], Callable[..., dict[str, Any]]]] = [
+        (
+            _manifest(
+                um.CAPABILITY_ID,
+                title="Universal Memory snapshot",
+                description=(
+                    "Consolidated read-only state: ops, lanes, leases, checkpoints, capacity. "
+                    "Same truth as Mongo/Temporal; inbox is not authority."
+                ),
+                keywords=[
+                    "universal_memory",
+                    "get_coordination_live",
+                    "continuity",
+                    "ops",
+                    "checkpoint",
+                ],
+                mode="read_only",
+                risk_class="low",
+                properties={
+                    "task_id": {"type": "string"},
+                    "include_capacity": {"type": "boolean"},
+                    "ops_limit": {"type": "integer"},
+                },
+            ),
+            um.snapshot,
+        ),
         (
             _manifest(
                 "project.handoff.get.v1",
