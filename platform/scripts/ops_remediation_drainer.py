@@ -15,6 +15,17 @@ from inneros_core_runtime.ops_remediation_schedule import list_due_task_ids  # n
 
 
 def main() -> int:
+    import os
+
+    if os.getenv("INNEROS_VERIFICATION_FAST_LANE", "0").strip().lower() in {"1", "true", "yes"}:
+        try:
+            from inneros_core_runtime import ops_verification_fast_lane as ovfl
+
+            fl = ovfl.run_fast_lane(limit=int(os.getenv("INNEROS_VERIFICATION_FAST_LANE_LIMIT", "8")), apply=True)
+            print(json.dumps({"fast_lane": fl}, indent=2, ensure_ascii=False, default=str))
+        except Exception as exc:
+            print(json.dumps({"fast_lane": {"ok": False, "error": str(exc)[:300]}}))
+
     due = list_due_task_ids(limit=25)
     if not due:
         print(json.dumps({"ok": True, "due_count": 0, "skipped": "empty_queue"}))

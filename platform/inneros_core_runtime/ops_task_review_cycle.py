@@ -23,7 +23,8 @@ def _attempt_id() -> str:
 def _baseline_evidence(task: dict[str, Any]) -> dict[str, Any]:
     cand = task.get("candidate_evidence") if isinstance(task.get("candidate_evidence"), dict) else {}
     agent = task.get("candidate_agent_result") if isinstance(task.get("candidate_agent_result"), dict) else {}
-    return {**agent, **cand}
+    hr = task.get("headless_evidence_receipt") if isinstance(task.get("headless_evidence_receipt"), dict) else {}
+    return {**agent, **cand, **hr}
 
 
 def submit_review_verdict(
