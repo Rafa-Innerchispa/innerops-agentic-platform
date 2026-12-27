@@ -24,7 +24,7 @@ STUDIO_ENV = Path(os.getenv("INNEROS_STUDIO_ENV_FILE", "/home/rlopez/inneros/inn
 DB_PATH = Path(os.getenv("INNEROS_PRODUCTION_DB", "/home/rlopez/data/ralfia/creatorcore_storage/productions/productions.sqlite3"))
 ARTIFACT_ROOT = Path("/home/rlopez/inneros/inneros_core/var/evidence")
 POLL_SEC = float(os.getenv("INNEROS_PRODUCTION_POLL_SEC", "3"))
-JOB_TIMEOUT = int(os.getenv("INNEROS_PRODUCTION_JOB_TIMEOUT_SEC", "1800"))
+JOB_TIMEOUT = int(os.getenv("INNEROS_PRODUCTION_JOB_TIMEOUT_SEC", "7200"))
 
 STAGES = ["VALIDATING", "PLANNING", "NARRATION", "VISUALS", "ASSEMBLY", "QUALITY_CHECK", "EXPORT", "PRIVATE_REVIEW"]
 ACTIVE_STATUSES = {"queued", "validating", "planning", "narration", "visuals", "assembly", "quality_check", "export"}
@@ -447,6 +447,22 @@ def _run_stage_visuals(p: dict[str, Any]) -> None:
     for idx, shot in enumerate(shots):
         key = f"{shot.get('chapter_index')}_{shot.get('shot_index')}"
         item = jobs.get(key)
+        if item and item.get("job_id") and not item.get("result"):
+            # Resume/retry after a pause or stale worker: never submit a
+            # duplicate Wan job. Adopt a finished job or keep waiting for a
+            # still-running one; only replace failed/cancelled jobs.
+            probe = _studio("GET", f"/api/video/jobs/{item['job_id']}", timeout=15)
+            job_now = probe.get("job") if isinstance(probe, dict) else None
+            if job_now and job_now.get("status") == "finished":
+                item["result"] = job_now.get("result") or {}
+            elif job_now and job_now.get("status") in {"queued", "running"}:
+                state["active_job_id"] = item["job_id"]
+                _update(p["id"], state=state)
+                done = _wait_job(item["job_id"], p["id"], "VISUALS")
+                item["result"] = done.get("result") or {}
+            else:
+                item = None
+                jobs.pop(key, None)
         if not item or not item.get("result"):
             body = {
                 "title": f"IS01 · cap{shot['chapter_index']} shot{shot['shot_index']}",
@@ -467,6 +483,8 @@ def _run_stage_visuals(p: dict[str, Any]) -> None:
             state["wan_jobs"] = jobs
             state["active_job_id"] = None
             _update(p["id"], state=state, progress=min(75, 40 + int((idx + 1) / max(1, len(shots)) * 35)))
+        elif item and item.get("result"):
+            state["wan_jobs"] = jobs
         plan["clips"].append(f"job:{item['job_id']}")
         state["plan"] = plan
         _update(p["id"], state=state)

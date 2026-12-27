@@ -21,7 +21,10 @@ PORT = int(os.getenv("INNEROS_GPU_ROUTER_PORT", "8799"))
 DRY_RUN = os.getenv("INNEROS_GPU_ROUTER_DRY_RUN", "1").strip().lower() not in {"0", "false", "no", "off"}
 STATE_FILE = Path(os.getenv("INNEROS_GPU_ROUTER_STATE", "/home/rlopez/data/ralfia/creatorcore_storage/manifests/gpu_lease_state.json"))
 DEFAULT_TTL = int(os.getenv("INNEROS_GPU_ROUTER_TTL_SEC", "600"))
-MAX_TTL = int(os.getenv("INNEROS_GPU_ROUTER_MAX_TTL_SEC", "1800"))
+# Wan 2.2 clips at 1280x704 can take >30 min on the R9700.  Studio renews
+# the lease every 25 s; the previous 1800 s hard ceiling expired mid-render
+# and made the router restore vLLM over a live ComfyUI job.
+MAX_TTL = int(os.getenv("INNEROS_GPU_ROUTER_MAX_TTL_SEC", "7200"))
 SELFHEAL_SEC = int(os.getenv("INNEROS_GPU_ROUTER_SELFHEAL_SEC", "60"))
 _LOCK = asyncio.Lock()
 
