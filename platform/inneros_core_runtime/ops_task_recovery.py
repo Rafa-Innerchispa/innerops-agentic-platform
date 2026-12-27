@@ -41,6 +41,40 @@ RECOVERABLE_ORPHAN_STATUSES = frozenset(
 )
 
 
+# Execution-attempt state is not task identity or owner grant. Keep the worktree and
+# approved objective, but never let an earlier worker's markers certify a new run.
+_ATTEMPT_FIELDS = (
+    "claim_token", "claimed_by", "claimed_at", "claim_host", "lease_until",
+    "execution_started_at", "current_execution_state", "headless_execution_pid",
+    "headless_execution_host", "headless_execution_unit", "headless_log_path",
+    "headless_execution_started_at", "headless_execution_finished_at",
+    "headless_dispatch_attempts", "headless_spawn_last", "headless_last_result",
+    "pending_temporal_completion", "headless_evidence_receipt",
+    "candidate_evidence", "candidate_agent_result", "completion_submitted_at",
+    "governed_completion_resubmit_at", "governed_completion_resubmit_by",
+    "completion_gate_error", "verification_error", "claim_error",
+    "claim_error_detail", "claim_backoff_until", "consecutive_claim_failures",
+)
+
+
+def _previous_attempt_summary(task: dict[str, Any]) -> dict[str, Any]:
+    """Archive the prior run and checkpoint, not executable evidence or claim secrets."""
+    result: dict[str, Any] = {"run_id": task.get("run_id")}
+    for field in ("claimed_at", "claimed_by", "claim_host", "lease_until",
+                  "headless_execution_started_at", "headless_execution_finished_at",
+                  "headless_execution_pid", "headless_execution_host", "headless_log_path",
+                  "worktree", "work_branch", "completion_submitted_at"):
+        if field in task:
+            result[field] = task[field]
+    for name in ("headless_evidence_receipt", "candidate_evidence", "candidate_agent_result", "evidence"):
+        evidence = task.get(name)
+        if isinstance(evidence, dict):
+            for key in ("commit_sha", "git_before_sha", "objective_paths", "objective_files_count"):
+                if key in evidence and key not in result:
+                    result[key] = evidence[key]
+    return result
+
+
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -407,6 +441,7 @@ def recover_single_ops_task(
             "to_repo": target_repo or None,
             "previous_run_id": task.get("run_id"),
             "previous_temporal_status": temporal_info.get("status_name"),
+            "previous_attempt": _previous_attempt_summary(task),
         }
 
         updated_doc = db_conn[OPS_TASKS_COL].find_one_and_update(
@@ -418,6 +453,7 @@ def recover_single_ops_task(
                     "updated_at": now_iso,
                     "updated_by": actor,
                     "last_recovery": recovery_record,
+                    "recovery_previous_attempt": recovery_record["previous_attempt"],
                     "evidence": {
                         "recovered_from_status": current_status,
                         "recovered_from_run_id": task.get("run_id"),
@@ -431,6 +467,9 @@ def recover_single_ops_task(
                     "resource_guard.retry_budget_refreshed_at": now_iso,
                 },
                 "$unset": {
+                    **{field: "" for field in _ATTEMPT_FIELDS},
+                    "resource_guard.started_at": "",
+                    "resource_guard.finished_at": "",
                     "resource_guard.active_token": "",
                     "resource_guard.stop_reason": "",
                     "resource_guard.last_outcome": "",
@@ -498,6 +537,7 @@ def recover_single_ops_task(
                 "actor": actor,
                 "created_at": now_iso,
                 "preflight": preflight,
+                "previous_attempt": recovery_record["previous_attempt"],
                 "receipt": receipt,
             }
         )

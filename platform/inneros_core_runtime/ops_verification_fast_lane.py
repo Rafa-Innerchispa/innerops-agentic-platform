@@ -166,6 +166,8 @@ def enrich_task_evidence(task_id: str, *, test_results: dict[str, Any] | None = 
         built["worktree"] = wt
 
     mem_ack = _ack_supervisor_memory(task, test_results=tr, built=built)
+    if not mem_ack.get("ok"):
+        return {"ok": False, "error": "supervisor_memory_ack_failed", "task_id": task_id, "memory_ack": mem_ack}
 
     patch: dict[str, Any] = {
         "candidate_evidence": {**(task.get("candidate_evidence") or {}), **built},

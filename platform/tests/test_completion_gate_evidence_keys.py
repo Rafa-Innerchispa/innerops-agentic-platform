@@ -52,6 +52,19 @@ class CompletionGateEvidenceKeysTests(unittest.TestCase):
         self.assertTrue(result.get("passed"), result)
 
 
+    def test_read_only_admission_cannot_certify_mutating_commit(self) -> None:
+        from unittest.mock import patch
+        envelope = {"task_class": "operational", "execution_policy": "read_only",
+                    "execution_lane": "cursor_interactive"}
+        evidence = {"completion_channel": "cursor_interactive", "commit_sha": "b" * 40,
+                    "git_before_sha": "a" * 40, "objective_files_count": 1,
+                    "objective_paths": ["platform/foo.py"]}
+        with patch("inneros_core_runtime.ops_completion_policy.requires_git_commit", return_value=False):
+            result = asyncio.run(ta.activity_validate_completion_gate(envelope, evidence))
+        self.assertFalse(result.get("passed"), result)
+        self.assertIn("read-only admission", result.get("error", ""))
+
+
     def test_host_deploy_cannot_pass_with_generated_files_and_pytest_only(self) -> None:
         envelope = {
             "task_class": "coding",

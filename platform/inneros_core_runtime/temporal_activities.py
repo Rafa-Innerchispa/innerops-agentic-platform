@@ -608,6 +608,13 @@ async def activity_validate_completion_gate(envelope_dict: Dict[str, Any], agent
                 "commit_sha": str(agent_result.get("commit_sha") or "").strip(),
                 "test_results": agent_result.get("test_results") or {},
             }
+        # A read-only admission cannot certify observed source mutations.
+        # Such a task must be classified and reviewed as coding, not silently passed.
+        before = str(agent_result.get("git_before_sha") or envelope_dict.get("git_baseline_sha") or "").strip()
+        if before and commit_sha and before != commit_sha and (
+            agent_result.get("objective_files_count") or agent_result.get("objective_paths") or code_diff
+        ):
+            return {"passed": False, "error": "Completion prohibited: read-only admission has code mutation evidence"}
         policy_err = _ocp.validate_completed_evidence(envelope_dict, agent_result)
         if policy_err:
             return {

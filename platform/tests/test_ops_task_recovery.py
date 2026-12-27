@@ -9,6 +9,7 @@ import pytest
 
 from inneros_core_runtime import capability_gateway as cg
 from inneros_core_runtime import ops_task_recovery as otr
+from inneros_core_runtime import ops_headless_zombie_reconciler as ohz
 from inneros_core_runtime import ops_worktree_policy as owp
 
 
@@ -68,6 +69,8 @@ class _FakeCol:
                 if "$inc" in update:
                     for k, delta in update["$inc"].items():
                         r[k] = int(r.get(k) or 0) + int(delta)
+                for k in update.get("$unset", {}):
+                    r.pop(k, None)
                 return deepcopy(r)
         return None
 
@@ -223,3 +226,53 @@ def test_canonical_recovery_mutates_audits_dispatches_and_is_idempotent() -> Non
     assert replay["ok"] is True
     assert replay["idempotent_replay"] is True
     assert len(dispatched) == 1
+
+
+def test_recovery_clears_old_executor_but_preserves_owner_and_checkpoint() -> None:
+    task = {**_orphan_task(), "status": "failed",
+            "owner_authorized_at": "2026-12-27T02:51:44+00:00",
+            "claim_token": "test-old-token", "claimed_at": "2026-12-27T02:51:44+00:00",
+            "headless_execution_started_at": "2026-12-27T02:51:50+00:00",
+            "headless_execution_finished_at": "2026-12-27T02:54:40+00:00",
+            "headless_execution_pid": 123, "headless_last_result": {"completion_submitted": True},
+            "candidate_evidence": {"commit_sha": "a"*40},
+            "pending_temporal_completion": {"run_id": "old"},
+            "worktree": "/test/wt", "evidence_required": ["objective tests"],
+            "review_last_verdict": "CHANGES_REQUIRED"}
+    db = _FakeDB({otr.OPS_TASKS_COL: [task]})
+    dispatched = []
+    def start(doc):
+        dispatched.append(deepcopy(doc))
+        return {"ok": True, "workflow_id": doc["workflow_id"], "run_id": "new-run"}
+    out = otr.recover_single_ops_task(
+        task_id=task["task_id"], expected_revision=3, actor="chatgpt",
+        dry_run=False, idempotency_key="retry-fencing-test",
+        repo_override="Rafa-Innerchispa/innerops-agentic-platform", db=db,
+        temporal_probe_fn=lambda wf: {"checked": True, "status_name": "COMPLETED", "is_running": False},
+        temporal_start_fn=start,
+    )
+    assert out["ok"] and out["new_run_id"] == "new-run"
+    new = dispatched[0]
+    for field in ("claim_token", "claimed_at", "headless_execution_started_at",
+                  "headless_execution_finished_at", "headless_execution_pid",
+                  "headless_last_result", "candidate_evidence", "pending_temporal_completion"):
+        assert field not in new, field
+    assert new["owner_authorized_at"] == task["owner_authorized_at"]
+    assert new["worktree"] == task["worktree"]
+    assert new["evidence_required"] == task["evidence_required"]
+    assert new["review_last_verdict"] == "CHANGES_REQUIRED"
+    prior = new["recovery_previous_attempt"]
+    assert prior["commit_sha"] == "a"*40 and prior["run_id"] == task["run_id"]
+    assert "claim_token" not in prior
+    assert db[otr.RECOVERY_AUDIT_COL].rows[0]["previous_attempt"] == prior
+
+
+def test_zombie_does_not_promote_previous_attempt_after_claim() -> None:
+    task = {"status": "claimed", "assignee": "cursor",
+            "claimed_at": "2026-12-27T03:03:24+00:00",
+            "last_recovery": {"recovered_at": "2026-12-27T03:02:02+00:00"},
+            "headless_execution_finished_at": "2026-12-27T02:54:40+00:00",
+            "headless_last_result": {"completion_submitted": True}}
+    assert ohz._is_zombie(task) == (False, "stale_headless_receipt_previous_attempt")
+    task["headless_execution_finished_at"] = "2026-12-27T03:05:40+00:00"
+    assert ohz._is_zombie(task) == (True, "headless_finished_status_stuck")
