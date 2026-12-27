@@ -22,11 +22,18 @@ def workflow(prompt: str, negative: str, prefix: str, *, width: int, height: int
       # Wan 2.2 VAE decode full-frame needs ~12.4 GB and OOMs on the 32 GB
       # R9700 after sampling; ComfyUI then falls back to very slow 256px
       # tiles. Decode directly with 512px spatial tiles to keep VRAM bounded.
+      # IMPORTANT: Wan's causal video VAE must see the WHOLE temporal axis in
+      # one call. temporal_size is divided by the VAE temporal compression
+      # (4) inside VAEDecodeTiled; 64 -> 16 latent frames split the clip in
+      # two and produced dark/black frames. 1024 -> 256 latent frames keeps
+      # all 31 latents of a 121-frame clip in a single temporal tile, so only
+      # space is tiled (same code path as ComfyUI's own tiled fallback, but
+      # with 512px tiles instead of 256px).
       "9":{"class_type":"VAEDecodeTiled","inputs":{
         "samples":["8",0],"vae":["3",0],
         "tile_size":int(os.getenv("INNEROS_WAN_VAE_TILE_SIZE","512")),
         "overlap":int(os.getenv("INNEROS_WAN_VAE_OVERLAP","64")),
-        "temporal_size":int(os.getenv("INNEROS_WAN_VAE_TEMPORAL_SIZE","64")),
+        "temporal_size":int(os.getenv("INNEROS_WAN_VAE_TEMPORAL_SIZE","1024")),
         "temporal_overlap":int(os.getenv("INNEROS_WAN_VAE_TEMPORAL_OVERLAP","8")),
       }},
       "10":{"class_type":"CreateVideo","inputs":{"images":["9",0],"fps":float(fps)}},
