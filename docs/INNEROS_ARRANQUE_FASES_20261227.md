@@ -16,9 +16,9 @@
 
 ## Fase 2 — Estabilidad y gates (en curso)
 
-1. Desplegar `ops_verification_fast_lane.py` endurecido a Intel runtime.
-2. `INNEROS_FAST_LANE_AUTO_PASS=0`, `INNEROS_FAST_LANE_SIMPLIFY_REQUIREMENTS=0` en Intel `.env` o unit drop-in.
-3. Reclamar y ejecutar `ops_444b08483101` (governor/admisión/RAM).
+1. [x] Desplegar `ops_verification_fast_lane.py` endurecido a Intel runtime (2026-12-27).
+2. [x] `INNEROS_FAST_LANE_*` en Intel `platform/.env` (guards en `deploy/intel/inneros-fast-lane-guards.env`).
+3. [ ] Reclamar y ejecutar `ops_444b08483101` (governor/admisión/RAM).
 4. Integrar fencing recover (PR #416) en rama `ops_3c5cf0199fcd`.
 5. Tests regresión fast lane en CI.
 
