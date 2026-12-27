@@ -1,9 +1,9 @@
 [Unit]
-Description=InnerOS remediation queue drainer (~45s when armed / active)
+Description=InnerOS remediation drainer + verification fast lane (~30s)
 
 [Timer]
-OnBootSec=2min
-OnUnitActiveSec=45s
+OnBootSec=90s
+OnUnitActiveSec=30s
 Persistent=true
 
 [Install]
