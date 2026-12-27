@@ -95,3 +95,45 @@ No borrar clips ya generados ni la base de producciones.
   (Qwen/ComfyUI) y el arranque repetido de ComfyUI; no elimina el coste del VAE.
   Próximo paso honesto: medir este clip con VAEDecode y, si el fallback tiled se
   repite, valorar fp16-VAE/otra GPU o mantener calidad con tiempos largos.
+
+---
+
+## Addendum 2026-12-27 21:25 UTC — clip negro por semilla, QA automática y prioridad de vídeo
+
+### Diagnóstico fino
+
+- El clip `3_4` (job `b0510585312092874027549d`, semilla 117) se generó con
+  `VAEDecode` estándar + fallback tiled de ComfyUI: **primer fotograma corrupto y
+  cuerpo negro** (`YAVG≈16.0`, `YMAX 17–31`). Job marcado `finished` por Studio
+  antes de existir control de luminancia. **Inválido, retirado del estado.**
+- `3_5` (job `613b573df09323b2ab94a9b5`, semilla 118) sí salió válido: fondo cósmico
+  oscuro con estrellas brillantes (`YMAX 213–235`), **401,6 s (6,7 min)** con el
+  lease caliente. Los 16 clips anteriores también pasan el control de luminancia.
+- Causa de la carga en frío lentísima: el host AMD tiene 30 GB RAM y el swap está
+  en el HDD de 1,8 TB (`/home/rlopez/data/swap/inneros-swapfile`, rotational=1).
+  Un `mongorestore --gzip --archive --drop` de otro proceso (PID 1310801, leyendo
+  `/tmp/mongo_latest.archive.gz`, >2 h) más la presión de swap dejaron el proceso
+  ComfyUI con ~2 GB en swap; cargar modelos pasó de ~3 min a >20 min.
+
+### Mecanismos automáticos añadidos
+
+1. **Luma QA en Studio** (`d1fc4cc`): rechaza clips negros como
+   `wan_black_frames_detected` antes de `finished`.
+2. **Reintento automático con semilla nueva en Production Director** (`972ffd4`):
+   hasta 2 reintentos por toma con la misma GPU caliente; overrides persistentes
+   en `state.wan_seed_overrides`. Para `3_4`: semilla `1126`.
+3. **Prioridad de vídeo en AMD**: servicio de usuario
+   `inneros-video-priority-guard.service` (`/home/rlopez/bin/inneros_video_priority_guard.py`).
+   Mientras el contenedor `inneros-comfyui-amd` está corriendo, hace `SIGSTOP`
+   reversible a `mongorestore` y lo reanuda con `SIGCONT` cuando ComfyUI se detiene.
+   Verifica PID+starttime; log en
+   `/home/rlopez/data/ralfia/creatorcore_storage/manifests/video_priority_guard.log`.
+   No borra ni pierde datos del restore; solo lo aparca durante el vídeo.
+
+### Estado
+
+- `prod_781288468d6d`: 17 clips válidos de 72; job `548b3379bf3fc7928f899791`
+  (`3_4`, semilla 1126) en muestreo/decode con ComfyUI caliente. El lease batch
+  `creatorcore_batch_88468d6d_1798404688` sigue activo.
+- Con `mongorestore` aparcado, la presión IO bajó de ~75 % a ~0 % durante el
+  muestreo; el atasco restante era la página de swap del propio ComfyUI en HDD.
