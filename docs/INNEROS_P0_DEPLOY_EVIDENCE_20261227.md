@@ -18,14 +18,19 @@
 | Intel | 192.168.1.4 | `/home/rlopez/inneros/inneros_core/platform` |
 | AMD | 192.168.1.5 | mismo path (rsync desde Intel) |
 
-## Procedimiento ejecutado
+## Procedimiento ejecutado (2026-12-27 ~02:06 UTC)
 
-1. `git push origin cursor/p0-temporal-devswarm-certify-20261226`
-2. Intel deploy-clone → checkout rama → `sync_platform_runtime_from_git.sh --apply --expected-sha <SHA>`
-3. `rsync` runtime Intel → AMD + `.runtime_git_sha`
-4. `apply_canonical_temporal_worker.sh` + `refresh_mcp_profile.py` (sin reinicio del servidor Temporal)
-5. `pytest tests/test_p0_temporal_devswarm_reconcile.py`
-6. Resubmit: `ops_resubmit_headless_temporal_signal.py --task-id <id> --apply` (una por OPS en verification)
+| Paso | Resultado |
+|------|-----------|
+| Git push | `66300fa36b399dac229277eb104ed81ba3f68fb1` en `origin/cursor/p0-temporal-devswarm-certify-20261226` |
+| Runtime Intel sync | `SYNC_OK` + backup tar en `var/runtime_sync_backups/` |
+| Paridad AMD | rsync OK, `.runtime_git_sha` = mismo SHA |
+| Pytest P0 | **7 passed** Intel y AMD |
+| Workers | `apply_canonical_temporal_worker` active (Intel + AMD); MCP profile refreshed |
+| Resubmit Temporal | `ops_c8d7e44d0ef3`, `ops_bbbd7645b5f1`, `ops_58f652f431de`, `ops_d80de5d135b4` → señal `cursor_execution_complete` OK; `ops_23e50ec3d774` ya tenía `completion_submitted` |
+| Notion | `push_all_coordination_notion.py` ejecutado desde Intel (vault `NOTION_*` en `.env`) |
+
+Tras resubmit, workflows seguían **RUNNING** hasta que el worker procese la señal (revisar `close_time` en minutos). No se reinició el servidor Temporal.
 
 ## Órdenes en verification (cluster 26-dic)
 
