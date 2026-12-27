@@ -46,7 +46,11 @@ def _baseline_evidence(task: dict[str, Any]) -> dict[str, Any]:
     cand = task.get("candidate_evidence") if isinstance(task.get("candidate_evidence"), dict) else {}
     agent = task.get("candidate_agent_result") if isinstance(task.get("candidate_agent_result"), dict) else {}
     ev = task.get("evidence") if isinstance(task.get("evidence"), dict) else {}
-    return {**ev, **agent, **cand}
+    hr = task.get("headless_evidence_receipt") if isinstance(task.get("headless_evidence_receipt"), dict) else {}
+    merged = {**ev, **agent, **cand, **hr}
+    if not _test_results_ok(merged) and isinstance(hr.get("test_results"), dict):
+        merged.setdefault("test_results", hr["test_results"])
+    return merged
 
 
 def _task_blob(task: dict[str, Any]) -> str:
