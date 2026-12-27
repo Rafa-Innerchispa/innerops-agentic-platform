@@ -174,6 +174,7 @@ DESTRUCTIVE_EXPLICIT: frozenset[str] = frozenset(
         "cloud_deploy_apply",
         "clone_tenant_deployment",
         "dmx_set_scene",
+        "dmx_compose_scene",
         "dmx_blackout",
         "peer_ops_action",
         "peer_wifi_connect",

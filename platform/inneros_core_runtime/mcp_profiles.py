@@ -7,7 +7,7 @@ from typing import Any
 from inneros_core_runtime.capability_registry import catalog_fingerprint, log_routing_trace
 from inneros_core_runtime.mcp_catalog import tool_catalog
 
-PROFILES_VERSION = "1.4.17"
+PROFILES_VERSION = "1.4.18"
 
 # Toolsets pequeños — no reemplazan tools/list global
 PROFILES: dict[str, dict[str, Any]] = {
@@ -39,9 +39,9 @@ PROFILES: dict[str, dict[str, Any]] = {
             "dev_swarm_scheduler_status",
             "device_fabric_health",
             "device_fabric_get",
-            "device_fabric_inventory",
             "dmx_status",
             "dmx_set_scene",
+            "dmx_compose_scene",
         ],
     },
 
@@ -1624,9 +1624,11 @@ def list_profiles(*, for_model: str | None = None) -> dict[str, Any]:
                     "route_mcp_tools(requested_profile='coordination'|'ide_ops'|'home')"
                 ),
                 "dmx_lights": (
-                    "dmx_status then dmx_set_scene. Pulpos/tachos/beams = target, not scene: "
-                    "dmx_set_scene(color='magenta', target='pulpos', brightness=200) or scene='frenzy'|'rainbow'. "
-                    "No canales DMX crudos. Perfil home tiene dmx_blackout."
+                    "dmx_status cataloga escenas, dynamic_scenes y runner_effects. "
+                    "Color puntual: dmx_set_scene(color, target=pulpos|tachos|beams, brightness). "
+                    "Efecto builtin: dmx_set_scene(scene=rainbow|frenzy|police|fire|chill_lounge|oceano_tranquilidad|nombre_dynamic). "
+                    "Inventar efecto: dmx_compose_scene(prompt='pulpos cian luego infierno en tachos') o dmx_set_scene(prompt=...). "
+                    "HEX #rrggbb permitido en color/steps. Sin canales DMX crudos. Perfil home: dmx_blackout."
                 ),
                 "orchestrator_observability": "get_coordination_live + list_ops_tasks (ralfia:read)",
             }

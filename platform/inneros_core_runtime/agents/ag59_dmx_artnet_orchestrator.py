@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import unicodedata
 import urllib.error
 import urllib.request
@@ -46,6 +47,15 @@ _SCENE_ALIASES = {
 }
 
 SAFE_SCENES = ("rainbow", "frenzy", "morado_uv", "rojo_sangre", "amor_y_paz")
+RUNNER_EFFECTS = (
+    "rainbow",
+    "frenzy",
+    "police",
+    "fire",
+    "chill_lounge",
+    "oceano_tranquilidad",
+)
+_HEX_COLOR_RE = re.compile(r"^#[0-9a-f]{6}$", re.IGNORECASE)
 SAFE_COLORS = (
     "rojo",
     "verde",
@@ -139,6 +149,9 @@ def _safe_color(color: str) -> str | None:
         c = "rojo"
     if c in {"purpura", "violeta"}:
         c = "morado"
+    raw = (color or "").strip()
+    if _HEX_COLOR_RE.fullmatch(raw):
+        return raw.lower()
     return c if c in SAFE_COLORS else None
 
 
@@ -206,6 +219,7 @@ def dmx_status() -> dict[str, Any]:
             "status": "unavailable",
             "error": raw.get("error", "dmx_backend_unavailable"),
         }
+    dynamic = raw.get("dynamic_scenes") if isinstance(raw.get("dynamic_scenes"), dict) else {}
     return {
         "ok": True,
         "agent_id": AGENT_ID,
@@ -213,8 +227,51 @@ def dmx_status() -> dict[str, Any]:
         "running": bool(raw.get("running")),
         "current_scene": raw.get("current_effect"),
         "safe_scenes": _sanitize_backend_scenes(raw),
+        "dynamic_scenes": dynamic,
+        "runner_effects": list(RUNNER_EFFECTS),
         "safe_colors": list(SAFE_COLORS),
+        "hex_colors_ok": True,
         "safe_targets": list(SAFE_TARGETS),
+        "compose_capability": (
+            "dmx_compose_scene(prompt=...) o dmx_set_scene(prompt=...) crea un guion acotado "
+            "(colores, targets, efectos runner) desde lenguaje natural y lo reproduce."
+        ),
+        "backend": "local_dmx_engine",
+    }
+
+
+def dmx_compose_scene(
+    prompt: str,
+    *,
+    name: str = "",
+    play: bool = True,
+    overwrite: bool = True,
+) -> dict[str, Any]:
+    """Compose a bounded multi-step scene from natural language and optionally play it."""
+    text = (prompt or "").strip()
+    if not text or len(text) > 4000:
+        return {"ok": False, "agent_id": AGENT_ID, "error": "prompt_required"}
+    payload: dict[str, Any] = {"prompt": text, "play": bool(play), "overwrite": bool(overwrite)}
+    slug = (name or "").strip().lower()
+    if slug:
+        payload["name"] = slug
+    raw = _request_json("POST", "/api/scenes/compose", payload)
+    if not raw.get("ok"):
+        return {
+            "ok": False,
+            "agent_id": AGENT_ID,
+            "error": raw.get("error", "compose_failed"),
+            "detail": raw,
+        }
+    return {
+        "ok": True,
+        "agent_id": AGENT_ID,
+        "action": "scene_composed",
+        "scene": raw.get("scene"),
+        "label": (raw.get("definition") or {}).get("label"),
+        "composer_notes": raw.get("composer_notes"),
+        "playback": raw.get("playback"),
+        "verified_backend_ack": True,
         "backend": "local_dmx_engine",
     }
 
@@ -226,13 +283,18 @@ def dmx_set_scene(
     target: str = "todas",
     brightness: int = 255,
     speed: float = 1.0,
+    prompt: str = "",
 ) -> dict[str, Any]:
     """Apply a backend-advertised high-level scene or safe color.
 
     Dynamic scene names are executable only when the local bounded DMX backend
     advertises the exact normalized identifier in ``supported_scenes``. Raw
     channels, universes and arbitrary effects remain unavailable.
+
+    If ``prompt`` is non-empty, delegates to ``dmx_compose_scene`` (invented effects).
     """
+    if (prompt or "").strip():
+        return dmx_compose_scene(prompt, play=True, overwrite=True)
     canonical = _canonical_scene(scene)
     safe_color = _safe_color(color or (scene if canonical is None else ""))
     safe_target = _safe_target(target or "todas")

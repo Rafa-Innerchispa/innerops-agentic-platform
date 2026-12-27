@@ -90,6 +90,34 @@ class DMXAG59RuntimeTests(unittest.TestCase):
         self.assertEqual(calls[1][0:2], ("POST", "/api/scene"))
         self.assertEqual(calls[1][2]["mode"], "aurora_verde_demo")
 
+    def test_compose_scene_posts_to_backend(self):
+        calls = []
+
+        def fake_request(method, path, payload=None):
+            calls.append((method, path, payload))
+            if method == "POST" and path == "/api/scenes/compose":
+                return {
+                    "ok": True,
+                    "scene": "pulpos_cian_demo",
+                    "definition": {"label": "Pulpos cian"},
+                    "playback": {"ok": True, "dynamic": True},
+                }
+            raise AssertionError((method, path, payload))
+
+        with patch.object(ag59, "_request_json", side_effect=fake_request):
+            result = ag59.dmx_compose_scene("pulpos en cian brillante")
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["scene"], "pulpos_cian_demo")
+        self.assertEqual(calls[0][1], "/api/scenes/compose")
+        self.assertIn("pulpos", calls[0][2]["prompt"])
+
+    def test_set_scene_prompt_delegates_to_compose(self):
+        with patch.object(ag59, "dmx_compose_scene", return_value={"ok": True, "action": "scene_composed"}) as compose:
+            result = ag59.dmx_set_scene(prompt="infierno en pulpos")
+        compose.assert_called_once()
+        self.assertTrue(result["ok"])
+
     def test_unadvertised_dynamic_scene_fails_closed_without_physical_post(self):
         calls = []
 

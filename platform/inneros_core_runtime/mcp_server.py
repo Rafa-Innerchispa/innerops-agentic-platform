@@ -4166,17 +4166,38 @@ def dmx_status() -> dict[str, Any]:
 
 
 @mcp.tool
+def dmx_compose_scene(
+    prompt: str,
+    name: str = "",
+    play: bool = True,
+    overwrite: bool = True,
+) -> dict[str, Any]:
+    """AG-59: compone y reproduce un efecto DMX acotado desde lenguaje natural (sin canales raw)."""
+    from raphiia_openai.agents import ag59_dmx_artnet_orchestrator as ag59
+
+    return ag59.dmx_compose_scene(prompt, name=name, play=play, overwrite=overwrite)
+
+
+@mcp.tool
 def dmx_set_scene(
     scene: str = "",
     color: str = "",
     target: str = "todas",
     brightness: int = 255,
     speed: float = 1.0,
+    prompt: str = "",
 ) -> dict[str, Any]:
-    """AG-59: aplica solo una escena DMX allowlisted; no acepta canales/universos raw."""
+    """AG-59: escena/color allowlisted, o ``prompt`` en lenguaje natural para inventar un efecto acotado."""
     from raphiia_openai.agents import ag59_dmx_artnet_orchestrator as ag59
 
-    return ag59.dmx_set_scene(scene, color=color, target=target, brightness=brightness, speed=speed)
+    return ag59.dmx_set_scene(
+        scene,
+        color=color,
+        target=target,
+        brightness=brightness,
+        speed=speed,
+        prompt=prompt,
+    )
 
 
 @mcp.tool
