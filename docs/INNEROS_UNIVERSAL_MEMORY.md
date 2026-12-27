@@ -59,6 +59,8 @@ Hasta pasar el ensayo: **`universal_memory.certified` permanece `false`** aunque
 
 ## Arranque agente (una línea)
 
+Ver texto completo: [INNEROS_CHAT_ARRANQUE_UNIVERSAL.md](INNEROS_CHAT_ARRANQUE_UNIVERSAL.md). Cada `agent_context_bootstrap` incluye instrucciones compactas que apuntan ahí.
+
 ```text
 get_coordination_live() → universal_memory.detail_capability si hace falta detalle;
 inneros_resume_ops_task(task_id="ops_…") → trabajo; checkpoint al cerrar fase.
