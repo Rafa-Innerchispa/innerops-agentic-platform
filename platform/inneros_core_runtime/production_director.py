@@ -316,7 +316,10 @@ def production_status(pid: str) -> dict[str, Any]:
         return {"ok": False, "error": "production_not_found"}
     with _connect() as conn:
         events = [dict(r) for r in conn.execute("SELECT at, stage, event, data_json FROM production_events WHERE production_id=? ORDER BY id DESC LIMIT 20", (pid,)).fetchall()]
-    return {"ok": True, "production": {k: p.get(k) for k in ("id", "project_id", "title", "scope", "status", "stage", "progress", "error", "created_at", "updated_at")}, "state": p.get("state"), "result": p.get("result"), "events": list(reversed(events))}
+    state = p.get("state") or {}
+    completed, total = _visual_counts(state)
+    return {"ok": True, "production": {k: p.get(k) for k in ("id", "project_id", "title", "scope", "status", "stage", "progress", "error", "created_at", "updated_at")}, "state": state, "result": p.get("result"), "events": list(reversed(events)),
+            "visual_progress": {"completed_clips": completed, "planned_clips": total, "active_job_id": state.get("active_job_id"), "basis": "verified_clip_receipts"}}
 
 
 def list_productions(limit: int = 30) -> dict[str, Any]:
@@ -324,6 +327,27 @@ def list_productions(limit: int = 30) -> dict[str, Any]:
     with _connect() as conn:
         rows = conn.execute("SELECT id, project_id, title, scope, status, stage, progress, created_at, updated_at FROM productions ORDER BY created_at DESC LIMIT ?", (max(1, min(int(limit), 100)),)).fetchall()
     return {"ok": True, "productions": [dict(r) for r in rows]}
+
+
+def _valid_wan_result(result: Any) -> bool:
+    if not isinstance(result, dict):
+        return False
+    try:
+        return bool(re.fullmatch(r"[0-9a-fA-F]{64}", str(result.get("sha256") or ""))) and float(result.get("duration_sec") or 0) > 0 and int(result.get("size_bytes") or 0) > 0
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
+def _visual_counts(state: dict[str, Any]) -> tuple[int, int]:
+    shots = (state.get("plan") or {}).get("shots") or []
+    jobs = state.get("wan_jobs") or {}
+    keys = {f"{shot.get('chapter_index')}_{shot.get('shot_index')}" for shot in shots}
+    return sum(1 for key in keys if _valid_wan_result((jobs.get(key) or {}).get("result"))), len(keys)
+
+
+def _visual_progress(state: dict[str, Any]) -> float:
+    completed, total = _visual_counts(state)
+    return 40.0 + 20.0 * completed / max(1, total)
 
 
 def _wait_job(job_id: str, pid: str, stage_name: str) -> dict[str, Any]:
@@ -339,8 +363,18 @@ def _wait_job(job_id: str, pid: str, stage_name: str) -> dict[str, Any]:
         if not job:
             raise RuntimeError(f"job_lookup_failed:{job_id}:{r.get('error')}")
         st = job.get("status")
-        progress = float(job.get("progress") or 0)
-        _update(pid, progress=min(95.0, max(0.0, progress)))
+        # Studio Wan's percent is a time estimate, not completed frames.
+        # Report overall production progress using only durable verified clips.
+        if stage_name == "VISUALS":
+            progress = _visual_progress(p.get("state") or {})
+        else:
+            try:
+                job_progress = min(100.0, max(0.0, float(job.get("progress") or 0)))
+            except (TypeError, ValueError):
+                job_progress = 0.0
+            start, end = {"NARRATION": (25.0, 40.0), "ASSEMBLY": (65.0, 80.0)}.get(stage_name, (0.0, 95.0))
+            progress = start + (end - start) * job_progress / 100.0
+        _update(pid, progress=progress)
         if st == "finished":
             _event(pid, "job_finished", stage=stage_name, data={"job_id": job_id, "result": job.get("result")})
             return job
@@ -405,7 +439,7 @@ def _run_stage_narration(p: dict[str, Any]) -> None:
     state = p.get("state") or {}
     plan = state.get("plan") or {}
     if state.get("narration_job_id") and state.get("narration_result"):
-        _update(p["id"], progress=35)
+        _update(p["id"], progress=40)
         return
     body = {
         "title": f"{p['title']} · narración", "text": plan.get("narration_text") or "",
@@ -453,16 +487,26 @@ def _run_stage_visuals(p: dict[str, Any]) -> None:
             # still-running one; only replace failed/cancelled jobs.
             probe = _studio("GET", f"/api/video/jobs/{item['job_id']}", timeout=15)
             job_now = probe.get("job") if isinstance(probe, dict) else None
-            if job_now and job_now.get("status") == "finished":
+            if not job_now or job_now.get("status") not in {"finished", "queued", "running", "failed", "cancelled"}:
+                # Unreachable/unknown is not a terminal state; preserve the
+                # checkpoint and fail closed rather than submitting a duplicate.
+                raise RuntimeError(f"wan_job_state_unverified:{item['job_id']}")
+            if job_now.get("status") == "finished":
                 item["result"] = job_now.get("result") or {}
-            elif job_now and job_now.get("status") in {"queued", "running"}:
+                if not _valid_wan_result(item["result"]):
+                    raise RuntimeError(f"wan_result_unverified:{item['job_id']}")
+            elif job_now.get("status") in {"queued", "running"}:
                 state["active_job_id"] = item["job_id"]
-                _update(p["id"], state=state)
+                _update(p["id"], state=state, progress=_visual_progress(state))
                 done = _wait_job(item["job_id"], p["id"], "VISUALS")
                 item["result"] = done.get("result") or {}
+                if not _valid_wan_result(item["result"]):
+                    raise RuntimeError(f"wan_result_unverified:{item['job_id']}")
             else:
                 item = None
                 jobs.pop(key, None)
+        elif item and item.get("result") and not _valid_wan_result(item["result"]):
+            raise RuntimeError(f"wan_result_unverified:{item.get('job_id')}")
         if not item or not item.get("result"):
             body = {
                 "title": f"IS01 · cap{shot['chapter_index']} shot{shot['shot_index']}",
@@ -477,17 +521,21 @@ def _run_stage_visuals(p: dict[str, Any]) -> None:
             jobs[key] = item
             state["wan_jobs"] = jobs
             state["active_job_id"] = job["id"]
-            _update(p["id"], state=state, progress=min(70, 40 + int(idx / max(1, len(shots)) * 30)))
+            _update(p["id"], state=state, progress=_visual_progress(state))
             done = _wait_job(job["id"], p["id"], "VISUALS")
             item["result"] = done.get("result") or {}
+            if not _valid_wan_result(item["result"]):
+                raise RuntimeError(f"wan_result_unverified:{item['job_id']}")
             state["wan_jobs"] = jobs
             state["active_job_id"] = None
-            _update(p["id"], state=state, progress=min(75, 40 + int((idx + 1) / max(1, len(shots)) * 35)))
+            _update(p["id"], state=state, progress=_visual_progress(state))
         elif item and item.get("result"):
             state["wan_jobs"] = jobs
         plan["clips"].append(f"job:{item['job_id']}")
         state["plan"] = plan
-        _update(p["id"], state=state)
+        state["wan_jobs"] = jobs
+        state["active_job_id"] = None
+        _update(p["id"], state=state, progress=_visual_progress(state))
     state["active_job_id"] = None
     state.setdefault("stages", {})["VISUALS"] = {"status": "done", "at": _now(), "jobs": len(jobs), "clips": len(plan["clips"])}
     _update(p["id"], state=state, progress=60)
