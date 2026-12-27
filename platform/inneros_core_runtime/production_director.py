@@ -570,22 +570,49 @@ def _run_stage_visuals(p: dict[str, Any]) -> None:
                     _start_batch()
                 else:
                     _lease_renew(str(batch["token"]))
-                body = {
-                    "title": f"IS01 · cap{shot['chapter_index']} shot{shot['shot_index']}",
-                    "prompt": shot.get("prompt") or "cinematic cosmic documentary",
-                    "preset": "alto", "seed": 101 + idx,
-                    "gpu_lease_group": batch["holder"],
-                }
-                r = _studio("POST", "/api/video/wan/jobs", body, timeout=30)
-                job = r.get("job") or {}
-                if not job.get("id"):
-                    raise RuntimeError(f"wan_submit_failed:{r.get('error')}")
-                item = {"job_id": job["id"], "shot": shot, "result": None}
-                jobs[key] = item
-                state["wan_jobs"] = jobs
-                state["active_job_id"] = job["id"]
-                _update(p["id"], state=state, progress=min(70, 40 + int(idx / max(1, len(shots)) * 30)))
-                done = _wait_job(job["id"], p["id"], "VISUALS")
+                black_retries = 0
+                while True:
+                    seed_overrides = state.get("wan_seed_overrides") if isinstance(state.get("wan_seed_overrides"), dict) else {}
+                    shot_seed = int(seed_overrides.get(key) or (101 + idx))
+                    body = {
+                        "title": f"IS01 · cap{shot['chapter_index']} shot{shot['shot_index']}",
+                        "prompt": shot.get("prompt") or "cinematic cosmic documentary",
+                        "preset": "alto", "seed": shot_seed,
+                        "gpu_lease_group": batch["holder"],
+                    }
+                    r = _studio("POST", "/api/video/wan/jobs", body, timeout=30)
+                    job = r.get("job") or {}
+                    if not job.get("id"):
+                        raise RuntimeError(f"wan_submit_failed:{r.get('error')}")
+                    item = {"job_id": job["id"], "shot": shot, "result": None}
+                    jobs[key] = item
+                    state["wan_jobs"] = jobs
+                    state["active_job_id"] = job["id"]
+                    _update(p["id"], state=state, progress=min(70, 40 + int(idx / max(1, len(shots)) * 30)))
+                    try:
+                        done = _wait_job(job["id"], p["id"], "VISUALS")
+                    except RuntimeError as exc:
+                        # Automatic recovery for the rare Wan 2.2 tiled-VAE
+                        # failure: the job is rejected by Studio's luma QA as
+                        # wan_black_frames_detected.  Keep the warm GPU lease
+                        # and retry the same shot with a deterministic new seed
+                        # (up to 2 times) instead of stalling the production.
+                        if "wan_black_frames_detected" in str(exc) and black_retries < 2:
+                            black_retries += 1
+                            jobs.pop(key, None)
+                            state["wan_jobs"] = jobs
+                            state["active_job_id"] = None
+                            new_seed = (shot_seed + 1009 * black_retries) % 2_147_483_647
+                            seed_overrides[key] = new_seed
+                            state["wan_seed_overrides"] = seed_overrides
+                            _event(p["id"], "wan_black_retry", stage="VISUALS", data={"shot": key, "failed_job_id": job["id"], "new_seed": new_seed, "attempt": black_retries})
+                            _update(p["id"], state=state)
+                            if batch.get("token"):
+                                _lease_renew(str(batch["token"]))
+                            time.sleep(2)
+                            continue
+                        raise
+                    break
                 item["result"] = done.get("result") or {}
                 batch["clips"] = int(batch.get("clips") or 0) + 1
                 state["wan_jobs"] = jobs
