@@ -3,6 +3,10 @@
 **Versión:** 2026-12-27  
 **Uso:** Copiar una tarjeta al pedir trabajo en Cursor, Codex, Antigravity o ChatGPT (MCP). No sustituye `ops_…` ni bootstrap; evita pegar chats largos.
 
+## 0. Primer mensaje de un chat nuevo (todos los agentes)
+
+→ **[INNEROS_CHAT_ARRANQUE_UNIVERSAL.md](INNEROS_CHAT_ARRANQUE_UNIVERSAL.md)** — orden única: `get_coordination_live` + resume/bootstrap + Universal Memory + autorización de sesión.
+
 ## Carril (elegir uno)
 
 | ID | Cuándo |

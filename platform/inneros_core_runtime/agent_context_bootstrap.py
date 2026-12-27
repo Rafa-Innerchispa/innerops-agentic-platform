@@ -26,6 +26,7 @@ AGENT_MAILBOX_DIRS = ("cursor", "codex", "antigravity", "gemini", "chatgpt", "qw
 GLOBAL_AGENT_BOOTSTRAP_INSTRUCTIONS = """
 # InnerOS — inicio de sesión (compacto)
 
+0. **Chat nuevo:** seguir `docs/INNEROS_CHAT_ARRANQUE_UNIVERSAL.md` (owner) — misma secuencia para Cursor/Codex/Antigravity/ChatGPT.
 1. **No confíes en el historial del chat.** Llama `agent_context_bootstrap` (o reanuda con el `checkpoint_id` del paquete).
 2. **Estado vivo:** `get_coordination_live()` — campo `universal_memory`; detalle: capability `inneros.universal_memory.snapshot.v1`.
 3. **Tarea OPS:** reutiliza `task_id`/correlación; verifica lease/worktree antes de escribir.
