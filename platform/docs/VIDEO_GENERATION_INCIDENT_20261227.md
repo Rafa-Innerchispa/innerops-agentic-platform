@@ -137,3 +137,25 @@ No borrar clips ya generados ni la base de producciones.
   `creatorcore_batch_88468d6d_1798404688` sigue activo.
 - Con `mongorestore` aparcado, la presión IO bajó de ~75 % a ~0 % durante el
   muestreo; el atasco restante era la página de swap del propio ComfyUI en HDD.
+
+---
+
+## Addendum 2026-12-27 21:40 UTC — swap movido a NVMe y fix del QA
+
+- Se creó y activó swap de **32 GB en NVMe**:
+  `/home/rlopez/projects/swap/inneros-swapfile-nvme` (prioridad 100), en
+  `/home/rlopez/projects` (`nvme0n1p3`, 430 GB libres).
+- `/etc/fstab` actualizado (backup `/etc/fstab.bak.20261227-nvme-swap`): el swap
+  del HDD quedó comentado como legacy; la nueva entrada NVMe es persistente.
+- `vm.swappiness=10` persistido en `/etc/sysctl.d/99-inneros-video-swap.conf`.
+- El swap viejo del HDD (16 GB, ~12 GB usados) sigue activo con prioridad -1
+  como fallback; las páginas nuevas ya salen por NVMe. `swapoff` del viejo se
+  hará en ventana sin render para no martillar el HDD.
+- Evidencia de efecto: carga en frío del job `ad1c9340698076ed14db9aeb` (3_4,
+  semilla 2135) pasó de **41 min** a **~2,5 min**; a las 21:39:51 UTC ya estaba
+  muestreando con GPU al 100 %. Swap NVMe en uso ~4,6 GB, swap HDD sin crecer.
+- Bug QA corregido (`91db88e`): la primera versión definía `luma_qa` solo en la
+  ruta legacy y provocó `NameError` tras 41 min. Ya está definido en
+  `_run_wan_job`. QA endurecido: exige ≥3 de 4 fotogramas del cuerpo con
+  `YMAX>=80`; rechaza el resultado casi negro de semilla 1126 (2/4) y el negro
+  del tiled fallback (0/4), conservando los clips cósmicos oscuros válidos.
