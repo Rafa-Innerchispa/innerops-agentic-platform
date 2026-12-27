@@ -31,6 +31,8 @@ jobs:
         run: |
           python -m compileall -q \
             platform/inneros_core_runtime/local_model_router.py \
+            platform/inneros_core_runtime/production_director.py \
+            platform/tests/test_production_director_checkpoint.py \
             platform/raphiia_openai/__init__.py \
             platform/tests/test_local_model_router_fallback.py \
             scripts/inneros_branch_ledger.py \
@@ -87,6 +89,7 @@ jobs:
           # (Structural fix would be renaming `platform/`; owner decision.)
           GATE_LIST="
             platform/tests/test_execution_resource_guard.py
+            platform/tests/test_production_director_checkpoint.py
             platform/tests/test_execution_resource_audit.py
             platform/tests/test_global_coordination_guards.py
             platform/tests/test_execution_binding.py
