@@ -1081,18 +1081,32 @@ def gpu_capacity_state() -> dict[str, Any]:
     amd_reserved_for_video = amd_mode == "video"
     amd_serves_30b = vllm_ok and not amd_reserved_for_video
 
+    from inneros_core_runtime.host_memory import intel_memory_pressure
+
+    pressure = intel_memory_pressure()
+    relief_already = bool(state.get("relief_active"))
+    # Si AMD está en video y el 7B ya está caliente, no apagar el router por swap:
+    # Intel debe seguir sirviendo (política carril servicios).
+    intel_can_take_relief = intel_ok and (
+        relief_already or amd_reserved_for_video or not pressure.get("under_pressure")
+    )
+
     state["amd_30b_available"] = amd_serves_30b
-    state["intel_relief_available"] = intel_ok
+    state["intel_relief_available"] = intel_can_take_relief
+    state["intel_memory_pressure"] = pressure
 
     if amd_serves_30b:
         state["preferred_node"] = "amd"
         state["reason"] = "amd_30b_healthy"
-    elif intel_ok:
+    elif intel_can_take_relief:
         state["preferred_node"] = "intel"
         if amd_reserved_for_video:
             state["reason"] = "amd_video_reserved_using_intel_relief"
         else:
             state["reason"] = "amd_busy_or_down_using_intel"
+    elif intel_ok and pressure.get("under_pressure"):
+        state["preferred_node"] = "amd" if amd_serves_30b else None
+        state["reason"] = "intel_memory_pressure_backpressure"
     else:
         state["preferred_node"] = None
         state["reason"] = "sin_inferencia_local"
