@@ -214,10 +214,17 @@ def submit_completion_with_temporal_fallback(
         "actor": actor,
         "at": now,
     }
-    temporal = durable_coordination_spine.signal_task_workflow(task_id, signal_name, payload)
     db = mongo_store.get_db()
-    task_before = db[OPS_TASKS_COL].find_one({"task_id": task_id, "claim_token": claim_token}, {"_id": 0}) or {}
+    task_before = db[OPS_TASKS_COL].find_one({"task_id": task_id, "claim_token": claim_token}, {"_id": 0}) or {
+        "task_id": task_id
+    }
     previous_status = str(task_before.get("status") or "in_progress")
+    temporal = durable_coordination_spine.ensure_task_workflow_then_signal(
+        {**task_before, "task_id": task_id},
+        signal_name,
+        payload,
+        workflow_id=str(task_before.get("workflow_id") or ""),
+    )
 
     if normalized in EXECUTION_FAILURE or (
         normalized == "completed" and _candidate_evidence_indicates_failure(evidence, agent_result)

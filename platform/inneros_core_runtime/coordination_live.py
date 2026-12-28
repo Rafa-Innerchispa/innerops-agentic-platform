@@ -441,11 +441,21 @@ def list_ops_tasks(
 
     tasks = list(db[OPS_TASKS_COL].find(query, {"_id": 0}).sort("created_at", -1).limit(limit))
     from inneros_core_runtime import human_task_id as hti
+    from inneros_core_runtime.execution_binding import owner_execution_summary, resolve_execution_binding
 
     enriched = []
     for row in tasks:
         if not row.get("human_task_id"):
             row = {**row, "human_task_id": hti.resolve_human_task_id_for_create(row), "task_alias": hti.resolve_human_task_id_for_create(row)}
+        try:
+            preview = resolve_execution_binding(row)
+            row = {
+                **row,
+                "execution_binding_preview": preview,
+                "owner_execution_summary": owner_execution_summary(row, preview),
+            }
+        except Exception:
+            pass
         enriched.append({**row, "owner_list_line": hti.format_list_line(row)})
     payload: dict[str, Any] = {
         "ok": True,

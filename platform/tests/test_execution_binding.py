@@ -57,6 +57,53 @@ class ExecutionBindingTests(unittest.TestCase):
         self.assertFalse(binding["allowed"])
         self.assertEqual(binding["status"], "awaiting_cursor_claim")
 
+    def test_in_progress_cursor_claim_is_not_awaiting(self) -> None:
+        binding = eb.resolve_execution_binding(
+            {
+                "task_id": "ops_in_progress_claim",
+                "assignee": "cursor",
+                "preferred_provider": "cursor",
+                "status": "in_progress",
+                "claim_token": "tok_live",
+                "do_not_auto_dispatch": True,
+                "preferred_model": "composer-2.5-fast",
+                "repo": "Rafa-Innerchispa/innerops-agentic-platform",
+            }
+        )
+        self.assertTrue(binding.get("interactive_execution"))
+        self.assertNotEqual(binding["status"], "awaiting_cursor_claim")
+        self.assertIsNone(binding.get("error"))
+        self.assertIn("Claim", binding["message"])
+
+    def test_live_claim_projection_clears_stale_repo_blockers(self) -> None:
+        proj = eb.live_claim_projection_updates(
+            {
+                "task_id": "ops_fe9c_stale_bind",
+                "assignee": "cursor",
+                "preferred_provider": "cursor",
+                "status": "in_progress",
+                "claim_token": "tok_live",
+                "do_not_auto_dispatch": True,
+                "task_class": "coding",
+                "repo": "Rafa-Innerchispa/innerops-agentic-platform",
+                "binding_blockers": [{"code": "missing_repo_binding"}],
+                "payload": {
+                    "do_not_auto_dispatch": True,
+                    "binding_validation": {
+                        "ok": False,
+                        "executable": False,
+                        "blockers": [{"code": "missing_repo_binding"}],
+                    },
+                },
+            }
+        )
+        self.assertIn("binding_blockers", proj.get("$unset") or {})
+        self.assertTrue(proj["$set"]["payload.binding_validation"]["ok"])
+        self.assertNotEqual(
+            proj["$set"]["execution_binding_preview"]["status"],
+            "awaiting_cursor_claim",
+        )
+
     def test_model_preflight_missing_blocks(self) -> None:
         binding = eb.resolve_execution_binding(
             {

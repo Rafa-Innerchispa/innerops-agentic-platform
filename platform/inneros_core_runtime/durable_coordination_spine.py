@@ -87,6 +87,16 @@ def _canonical_json(data: Any) -> str:
     return json.dumps(data, sort_keys=True, separators=(",", ":"), default=str)
 
 
+def json_safe_task(task: Any) -> Any:
+    """Temporal payloads cannot carry bson.ObjectId / datetime / Mongo _id."""
+    if task is None:
+        return None
+    safe = json.loads(_canonical_json(task))
+    if isinstance(safe, dict):
+        safe.pop("_id", None)
+    return safe
+
+
 def _run_async(coro: Any) -> Any:
     try:
         loop = asyncio.get_event_loop()
@@ -374,14 +384,17 @@ async def _start_task_workflow_async(task: dict[str, Any]) -> dict[str, Any]:
     intent = workflow_intent_for_task(task)
     if not intent["ok"] or not task.get("task_id"):
         return {"ok": False, "error": "task_id_required"}
+    safe_task = json_safe_task(task)
+    if not isinstance(safe_task, dict) or not safe_task.get("task_id"):
+        return {"ok": False, "error": "task_id_required"}
     client = await Client.connect(
         _temporal_address(),
         namespace=os.getenv("INNEROS_TEMPORAL_NAMESPACE", "default"),
     )
-    workflow_id = str(task.get("workflow_id") or intent["workflow_id"])
+    workflow_id = str(safe_task.get("workflow_id") or intent["workflow_id"])
     handle = await client.start_workflow(
         OpsTaskWorkflow.run,
-        task,
+        safe_task,
         id=workflow_id,
         task_queue=intent["task_queue"],
     )
@@ -446,7 +459,7 @@ async def _signal_task_workflow_async(
     )
     workflow_id = resolve_workflow_id_for_task(task_id, workflow_id=workflow_id)
     handle = client.get_workflow_handle(workflow_id)
-    await handle.signal(signal_name, payload)
+    await handle.signal(signal_name, json_safe_task(payload))
     return {
         "ok": True,
         "backend": "temporal",
@@ -478,6 +491,40 @@ def signal_task_workflow(
             "signal": signal_name,
             "error": str(exc)[:500],
         }
+
+
+def ensure_task_workflow_then_signal(
+    task: dict[str, Any] | None,
+    signal_name: str,
+    payload: Any,
+    *,
+    workflow_id: str | None = None,
+) -> dict[str, Any]:
+    """Signal Temporal; if the workflow is missing, start it and retry once.
+
+    Interactive claims were landing in Mongo with workflow_id ops_task:ops_…
+    while Temporal had no handle, so complete/handoff failed with
+    'workflow not found' and the queue looked stuck.
+    """
+    row = dict(task or {})
+    tid = str(row.get("task_id") or "").strip()
+    if not tid:
+        return {"ok": False, "error": "task_id_required", "signal": signal_name}
+    wf = workflow_id or str(row.get("workflow_id") or "")
+    first = signal_task_workflow(tid, signal_name, payload, workflow_id=wf)
+    if first.get("ok"):
+        return first
+    err = str(first.get("error") or "").lower()
+    if "workflow not found" not in err:
+        return first
+    started = start_task_workflow(row if row.get("task_id") else {"task_id": tid, "workflow_id": wf})
+    if not started.get("ok"):
+        return {**first, "workflow_start": started}
+    retry_wf = str(started.get("workflow_id") or wf or "")
+    retried = signal_task_workflow(tid, signal_name, payload, workflow_id=retry_wf)
+    retried["workflow_started"] = True
+    retried["workflow_start"] = started
+    return retried
 
 
 # Message lifecycle helpers

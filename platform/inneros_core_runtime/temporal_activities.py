@@ -1176,8 +1176,37 @@ async def activity_sync_mongo_mirror(envelope_dict: Dict[str, Any], status: str,
         ):
             mirror_status = "worker_starting"
             mirror_fields["status"] = mirror_status
-        existing = col.find_one({"task_id": task_id}, {"status": 1, "revision": 1})
+        existing = col.find_one({"task_id": task_id}) or {}
         previous_status = str((existing or {}).get("status") or "")
+        protected_claim = False
+        try:
+            from inneros_core_runtime.ops_headless_zombie_reconciler import (
+                is_protected_interactive_claim,
+            )
+
+            protected_claim = is_protected_interactive_claim(existing)
+        except Exception:
+            protected_claim = False
+        incoming_status = str(status or "").lower()
+        if protected_claim and incoming_status not in {
+            "completed",
+            "failed",
+            "blocked",
+            "cancelled",
+            "canceled",
+            "verification",
+            "changes_required",
+        }:
+            for key in (
+                "status",
+                "execution_lane",
+                "assignee",
+                "assigned_to",
+                "owner",
+                "preferred_provider",
+                "preferred_model",
+            ):
+                mirror_fields.pop(key, None)
         assignee_l = str(envelope_dict.get("assignee") or envelope_dict.get("assigned_to") or "").lower()
         phase_l = str(evidence.get("phase") or "")
         effective_status = status
@@ -1191,7 +1220,8 @@ async def activity_sync_mongo_mirror(envelope_dict: Dict[str, Any], status: str,
             effective_status = "accepted"
             extra_set["dev_swarm_retry_requested"] = True
             extra_set["worker_dispatch_pending_at"] = now
-        mirror_fields["status"] = effective_status
+        if "status" in mirror_fields:
+            mirror_fields["status"] = effective_status
         col.update_one(
             {"task_id": task_id},
             {
