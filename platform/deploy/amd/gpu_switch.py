@@ -65,6 +65,26 @@ DEFAULT_VIDEO_MODELS = (
 VIDEO_REQUIRED_MODELS = tuple(
     m.strip() for m in os.environ.get("INNEROS_VIDEO_REQUIRED_MODELS", "").split(",") if m.strip()
 ) or DEFAULT_VIDEO_MODELS
+# El Comfy que sirve :8188 en AMD no es el compose de este archivo
+# (inneros-video-studio / var/video_studio). El vivo es inneros-comfyui-amd
+# montando /home/rlopez/apps/ComfyUI (Wan 2.2). Un switch que solo para
+# inneros-video-studio deja el 30B peleando VRAM con Comfy.
+VIDEO_CONTAINER_CANDIDATES = tuple(
+    n.strip()
+    for n in os.environ.get(
+        "INNEROS_VIDEO_CONTAINER_CANDIDATES",
+        "inneros-comfyui-amd,inneros-video-studio",
+    ).split(",")
+    if n.strip()
+)
+LIVE_VIDEO_MODELS_DIR = Path(
+    os.environ.get("INNEROS_LIVE_VIDEO_MODELS_DIR", "/home/rlopez/apps/ComfyUI/models")
+)
+WAN22_VIDEO_MODELS = (
+    "diffusion_models/wan2.2_ti2v_5B_fp16.safetensors",
+    "text_encoders/umt5_xxl_fp16.safetensors",
+    "vae/wan2.2_vae.safetensors",
+)
 GPU_DRAIN_WAIT_S = float(os.environ.get("INNEROS_GPU_DRAIN_WAIT_S", "60"))
 
 MODES: dict[str, dict[str, Any]] = {
@@ -77,7 +97,9 @@ MODES: dict[str, dict[str, Any]] = {
     },
     "video": {
         "compose": "docker-compose.video.yml",
-        "container": "inneros-video-studio",
+        # Nombre histórico del compose. El runtime vivo es inneros-comfyui-amd;
+        # resolve_video_container() / stop_mode usan VIDEO_CONTAINER_CANDIDATES.
+        "container": "inneros-comfyui-amd",
         "health": "http://127.0.0.1:8188/system_stats",
         # Prueba funcional: no basta con que /system_stats responda. Hay que
         # poder listar los nodos de ComfyUI (object_info) y tener los pesos de
@@ -186,6 +208,7 @@ def vram_free_gb() -> float | None:
     # Respaldo: preguntar dentro de un contenedor que sí tenga amd-smi.
     for cmd in (
         ["docker", "exec", "inneros-vllm-qwen3-coder-30b-awq", "amd-smi", "metric", "--mem"],
+        ["docker", "exec", "inneros-comfyui-amd", "amd-smi", "metric", "--mem"],
         ["docker", "exec", "inneros-video-studio", "amd-smi", "metric", "--mem"],
     ):
         rc, out = _sh(cmd, timeout=30)
@@ -208,17 +231,77 @@ def _http_json(url: str, timeout: float = 5.0) -> dict[str, Any] | None:
         return None
 
 
+def _weight_present(root: Path, rel: str) -> bool:
+    p = root / rel
+    try:
+        return p.is_file() and p.stat().st_size > 1_000_000
+    except OSError:
+        return False
+
+
+def _models_set_status(root: Path, required: tuple[str, ...]) -> dict[str, Any]:
+    found = [rel for rel in required if _weight_present(root, rel)]
+    missing = [rel for rel in required if rel not in found]
+    return {
+        "ok": not missing,
+        "found": found,
+        "missing": missing,
+        "root": str(root),
+    }
+
+
+def video_model_roots() -> list[Path]:
+    roots: list[Path] = []
+    for path in (LIVE_VIDEO_MODELS_DIR, VIDEO_MODELS_DIR):
+        if path not in roots:
+            roots.append(path)
+    return roots
+
+
 def video_models_present() -> dict[str, Any]:
-    """¿Están en disco los pesos que ComfyUI necesita para generar video?"""
-    missing: list[str] = []
+    """¿Hay un set completo Wan 2.1 **o** Wan 2.2 en algún root conocido?
+
+    El Comfy vivo usa /home/rlopez/apps/ComfyUI (2.2). El catálogo de
+    gpu_switch usa var/video_studio (2.1). Basta uno de los dos para
+    `is_healthy("video")`; el informe lista ambos.
+    """
+    inventories: list[dict[str, Any]] = []
+    for root in video_model_roots():
+        wan21 = _models_set_status(root, VIDEO_REQUIRED_MODELS)
+        wan22 = _models_set_status(root, WAN22_VIDEO_MODELS)
+        inventories.append({
+            "root": str(root),
+            "exists": root.is_dir(),
+            "wan21": wan21,
+            "wan22": wan22,
+            "ok": bool(wan21["ok"] or wan22["ok"]),
+        })
+    ok = any(item["ok"] for item in inventories)
     found: list[str] = []
-    for rel in VIDEO_REQUIRED_MODELS:
-        p = VIDEO_MODELS_DIR / rel
-        if p.is_file() and p.stat().st_size > 1_000_000:
-            found.append(rel)
-        else:
-            missing.append(rel)
-    return {"ok": not missing, "found": found, "missing": missing, "root": str(VIDEO_MODELS_DIR)}
+    missing: list[str] = []
+    chosen_root = str(VIDEO_MODELS_DIR)
+    for item in inventories:
+        if item["ok"]:
+            chosen = item["wan22"] if item["wan22"]["ok"] else item["wan21"]
+            found = list(chosen["found"])
+            missing = []
+            chosen_root = item["root"]
+            break
+        # si ninguno completo, reporta el vivo primero
+        if item["root"] == str(LIVE_VIDEO_MODELS_DIR):
+            chosen = item["wan22"] if item["wan22"]["found"] else item["wan21"]
+            found = list(chosen["found"])
+            missing = list(chosen["missing"])
+            chosen_root = item["root"]
+    return {
+        "ok": ok,
+        "found": found,
+        "missing": missing,
+        "root": chosen_root,
+        "inventories": inventories,
+        "wan21_ok": any(i["wan21"]["ok"] for i in inventories),
+        "wan22_ok": any(i["wan22"]["ok"] for i in inventories),
+    }
 
 
 def is_healthy(mode: str) -> bool:
@@ -248,6 +331,39 @@ def container_running(name: str | None) -> bool:
         return False
     rc, out = _sh(["docker", "inspect", "-f", "{{.State.Running}}", name], timeout=20)
     return rc == 0 and out.strip() == "true"
+
+
+def container_exists(name: str | None) -> bool:
+    if not name:
+        return False
+    rc, _ = _sh(["docker", "inspect", "-f", "{{.Id}}", name], timeout=20)
+    return rc == 0
+
+
+def running_video_containers() -> list[str]:
+    return [n for n in VIDEO_CONTAINER_CANDIDATES if container_running(n)]
+
+
+def resolve_video_container() -> str:
+    """Contenedor de video que hay que parar/arrancar de verdad."""
+    env = os.environ.get("INNEROS_VIDEO_CONTAINER", "").strip()
+    if env and container_running(env):
+        return env
+    running = running_video_containers()
+    if running:
+        return running[0]
+    if env:
+        return env
+    for name in VIDEO_CONTAINER_CANDIDATES:
+        if container_exists(name):
+            return name
+    return VIDEO_CONTAINER_CANDIDATES[0] if VIDEO_CONTAINER_CANDIDATES else "inneros-comfyui-amd"
+
+
+def video_stack_up() -> bool:
+    if running_video_containers():
+        return True
+    return _http_json("http://127.0.0.1:8188/system_stats", timeout=3) is not None
 
 
 def active_mode() -> str:
@@ -342,7 +458,7 @@ def active_jobs() -> dict[str, Any]:
     usando la tarjeta.
     """
     out: dict[str, Any] = {"running": 0, "pending": 0, "video_busy": False, "vram_used_gb": None}
-    if container_running("inneros-video-studio"):
+    if video_stack_up():
         q = _http_json("http://127.0.0.1:8188/queue", timeout=5) or {}
         running = q.get("queue_running") or []
         pending = q.get("queue_pending") or []
@@ -389,7 +505,7 @@ def recover_interrupted_jobs() -> dict[str, Any]:
     pending = [i for i in items if i.get("status") == "interrupted"]
     if not pending:
         return {"ok": True, "requeued": 0}
-    if not container_running("inneros-video-studio"):
+    if not video_stack_up():
         return {"ok": True, "requeued": 0, "skipped": "video_no_activo"}
     requeued = 0
     for item in pending:
@@ -418,6 +534,14 @@ def recover_interrupted_jobs() -> dict[str, Any]:
 
 def stop_mode(mode: str, *, keep_volumes: bool = True) -> None:
     cfg = MODES.get(mode) or {}
+    if mode == "video":
+        names = list(dict.fromkeys([*running_video_containers(), *VIDEO_CONTAINER_CANDIDATES, cfg.get("container")]))
+        for name in names:
+            if not name or not container_running(name):
+                continue
+            _say(f"parando {name}")
+            _sh(["docker", "stop", "-t", "30", name], timeout=120)
+        return
     name = cfg.get("container")
     if not name:
         return
@@ -427,8 +551,39 @@ def stop_mode(mode: str, *, keep_volumes: bool = True) -> None:
     _sh(["docker", "rm", "-f", name], timeout=60)
 
 
+def _wait_mode_healthy(mode: str, container: str | None, timeout_s: int) -> bool:
+    deadline = time.time() + timeout_s
+    _say(f"esperando salud de {mode} (hasta {int(timeout_s / 60)} min)")
+    while time.time() < deadline:
+        if is_healthy(mode):
+            return True
+        if container and not container_running(container):
+            _say("el contenedor murió durante el arranque")
+            return False
+        time.sleep(10)
+    _say(f"salud de {mode} no llegó a tiempo")
+    return False
+
+
 def start_mode(mode: str, *, timeout_s: int | None = None) -> bool:
     cfg = MODES.get(mode) or {}
+    wait_s = int(timeout_s or cfg.get("load_timeout_s") or 600)
+
+    if mode == "video":
+        live = resolve_video_container()
+        # Preferir el Comfy ya creado (inneros-comfyui-amd). El compose
+        # inneros-video-studio duplicaría :8188 y no es el árbol Wan 2.2.
+        if container_exists(live) and live != "inneros-video-studio":
+            if container_running(live) and is_healthy("video"):
+                _say(f"video ya vivo en {live}")
+                return True
+            _say(f"arrancando video vivo {live} (sin compose duplicado)")
+            rc, out = _sh(["docker", "start", live], timeout=60)
+            if rc != 0:
+                _say(f"docker start {live} falló: {out[-400:]}")
+                return False
+            return _wait_mode_healthy("video", live, wait_s)
+
     compose = cfg.get("compose")
     if not compose:
         return True
@@ -441,18 +596,7 @@ def start_mode(mode: str, *, timeout_s: int | None = None) -> bool:
     if rc != 0:
         _say(f"compose up falló: {out[-400:]}")
         return False
-
-    deadline = time.time() + int(timeout_s or cfg.get("load_timeout_s") or 600)
-    _say(f"esperando salud de {mode} (hasta {int((deadline-time.time())/60)} min)")
-    while time.time() < deadline:
-        if is_healthy(mode):
-            return True
-        if not container_running(cfg.get("container")):
-            _say("el contenedor murió durante el arranque")
-            return False
-        time.sleep(10)
-    _say(f"salud de {mode} no llegó a tiempo")
-    return False
+    return _wait_mode_healthy(mode, cfg.get("container"), wait_s)
 
 
 def switch(target: str, *, reason: str = "", actor: str = "cli", force: bool = False) -> dict[str, Any]:
@@ -660,13 +804,20 @@ def watch_loop(interval_s: int = 120) -> int:
 def cmd_status(_: argparse.Namespace) -> int:
     state = read_state()
     live = active_mode()
+    video_running = running_video_containers()
     print(json.dumps({
         "modo_activo": live,
         "modo_registrado": state.get("mode"),
         "desde": state.get("since"),
         "fijado_hasta": state.get("pinned_until"),
         "salud": {m: is_healthy(m) for m in MODES},
-        "contenedores": {m: container_running((MODES[m] or {}).get("container")) for m in MODES},
+        "contenedores": {
+            "chat": container_running((MODES["chat"] or {}).get("container")),
+            "video": bool(video_running),
+            "idle": False,
+        },
+        "video_contenedores_vivos": video_running,
+        "video_contenedor_resuelto": resolve_video_container(),
         "vram_libre_gb": vram_free_gb(),
         "trabajos": active_jobs(),
         "video_pesos": video_models_present(),
@@ -686,7 +837,7 @@ def cmd_selftest(args: argparse.Namespace) -> int:
         out["error"] = "faltan_pesos_de_video"
         print(json.dumps(out, indent=2, ensure_ascii=False))
         return 1
-    if not container_running("inneros-video-studio"):
+    if not video_stack_up():
         out["ok"] = False
         out["error"] = "video_no_activo"
         print(json.dumps(out, indent=2, ensure_ascii=False))
