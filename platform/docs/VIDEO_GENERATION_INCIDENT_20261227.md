@@ -189,3 +189,26 @@ No borrar clips ya generados ni la base de producciones.
   `f5aef467b51342ddb7647ed6`, adquirió lease nuevo
   `creatorcore_batch_88468d6d_1798420770`, router arrancó ComfyUI y el job
   volvió a `generando_clip`. 43 clips válidos conservados; 0 perdidos.
+
+---
+
+## Addendum 2026-12-28 02:33 UTC — benchmark VRAM para decode VAE completo (no viable en 32 GB)
+
+- Baseline caliente original: `7_4` 398,0 s y `7_5` 399,2 s (~6,7 min).
+- Prueba 1 `--vram-headroom 4` (clip `7_6`, job `a097364fc16c7c616ff43253`):
+  ComfyUI arrancó en `NORMAL_VRAM`; el flag de headroom dinámico no cambió
+  nada. Mismo OOM pidiendo 12.457 GB con free 8.93 GB → fallback tiled.
+  Clip válido (luma ok), 494,6 s con carga en frío. **No mejora.**
+- Prueba 2 `--disable-smart-memory` (clip `7_7`, job `690ffc5c2e2de80cb7900e1a`):
+  liberó T5 y dejó 13,6 GB libres; el decode completo pasó la primera
+  asignación de 12.457 GB pero falló en una segunda de **24.914 GB**
+  (total >37 GB). Clip válido (luma ok), 554,7 s con carga en frío y más
+  offload. **No viable en 32 GB.**
+- Rollback ejecutado: contenedor original restaurado
+  (`python3 main.py --listen 0.0.0.0 --port 8188 --disable-auto-launch`),
+  backup de pruebas eliminado. Producción retomada en `7_8` (job
+  `284a93fab354e7a6fde6a67a`), 52 clips válidos conservados.
+- Conclusión: el decode VAE completo de Wan 2.2 a 1280×704×121 no cabe en la
+  R9700 de 32 GB; el fallback tiled (~3 min) es el camino correcto en este
+  hardware. Las ganancias pendientes sin GPU nueva son pasos (14 vs 18),
+  frames por clip o reutilización creativa de clips.
