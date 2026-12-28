@@ -159,3 +159,33 @@ No borrar clips ya generados ni la base de producciones.
   `_run_wan_job`. QA endurecido: exige ≥3 de 4 fotogramas del cuerpo con
   `YMAX>=80`; rechaza el resultado casi negro de semilla 1126 (2/4) y el negro
   del tiled fallback (0/4), conservando los clips cósmicos oscuros válidos.
+
+---
+
+## Addendum 2026-12-28 01:20 UTC — corte de corriente/breaker y recuperación automática
+
+- Corte de energía en AMD/Intel ~01:15 UTC. AMD arrancó de nuevo con:
+  - swap NVMe de 32 GB activo (0 usado al arrancar); el swap del HDD ya no se
+    monta (solo NVMe en fstab).
+  - ComfyUI detenido por el corte mientras generaba `6_7` (job
+    `c4d53c8882890e94571ce400`, sin clip válido); vLLM arrancó por Docker.
+- Intel arrancó con Studio, router y Production Director activos. El primer
+  intento automático falló con `wan_submit_failed:ConnectError` porque el
+  Director llamó a Studio antes de que uvicorn terminase de arrancar.
+- Correcciones generales desplegadas y en main (`d6b9b33`):
+  1. `run_worker` espera a `/health` de Studio antes de tocar producciones.
+  2. `recover_interrupted_productions()` re-encola automáticamente producciones
+     `failed` cuyo error sea transitorio de reinicio (`ConnectError`,
+     `Connection refused`, `El Studio se reinició`, `interrumpido`,
+     `RemoteDisconnected`, `job_failed:failed`).
+  3. El router, al reutilizar un lease (`reuse=true`), comprueba que ComfyUI
+     responde; si no, limpia el lease huérfano y hace un acquire normal.
+  4. Guard de prioridad instalado como servicio de sistema
+     `/etc/systemd/system/inneros-video-priority-guard.service` (enabled,
+     User=rlopez), porque la unidad de usuario desapareció del home tras el
+     reinicio. Persiste en `/etc/systemd/system`.
+- Evidencia: tras reiniciar servicios, el Director emitió
+  `auto_recovery_after_reboot`, sustituyó el job huérfano por
+  `f5aef467b51342ddb7647ed6`, adquirió lease nuevo
+  `creatorcore_batch_88468d6d_1798420770`, router arrancó ComfyUI y el job
+  volvió a `generando_clip`. 43 clips válidos conservados; 0 perdidos.
