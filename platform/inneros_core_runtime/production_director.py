@@ -31,7 +31,7 @@ JOB_TIMEOUT = int(os.getenv("INNEROS_PRODUCTION_JOB_TIMEOUT_SEC", "7200"))
 # restart could OOM-loop).  The Director keeps one exclusive lease warm for a
 # bounded batch of clips and restores Qwen once per batch.
 ROUTER_URL = os.getenv("INNEROS_GPU_ROUTER_URL", "http://127.0.0.1:8799").rstrip("/")
-LEASE_BATCH_CLIPS = max(1, int(os.getenv("INNEROS_PRODUCTION_LEASE_BATCH_CLIPS", "4")))
+LEASE_BATCH_CLIPS = max(1, int(os.getenv("INNEROS_PRODUCTION_LEASE_BATCH_CLIPS", "8")))
 LEASE_BATCH_MAX_SEC = float(os.getenv("INNEROS_PRODUCTION_LEASE_BATCH_MAX_SEC", "5400"))
 LEASE_BATCH_TTL_SEC = int(os.getenv("INNEROS_PRODUCTION_LEASE_BATCH_TTL_SEC", "900"))
 
