@@ -134,6 +134,7 @@ def _provider_flow(
         provider, task_id=task_id, owner_approved=True, owner_channel="owner_shell"
     )
     out["claim_ok"] = bool(claim.get("ok"))
+    out["claim_token"] = claim.get("claim_token")
     if not claim.get("ok"):
         out["error"] = claim.get("error")
         return out
@@ -182,38 +183,15 @@ def _provider_flow(
     return out
 
 
-def _release_for_handoff(task_id: str, reason: str) -> None:
-    from inneros_core_runtime.cursor_ops_runner import _release_claim
-    from raphiia_openai import mongo_store
+def _handoff(task_id: str, from_provider: str, claim_token: str, to_provider: str) -> dict[str, Any]:
+    from inneros_core_runtime import ops_executor_handoff as oeh
 
-    _release_claim(mongo_store.get_db(), task_id, reason=reason)
-
-
-def _reassign_for_handoff(task_id: str, next_provider: str) -> None:
-    """Tras liberar lease, el siguiente IDE debe ser assignee preferido (synthetic matrix)."""
-    from datetime import datetime, timezone
-
-    from inneros_core_runtime.coordination_live import OPS_TASKS_COL
-    from inneros_core_runtime.ops_awaiting_claim import awaiting_claim_status_for_provider
-    from raphiia_openai import mongo_store
-
-    prov = next_provider.strip().lower()
-    mongo_store.get_db()[OPS_TASKS_COL].update_one(
-        {"task_id": task_id},
-        {
-            "$set": {
-                "assignee": prov,
-                "preferred_provider": prov,
-                "status": awaiting_claim_status_for_provider(prov),
-                "updated_at": datetime.now(timezone.utc).isoformat(),
-                "handoff_coherence_matrix": True,
-            },
-            "$unset": {
-                "consecutive_claim_failures": "",
-                "claim_backoff_until": "",
-                "claim_error": "",
-            },
-        },
+    return oeh.handoff_ops_task(
+        from_provider,
+        to_provider,
+        task_id=task_id,
+        claim_token=claim_token,
+        reason="coherence_matrix",
     )
 
 
@@ -241,15 +219,23 @@ def _handoff_chain(
     if not tid:
         return {"ok": False, "error": "create_failed", "chain": chain_name}
 
+    prev_token = ""
+    prev_prov = ""
     for i, prov in enumerate(starters):
         finish = i == len(starters) - 1
         if i > 0:
-            _release_for_handoff(tid, f"coherence_handoff_to_{prov}")
-            _reassign_for_handoff(tid, prov)
+            if not prev_token:
+                return {"ok": False, "chain": chain_name, "error": "missing_claim_token_for_handoff"}
+            hop = _handoff(tid, prev_prov, prev_token, prov)
+            steps.append({"handoff": hop})
+            if not hop.get("ok"):
+                return {"ok": False, "chain": chain_name, "task_id": tid, "steps": steps}
         step = _provider_flow(prov, tid, repo_path=repo_path, ref_sha=ref_sha, finish=finish)
         steps.append(step)
         if not step.get("ok") and finish:
             return {"ok": False, "chain": chain_name, "task_id": tid, "steps": steps}
+        prev_prov = prov
+        prev_token = str(step.get("claim_token") or "")
 
     snap = um.snapshot(task_id=tid, include_capacity=False)
     checks = len(snap.get("checkpoints") or []) >= len(starters)

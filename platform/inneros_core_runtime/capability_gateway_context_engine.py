@@ -49,6 +49,7 @@ def register_context_engine_capabilities() -> int:
     from inneros_core_runtime import agent_context_bootstrap as acb
     from inneros_core_runtime import ide_agent_fabric as iaf
     from inneros_core_runtime import project_dossiers as pd
+    from inneros_core_runtime import ops_executor_handoff as oeh
     from inneros_core_runtime import universal_memory as um
 
     specs: list[tuple[dict[str, Any], Callable[..., dict[str, Any]]]] = [
@@ -76,6 +77,29 @@ def register_context_engine_capabilities() -> int:
                 },
             ),
             um.snapshot,
+        ),
+        (
+            _manifest(
+                "ops.executor.handoff.v1",
+                title="Handoff OPS to another IDE executor",
+                description=(
+                    "Release current claim_token (fenced) and queue same ops for another provider. "
+                    "Requires valid from_provider claim_token."
+                ),
+                keywords=["handoff", "claim_token", "cursor", "codex", "antigravity", "executor"],
+                mode="mutation",
+                risk_class="medium",
+                properties={
+                    "from_provider": {"type": "string"},
+                    "to_provider": {"type": "string"},
+                    "task_id": {"type": "string"},
+                    "claim_token": {"type": "string"},
+                    "reason": {"type": "string"},
+                },
+                required=["from_provider", "to_provider", "task_id", "claim_token"],
+                required_scopes=["ralfia:write", "ralfia:agents"],
+            ),
+            oeh.handoff_ops_task,
         ),
         (
             _manifest(
