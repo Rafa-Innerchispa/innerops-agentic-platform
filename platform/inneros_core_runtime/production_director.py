@@ -683,11 +683,26 @@ def _run_stage_assembly(p: dict[str, Any]) -> None:
                 cues.append({"start": st, "end": min(en, 25.5) if plan.get("scope") == "demo_25s" else en, "text": str(c["text"])[:180]})
         except Exception:
             continue
+    transition = plan.get("transition") or "fade"
+    tsec = float(plan.get("transition_sec") or 0.45)
+    narration_dur = float(narration.get("duration_sec") or 0)
+    planned_clips = len(plan.get("clips") or [])
+    clip_total = sum(float(s.get("seconds") or 5.04) for s in (plan.get("shots") or []))
+    # xfade/fade overlaps shorten the timeline by transition_sec per join.
+    # With 72 clips and 0.45 s fades the video would be ~331 s while the
+    # narration is ~359 s, truncating the voice-over and final subtitles.
+    # If transitions would make the picture shorter than the narration,
+    # fall back to hard cuts so the complete narration/subtitles fit.
+    if transition != "cut" and planned_clips > 1 and clip_total > 0 and narration_dur > 0:
+        projected = clip_total - tsec * (planned_clips - 1)
+        if projected < narration_dur + 0.25:
+            transition = "cut"
+            _event(p["id"], "assembly_transition_adjusted", stage="ASSEMBLY", data={"from": plan.get("transition"), "to": "cut", "projected_sec": round(projected, 2), "narration_sec": round(narration_dur, 2)})
     body = {
         "title": f"{p['title']} · {plan.get('scope')}",
         "clips": plan.get("clips") or [],
-        "transition": plan.get("transition") or "fade",
-        "transition_sec": float(plan.get("transition_sec") or 0.45),
+        "transition": transition,
+        "transition_sec": tsec,
         "audio": f"job:{narration.get('job_id')}" if narration.get("job_id") else None,
         "music": plan.get("music") or None,
         "audio_volume": 1.0, "music_volume": 0.16,
@@ -757,41 +772,44 @@ def _run_stage_export(p: dict[str, Any]) -> None:
     res = state.get("edit_result") or {}
     art = state.get("artifacts") or {}
     project_id = str(p["config"].get("project_id") or p["project_id"] or "")
+    scope_tag = "demo25s" if str(p["config"].get("scope") or "").startswith("demo") else "full"
+    title_slug = re.sub(r"[^A-Za-z0-9]+", "_", str(p.get("title") or "")).strip("_")[:64] or p["id"]
+    abase = f"{title_slug}_{scope_tag}"
     if not art.get("mp4"):
-        reg = _register_artifact(str(res.get("path") or ""), filename="InnerSpark_IS01_secuencia_25s.mp4", mime="video/mp4", project_id=project_id, job_id=str(res.get("job_id") or ""))
+        reg = _register_artifact(str(res.get("path") or ""), filename=f"{abase}.mp4", mime="video/mp4", project_id=project_id, job_id=str(res.get("job_id") or ""))
         if not reg.get("ok"):
             raise RuntimeError(f"mp4_register_failed:{reg.get('error')}")
         art["mp4"] = {k: reg.get(k) for k in ("artifact_id", "filename", "size_bytes", "sha256", "download_url", "playback_url", "expires_at")}
     if not art.get("srt") and res.get("srt_path") and Path(str(res["srt_path"])).is_file():
-        reg = _register_artifact(str(res["srt_path"]), filename="InnerSpark_IS01_secuencia_25s.srt", mime="application/x-subrip", project_id=project_id, job_id=str(res.get("job_id") or ""))
+        reg = _register_artifact(str(res["srt_path"]), filename=f"{abase}.srt", mime="application/x-subrip", project_id=project_id, job_id=str(res.get("job_id") or ""))
         if reg.get("ok"):
             art["srt"] = {k: reg.get(k) for k in ("artifact_id", "filename", "size_bytes", "sha256", "download_url", "playback_url")}
     if not art.get("manifest") and res.get("manifest_path") and Path(str(res["manifest_path"])).is_file():
-        reg = _register_artifact(str(res["manifest_path"]), filename="InnerSpark_IS01_secuencia_25s_manifest.json", mime="application/json", project_id=project_id, job_id=str(res.get("job_id") or ""))
+        reg = _register_artifact(str(res["manifest_path"]), filename=f"{abase}_manifest.json", mime="application/json", project_id=project_id, job_id=str(res.get("job_id") or ""))
         if reg.get("ok"):
             art["manifest"] = {k: reg.get(k) for k in ("artifact_id", "filename", "size_bytes", "sha256", "download_url", "playback_url")}
     narration = state.get("narration_result") or {}
     if not art.get("wav") and narration.get("path") and Path(str(narration["path"])).is_file():
-        reg = _register_artifact(str(narration["path"]), filename="InnerSpark_IS01_secuencia_25s_narracion.wav", mime="audio/wav", project_id=project_id, job_id=str(narration.get("job_id") or ""))
+        reg = _register_artifact(str(narration["path"]), filename=f"{abase}_narracion.wav", mime="audio/wav", project_id=project_id, job_id=str(narration.get("job_id") or ""))
         if reg.get("ok"):
             art["wav"] = {k: reg.get(k) for k in ("artifact_id", "filename", "size_bytes", "sha256", "download_url", "playback_url")}
     ARTIFACT_ROOT.mkdir(parents=True, exist_ok=True)
     qa_path = ARTIFACT_ROOT / f"{p['id']}_qa_report.json"
     if not art.get("qa_report"):
         qa_path.write_text(json.dumps(state.get("qa_report") or {}, ensure_ascii=False, indent=2), encoding="utf-8")
-        reg = _register_artifact(str(qa_path), filename="InnerSpark_IS01_secuencia_25s_qa_report.json", mime="application/json", project_id=project_id)
+        reg = _register_artifact(str(qa_path), filename=f"{abase}_qa_report.json", mime="application/json", project_id=project_id)
         if reg.get("ok"):
             art["qa_report"] = {k: reg.get(k) for k in ("artifact_id", "filename", "size_bytes", "sha256", "download_url", "playback_url")}
     script_path = ARTIFACT_ROOT / f"{p['id']}_script.json"
     if not art.get("script"):
         script_path.write_text(json.dumps({"project_id": project_id, "title": p["title"], "chapters": p["config"].get("chapters") or []}, ensure_ascii=False, indent=2), encoding="utf-8")
-        reg = _register_artifact(str(script_path), filename="InnerSpark_IS01_secuencia_25s_script.json", mime="application/json", project_id=project_id)
+        reg = _register_artifact(str(script_path), filename=f"{abase}_script.json", mime="application/json", project_id=project_id)
         if reg.get("ok"):
             art["script"] = {k: reg.get(k) for k in ("artifact_id", "filename", "size_bytes", "sha256", "download_url", "playback_url")}
     story_path = ARTIFACT_ROOT / f"{p['id']}_storyboard.json"
     if not art.get("storyboard"):
         story_path.write_text(json.dumps(state.get("plan") or {}, ensure_ascii=False, indent=2), encoding="utf-8")
-        reg = _register_artifact(str(story_path), filename="InnerSpark_IS01_secuencia_25s_storyboard.json", mime="application/json", project_id=project_id)
+        reg = _register_artifact(str(story_path), filename=f"{abase}_storyboard.json", mime="application/json", project_id=project_id)
         if reg.get("ok"):
             art["storyboard"] = {k: reg.get(k) for k in ("artifact_id", "filename", "size_bytes", "sha256", "download_url", "playback_url")}
     final_path = Path(str(res.get("path") or ""))
@@ -805,7 +823,7 @@ def _run_stage_export(p: dict[str, Any]) -> None:
                 capture_output=True, text=True, timeout=60,
             )
             if sheet_path.is_file():
-                reg = _register_artifact(str(sheet_path), filename="InnerSpark_IS01_secuencia_25s_contact_sheet.jpg", mime="image/jpeg", project_id=project_id)
+                reg = _register_artifact(str(sheet_path), filename=f"{abase}_contact_sheet.jpg", mime="image/jpeg", project_id=project_id)
                 if reg.get("ok"):
                     art["contact_sheet"] = {k: reg.get(k) for k in ("artifact_id", "filename", "size_bytes", "sha256", "download_url", "playback_url")}
         except Exception:
@@ -821,7 +839,7 @@ def _run_stage_export(p: dict[str, Any]) -> None:
                     fp = Path(str(res.get(key) or ""))
                     if fp.is_file():
                         zf.write(fp, name)
-            reg = _register_artifact(str(zip_path), filename="InnerSpark_IS01_secuencia_25s_source_package.zip", mime="application/zip", project_id=project_id)
+            reg = _register_artifact(str(zip_path), filename=f"{abase}_source_package.zip", mime="application/zip", project_id=project_id)
             if reg.get("ok"):
                 art["source_package"] = {k: reg.get(k) for k in ("artifact_id", "filename", "size_bytes", "sha256", "download_url", "playback_url")}
         except Exception:
