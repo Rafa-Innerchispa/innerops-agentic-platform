@@ -160,9 +160,22 @@ async def acquire(request: web.Request) -> web.Response:
             # use the same holder id for consecutive clips and reuse the warm
             # ComfyUI lease instead of paying a full model swap per clip.
             if bool(body.get("reuse")) and str(job_id) == str(lease.get("job_id") or ""):
-                return web.json_response({"ok": True, "lease_token": lease.get("token"), "job_id": lease.get("job_id"), "expires_at": _iso(float(lease["expires_at"])), "ttl_sec": lease.get("ttl_sec"), "reused": True, "dry_run": DRY_RUN})
-            retry = max(1, int(float(lease["expires_at"]) - _now()))
-            return web.json_response({"ok": False, "error": "gpu_busy", "holder": lease.get("job_id"), "retry_after_sec": retry, "expires_at": _iso(float(lease["expires_at"]))}, status=409, headers={"Retry-After": str(retry)})
+                # Only reuse a warm lease if ComfyUI is actually alive.  After
+                # an AMD reboot the lease file survives on Intel but the
+                # container is stopped: blindly returning the old token made
+                # the resumed job fail with comfyui_amd_no_disponible.
+                comfy_alive = await asyncio.to_thread(_wait_comfy_ready, 2)
+                if comfy_alive:
+                    return web.json_response({"ok": True, "lease_token": lease.get("token"), "job_id": lease.get("job_id"), "expires_at": _iso(float(lease["expires_at"])), "ttl_sec": lease.get("ttl_sec"), "reused": True, "dry_run": DRY_RUN})
+                _append_history(st, "stale_reuse_cleared", job_id=job_id, reason="comfyui_not_ready_after_reboot")
+                st["active"] = False
+                st.pop("active_lease", None)
+                st["updated_at"] = _iso()
+                _write(st)
+                lease = None
+            else:
+                retry = max(1, int(float(lease["expires_at"]) - _now()))
+                return web.json_response({"ok": False, "error": "gpu_busy", "holder": lease.get("job_id"), "retry_after_sec": retry, "expires_at": _iso(float(lease["expires_at"]))}, status=409, headers={"Retry-After": str(retry)})
         if lease and _expired(lease):
             ok, _ = await _release_locked(st, "stale_before_acquire")
             if not ok: return web.json_response({"ok": False, "error": "stale_restore_failed"}, status=503)

@@ -1,0 +1,12 @@
+[Unit]
+Description=InnerOS video priority guard (pause mongorestore while ComfyUI video is active)
+After=local-fs.target docker.service
+[Service]
+Type=simple
+User=rlopez
+Group=rlopez
+ExecStart=/usr/bin/python3 /home/rlopez/bin/inneros_video_priority_guard.py
+Restart=always
+RestartSec=3
+[Install]
+WantedBy=multi-user.target

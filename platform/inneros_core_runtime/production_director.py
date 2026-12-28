@@ -870,8 +870,54 @@ def process_production(pid: str) -> None:
         _event(pid, "failed", stage=(p or {}).get("stage", ""), data={"error": str(exc)[:900]})
 
 
+TRANSIENT_RECOVERY_MARKERS = (
+    "connecterror",
+    "connection refused",
+    "el studio se reinició",
+    "interrumpido",
+    "remotedisconnected",
+    "job_failed:failed",
+)
+
+
+def recover_interrupted_productions() -> list[str]:
+    """Re-queue productions that failed only because a host/service restarted.
+
+    Called once when the worker boots (after Studio is reachable).  A power
+    loss/reboot can leave a production failed with ConnectError, a Studio
+    'interrumpido' job or a RemoteDisconnected.  Those are not content
+    failures: the durable state still has every valid clip, so we set the
+    production back to queued and let _run_stage_visuals adopt/resume it.
+    Real failures (black clips exhausted, validation errors, cancellations)
+    are left untouched.
+    """
+    init_db()
+    recovered: list[str] = []
+    with _connect() as conn:
+        rows = conn.execute("SELECT id, error FROM productions WHERE status='failed'").fetchall()
+    for r in rows:
+        err = str(r["error"] or "").lower()
+        if any(marker in err for marker in TRANSIENT_RECOVERY_MARKERS):
+            _update(r["id"], status="queued", error=None)
+            _event(r["id"], "auto_recovery_after_reboot", stage="VISUALS", data={"previous_error": str(r["error"])[:300]})
+            recovered.append(r["id"])
+    return recovered
+
+
 def run_worker() -> None:
     init_db()
+    # Wait for the local Studio API to be ready after a host reboot before
+    # touching any production.  Without this the first submit can race
+    # uvicorn startup and fail with Connection refused.
+    for _ in range(90):
+        health = _studio("GET", "/health", timeout=5)
+        if health.get("ok") or str(health.get("status", "")).lower() in {"ok", "healthy"}:
+            break
+        time.sleep(2)
+    try:
+        recover_interrupted_productions()
+    except Exception:
+        pass
     while True:
         try:
             with _connect() as conn:
