@@ -1069,6 +1069,16 @@ def gpu_capacity_state() -> dict[str, Any]:
             # al modelo por defecto en vez del 7B caliente del Intel.
             if not state.get("intel_relief_model"):
                 state["intel_relief_model"] = data.get("relief_model") or None
+            try:
+                age = (
+                    datetime.now(timezone.utc)
+                    - datetime.fromtimestamp(os.path.getmtime(path), tz=timezone.utc)
+                ).total_seconds()
+            except OSError:
+                age = 0.0
+            state["relief_state_age_seconds"] = round(age, 1)
+            stale_after = float(os.getenv("INNEROS_RELIEF_STATE_STALE_SECONDS", "900"))
+            state["relief_state_stale"] = age > stale_after
             break
         except Exception:
             continue
@@ -1078,6 +1088,11 @@ def gpu_capacity_state() -> dict[str, Any]:
     vllm_ok = bool(_http_ok(f"{VLLM_URL}/v1/models").get("ok"))
     intel_ok = bool(_http_ok(f"{OLLAMA_URL}/api/tags").get("ok"))
     amd_mode = str(state.get("amd_mode") or "unknown").lower()
+    if state.get("relief_state_stale") and vllm_ok:
+        # Archivo de relevo viejo no puede esconder un 30B que ya responde.
+        amd_mode = "chat"
+        state["amd_mode"] = "chat"
+        state["stale_override"] = "vllm_up"
     amd_reserved_for_video = amd_mode == "video"
     amd_serves_30b = vllm_ok and not amd_reserved_for_video
 
@@ -1085,11 +1100,10 @@ def gpu_capacity_state() -> dict[str, Any]:
 
     pressure = intel_memory_pressure()
     relief_already = bool(state.get("relief_active"))
-    # Si AMD está en video y el 7B ya está caliente, no apagar el router por swap:
-    # Intel debe seguir sirviendo (política carril servicios).
-    intel_can_take_relief = intel_ok and (
-        relief_already or amd_reserved_for_video or not pressure.get("under_pressure")
-    )
+    under_pressure = bool(pressure.get("under_pressure"))
+    # 7B ya caliente: seguir sirviendo aunque haya swap. 7B frío + presión:
+    # backpressure, no precargar relevo encima de un Intel saturado.
+    intel_can_take_relief = bool(intel_ok) and (relief_already or not under_pressure)
 
     state["amd_30b_available"] = amd_serves_30b
     state["intel_relief_available"] = intel_can_take_relief

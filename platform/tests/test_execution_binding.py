@@ -104,6 +104,45 @@ class ExecutionBindingTests(unittest.TestCase):
             "awaiting_cursor_claim",
         )
 
+    def test_overlay_live_binding_clears_stale_missing_repo(self) -> None:
+        overlaid = eb.overlay_live_binding(
+            {
+                "task_id": "ops_bc3da7_stale",
+                "assignee": "codex",
+                "preferred_provider": "codex",
+                "status": "awaiting_codex_claim",
+                "task_class": "coding",
+                "repo": "Rafa-Innerchispa/innerops-agentic-platform",
+                "binding_blockers": [{"code": "missing_repo_binding"}],
+                "payload": {
+                    "binding_validation": {
+                        "ok": False,
+                        "executable": False,
+                        "blockers": [{"code": "missing_repo_binding"}],
+                    }
+                },
+            }
+        )
+        self.assertNotIn("binding_blockers", overlaid)
+        self.assertTrue(overlaid["payload"]["binding_validation"]["ok"])
+        self.assertEqual(overlaid["payload"]["binding_validation"]["blockers"], [])
+
+    def test_overlay_live_binding_keeps_true_missing_repo(self) -> None:
+        overlaid = eb.overlay_live_binding(
+            {
+                "task_id": "ops_no_repo",
+                "assignee": "codex",
+                "status": "awaiting_codex_claim",
+                "task_class": "coding",
+            }
+        )
+        codes = [
+            (b.get("code") if isinstance(b, dict) else b)
+            for b in (overlaid.get("binding_blockers") or [])
+        ]
+        self.assertIn("missing_repo_binding", codes)
+        self.assertFalse(overlaid["payload"]["binding_validation"]["ok"])
+
     def test_model_preflight_missing_blocks(self) -> None:
         binding = eb.resolve_execution_binding(
             {
