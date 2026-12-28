@@ -250,6 +250,11 @@ def create_production(payload: dict[str, Any]) -> dict[str, Any]:
         "aspect": payload.get("aspect") or "16:9",
         "resolution": payload.get("resolution") or {"width": 1280, "height": 704},
         "fps": int(payload.get("fps") or 24),
+        "wan_preset": payload.get("wan_preset") or "alto",
+        "wan_steps": payload.get("wan_steps"),
+        "wan_frames": payload.get("wan_frames"),
+        "clip_seconds": payload.get("clip_seconds"),
+        "wan_seed_base": payload.get("wan_seed_base") or 101,
         "chapters": chapters,
         "reuse_clip_job": payload.get("reuse_clip_job") or "1c0a3cba1876bf62560eb370",
         "reuse_clip_artifact": payload.get("reuse_clip_artifact") or "art_9c30e10c6b314dc8",
@@ -444,10 +449,17 @@ def _run_stage_planning(p: dict[str, Any]) -> None:
         }
     else:
         shots = []
+        clip_sec = float(cfg.get("clip_seconds") or 5.04)
         for ch in chapters:
-            n = max(1, int((float(ch["target_seconds"]) + 4.9) // 5.04))
+            n = max(1, int((float(ch["target_seconds"]) + clip_sec - 0.14) // clip_sec))
+            keyframes = ch.get("keyframes") if isinstance(ch.get("keyframes"), list) else []
             for i in range(n):
-                shots.append({"chapter_index": ch.get("chapter_index"), "shot_index": i + 1, "prompt": ch.get("visual_prompt"), "seconds": 5.04, "status": "planned"})
+                kf = keyframes[i % len(keyframes)] if keyframes else None
+                shot = {"chapter_index": ch.get("chapter_index"), "shot_index": i + 1, "prompt": (kf.get("motion_prompt") if isinstance(kf, dict) and kf.get("motion_prompt") else ch.get("visual_prompt")), "seconds": clip_sec, "status": "planned"}
+                if isinstance(kf, dict) and kf.get("asset_id"):
+                    shot["asset_id"] = kf["asset_id"]
+                    shot["keyframe_id"] = kf.get("id") or kf.get("keyframe_id")
+                shots.append(shot)
         plan = {
             "scope": "full", "target_seconds": cfg["target_seconds"], "chapters": chapters, "shots": shots,
             "narration_text": "\n\n".join(str(ch.get("narration") or "") for ch in chapters),
@@ -573,13 +585,20 @@ def _run_stage_visuals(p: dict[str, Any]) -> None:
                 black_retries = 0
                 while True:
                     seed_overrides = state.get("wan_seed_overrides") if isinstance(state.get("wan_seed_overrides"), dict) else {}
-                    shot_seed = int(seed_overrides.get(key) or (101 + idx))
+                    seed_base = int(p["config"].get("wan_seed_base") or 101)
+                    shot_seed = int(seed_overrides.get(key) or (seed_base + idx))
                     body = {
-                        "title": f"IS01 · cap{shot['chapter_index']} shot{shot['shot_index']}",
+                        "title": f"{str(p.get('title') or 'InnerSpark')[:24]} · cap{shot['chapter_index']} shot{shot['shot_index']}",
                         "prompt": shot.get("prompt") or "cinematic cosmic documentary",
-                        "preset": "alto", "seed": shot_seed,
+                        "preset": p["config"].get("wan_preset") or "alto", "seed": shot_seed,
                         "gpu_lease_group": batch["holder"],
                     }
+                    if shot.get("asset_id"):
+                        body["asset_id"] = shot["asset_id"]
+                    if p["config"].get("wan_steps"):
+                        body["steps"] = int(p["config"]["wan_steps"])
+                    if p["config"].get("wan_frames"):
+                        body["frames"] = int(p["config"]["wan_frames"])
                     r = _studio("POST", "/api/video/wan/jobs", body, timeout=30)
                     job = r.get("job") or {}
                     if not job.get("id"):
