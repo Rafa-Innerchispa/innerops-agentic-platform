@@ -198,3 +198,25 @@ Comprobar que el swap NVMe está activo (prio 100), guard activo y router sin le
 5. Al terminar `VISUALS`, revisar que `ASSEMBLY` generó MP4 + SRT y que `QUALITY_CHECK` pasó.
 6. Revisar contact sheet/MP4 final antes de aprobar publicación.
 7. Si se experimenta con 14 pasos/97 frames, hacerlo primero en un clip A/B y documentar resultados.
+
+---
+
+## 11. Plan de optimización para IS03 (tercera pasada)
+
+Objetivo: reducir tiempo de producción, mejorar naturalidad de voz y eliminar transiciones visibles.
+
+1. **Visuales híbridos (medir antes de lanzar):**
+   - Animar una sola vez los 30 keyframes con Wan I2V (14 pasos) y reutilizarlos con recortes, zooms, paneos, velocidades y transiciones distintas.
+   - Completar la línea de tiempo con keyframes animados con Ken Burns/FFmpeg donde el movimiento 3D no aporte valor.
+   - Objetivo de tiempo: ~3–3,5 h por documental de 6 min en lugar de ~6,5 h.
+   - Medir: tiempo de muestreo, decode, carga en frío y tiempo total por clip; comparar 14 vs 12 pasos en un clip A/B.
+2. **Voz natural:**
+   - A/B local de `qwen3_tts` (clonación con referencias locales), `chatterbox` y `kokoro:em_alex`.
+   - Sintetizar por párrafos completos con pausas 0–40 ms, normalizar loudness y aplicar crossfades de audio; evitar cortes entre frases.
+3. **Transiciones invisibles:**
+   - Usar crossfades reales solo si la duración total con solapes cubre la narración; para ello usar clips de 5,54 s (133 frames) o más shots.
+   - Evitar que el fallback automático tenga que convertir a `cut`.
+4. **Cierre y CTA:**
+   - Tarjeta final con logo InnerChispa, “Síguenos para más contenido”, `www.innerspark.live` y redes cuando se confirmen.
+   - Avisos suaves durante el vídeo sin recuadros.
+5. **Control de calidad:** contact sheet por capítulo y revisión antes del render completo.
