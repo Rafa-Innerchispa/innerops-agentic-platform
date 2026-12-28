@@ -2,6 +2,8 @@
 
 Memoria del proyecto = **InnerOS**, no este chat.
 
+**Arranque universal (todos los agentes):** [INNEROS_CHAT_ARRANQUE_UNIVERSAL.md](INNEROS_CHAT_ARRANQUE_UNIVERSAL.md) — copiar a `~/.gemini/GEMINI.md` si Antigravity no lee el repo.
+
 ## Al abrir cualquier chat o CLI
 
 1. MCP InnerOS conectado (`192.168.1.4:8102` o espejo Vultr).

@@ -1,5 +1,9 @@
 # Pendiente solo Rafael — lista mínima (dic 2026)
 
+**Cómo mandar tareas sin ops_:** [`INNEROS_MANDAR_TAREAS_OWNER.md`](INNEROS_MANDAR_TAREAS_OWNER.md)
+
+**Trabajo vivo (nombres cortos):** `OPS-CAPACIDAD-INTEL` · `INNEROS-READINESS-CARRIL-MIGRAR` · `TEMPORAL-ORPHAN-RECONCILE-P0-TEMPORAL` (ignorar filas `COHERENCE-*` / `CERT-*` = pruebas).
+
 **Glosario:** [`INNEROS_GLOSARIO_OWNER.md`](INNEROS_GLOSARIO_OWNER.md) (cluster 26-dic, prueba §14, dev_c41).
 
 ## Ya hecho por agentes (no te toca)
