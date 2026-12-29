@@ -31,8 +31,80 @@ def normalize_provider(value: str | None) -> str:
         "codex-cli": "codex",
         "meta-ai": "meta",
         "meta-ai-studio": "meta",
+        "muse": "meta",
+        "muse-code": "meta",
+        "muse-cli": "meta",
+        "muse-wonder": "meta",
     }
     return aliases.get(raw, raw)
+
+
+_META_OWNER_RE = re.compile(
+    r"(?<![a-z0-9])(?:muse(?:[\s_-]?code)?|meta(?:[\s_-]?ai(?:[\s_-]?studio)?)?)(?![a-z0-9])",
+    re.I,
+)
+_OWNER_PROVIDER_MARKERS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("antigravity", ("antigravity", "anti-gravity", "anti gravedad", "anti-gravedad")),
+    ("codex", ("codex",)),
+    ("cursor", ("cursor", "composer")),
+    ("chatgpt", ("chatgpt", "dot", "gpt")),
+)
+
+
+def infer_programming_provider(text: str, *, default: str = "antigravity") -> str:
+    """Owner language → canonical programming assignee (Muse is Meta, not a fifth IDE)."""
+    blob = f" {(text or '').lower()} "
+    if _META_OWNER_RE.search(blob):
+        return "meta"
+    for provider, markers in _OWNER_PROVIDER_MARKERS:
+        if any(marker in blob for marker in markers):
+            return provider
+    return default
+
+
+_DISPATCH_RE = re.compile(
+    r"\b(?:m[aá]nda(?:le|lo|sela)?|env[ií]a(?:le|lo)?|asign[ae]|p[ií]dele|enc[aá]rgale|dile)\b"
+    r".{0,64}\b(?:muse|meta|codex|cursor|antigravity|anti[\s-]?gravedad|anti-gravity)\b",
+    re.I | re.S,
+)
+_GENERIC_CREATE_ASSIGNEES = frozenset(
+    {
+        "",
+        "chatgpt",
+        "chatgpt-a",
+        "chatgpt-b",
+        "chatgpt_a",
+        "chatgpt_b",
+        "ralfia",
+        "rafael",
+        "inneros-orchestrator",
+        "inneros_orchestrator",
+        "dev-swarm",
+        "dev_swarm",
+        "system",
+        "owner",
+    }
+)
+
+
+def resolve_owner_dispatch_provider(
+    *,
+    assignee: str = "",
+    preferred_provider: str | None = None,
+    title: str = "",
+    objective: str | None = None,
+    payload: dict[str, Any] | None = None,
+) -> str:
+    """ChatGPT/PWA/WhatsApp: «mándalo a Muse/Meta/Antigravity» gana sobre el assignee genérico."""
+    intent = ""
+    if isinstance(payload, dict):
+        intent = str(payload.get("intent") or payload.get("owner_nl") or "")
+    blob = " ".join(str(x or "") for x in (assignee, preferred_provider, title, objective, intent))
+    inferred = infer_programming_provider(blob, default="")
+    named = normalize_provider(preferred_provider or assignee)
+    if inferred and (_DISPATCH_RE.search(blob) or named in _GENERIC_CREATE_ASSIGNEES):
+        return inferred
+    return named or inferred or str(assignee or "").strip().lower()
 
 
 def _load_env_extra() -> None:

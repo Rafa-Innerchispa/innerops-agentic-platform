@@ -11,6 +11,8 @@ _PROVIDER_AWAITING: dict[str, str] = {
     "codex": "awaiting_codex_claim",
     "antigravity": "awaiting_antigravity_claim",
     "gemini": "awaiting_gemini_claim",
+    "chatgpt": "awaiting_chatgpt_claim",
+    "meta": "awaiting_meta_claim",
 }
 
 _INTERNAL_ASSIGNEES: frozenset[str] = frozenset(

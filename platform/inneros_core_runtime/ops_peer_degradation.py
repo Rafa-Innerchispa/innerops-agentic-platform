@@ -229,6 +229,7 @@ def reconcile_amd_tasks_to_intel(*, limit: int = 40) -> dict[str, Any]:
         "awaiting_codex_claim",
         "awaiting_antigravity_claim",
         "awaiting_gemini_claim",
+        "awaiting_meta_claim",
         "awaiting_owner_auth",
         "awaiting_owner_authorization",
         "claimed",

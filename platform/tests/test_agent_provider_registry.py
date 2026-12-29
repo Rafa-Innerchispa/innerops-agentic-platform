@@ -25,6 +25,50 @@ def test_normalize_provider_aliases():
     assert apr.normalize_provider("cursor") == "cursor"
     assert apr.normalize_provider("meta-ai") == "meta"
     assert apr.normalize_provider("meta-ai-studio") == "meta"
+    assert apr.normalize_provider("muse") == "meta"
+    assert apr.normalize_provider("muse-code") == "meta"
+
+
+def test_chatgpt_mandalo_a_muse_overrides_generic_assignee():
+    assert (
+        apr.resolve_owner_dispatch_provider(
+            assignee="chatgpt",
+            title="Mándalo a Muse: prueba de coordinación InnerOS",
+            objective="Deja evidencia sin deploy",
+        )
+        == "meta"
+    )
+    assert (
+        apr.resolve_owner_dispatch_provider(
+            assignee="chatgpt",
+            title="Manda esta tarea a Antigravity y revisa el plano 18",
+        )
+        == "antigravity"
+    )
+    assert (
+        apr.resolve_owner_dispatch_provider(
+            assignee="muse",
+            title="Revisa el binding",
+        )
+        == "meta"
+    )
+
+
+def test_infer_programming_provider_owner_language():
+    assert apr.infer_programming_provider("mándale a Muse que arregle el video") == "meta"
+    assert apr.infer_programming_provider("Mándalo a Meta: revisa CI") == "meta"
+    assert apr.infer_programming_provider("mándale a Codex el ERP") == "codex"
+    assert apr.infer_programming_provider("Antigravity, revisa el plano") == "antigravity"
+    assert apr.infer_programming_provider("revisa metadata del clip") == "antigravity"
+
+
+def test_muse_create_defaults_to_meta_interactive():
+    lane, prov, do_not = apr.apply_create_ops_defaults(
+        "muse", execution_lane=None, preferred_provider=None, do_not_auto_dispatch=None
+    )
+    assert prov == "meta"
+    assert lane == "meta_interactive"
+    assert do_not is True
 
 
 def test_meta_is_interactive_with_claim_tools():

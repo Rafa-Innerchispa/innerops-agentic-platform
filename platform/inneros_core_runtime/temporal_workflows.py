@@ -327,13 +327,14 @@ class OpsTaskWorkflow:
                 "codex_claim_required",
                 "interactive_handoff_pending",
             }
-            handoff_errors |= {f"{p}_claim_required" for p in ("antigravity", "gemini", "chatgpt")}
+            handoff_errors |= {f"{p}_claim_required" for p in ("antigravity", "gemini", "chatgpt", "meta")}
             handoff_statuses = {
                 "awaiting_cursor_claim",
                 "awaiting_codex_claim",
                 "awaiting_antigravity_claim",
                 "awaiting_gemini_claim",
                 "awaiting_chatgpt_claim",
+                "awaiting_meta_claim",
                 "awaiting_ide_claim",
                 "waiting_for_binding",
                 "claimed",

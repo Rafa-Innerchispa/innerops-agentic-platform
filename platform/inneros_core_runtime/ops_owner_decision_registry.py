@@ -49,6 +49,7 @@ _AWAITING_AUTH = frozenset(
         "awaiting_antigravity_claim",
         "awaiting_gemini_claim",
         "awaiting_chatgpt_claim",
+        "awaiting_meta_claim",
         "awaiting_ide_claim",
         "queued",
     }

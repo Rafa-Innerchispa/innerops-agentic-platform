@@ -536,6 +536,7 @@ _AWAITING_CLAIM_STATUSES = frozenset(
         "awaiting_antigravity_claim",
         "awaiting_gemini_claim",
         "awaiting_chatgpt_claim",
+        "awaiting_meta_claim",
         "awaiting_ide_claim",
     }
 )
@@ -581,6 +582,10 @@ def notify_cursor_awaiting_claim(task: dict[str, Any], *, previous_status: str |
         hint = f"MCP gemini_owner_order correlación {corr}" if corr else "gemini_owner_order"
         title = "Gemini OPS en espera"
         extra = "Owner: autoriza vía Telegram o Alexa (gasta créditos Gemini al ejecutar)."
+    elif provider == "meta" or status == "awaiting_meta_claim":
+        hint = f"MCP meta_owner_order correlación {corr}" if corr else "meta_owner_order"
+        title = "Meta/Muse OPS en espera"
+        extra = "Owner: autoriza vía Telegram o Alexa (gasta la suscripción Meta/Muse al ejecutar)."
     else:
         hint = f"procede cursor {corr}" if corr else "procede cursor"
         title = "Cursor OPS en espera"

@@ -11,7 +11,7 @@ def _interactive_ide_providers() -> frozenset[str]:
 
 
 # Compat: usar agent_provider_registry.interactive_providers() en runtime
-INTERACTIVE_IDE_PROVIDERS = frozenset({"cursor", "codex", "antigravity", "gemini", "chatgpt"})
+INTERACTIVE_IDE_PROVIDERS = frozenset({"cursor", "codex", "antigravity", "gemini", "chatgpt", "meta"})
 
 
 def _ide_providers() -> frozenset[str]:
@@ -72,9 +72,9 @@ _DISPATCH_KEYS = (
 
 
 def normalize_provider(value: str | None) -> str:
-    raw = str(value or "").strip().lower().replace("_", "-")
-    aliases = {"anti-gravity": "antigravity", "google-antigravity": "antigravity", "codex-cli": "codex"}
-    return aliases.get(raw, raw)
+    from inneros_core_runtime import agent_provider_registry as apr
+
+    return apr.normalize_provider(value)
 
 
 def merge_task_dispatch_fields(task: dict[str, Any]) -> dict[str, Any]:

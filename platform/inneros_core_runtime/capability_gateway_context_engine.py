@@ -86,7 +86,7 @@ def register_context_engine_capabilities() -> int:
                     "Release current claim_token (fenced) and queue same ops for another provider. "
                     "Requires valid from_provider claim_token."
                 ),
-                keywords=["handoff", "claim_token", "cursor", "codex", "antigravity", "executor"],
+                    keywords=["handoff", "claim_token", "cursor", "codex", "antigravity", "meta", "muse", "executor"],
                 mode="mutation",
                 risk_class="medium",
                 properties={

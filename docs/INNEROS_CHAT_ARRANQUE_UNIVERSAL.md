@@ -23,7 +23,7 @@ Los LLM **no guardan** tu prompt entre chats. Lo persistente es **otra capa**:
 ```text
 InnerOS — arranque universal
 1) MCP Small: get_coordination_live() y lee universal_memory.
-2) Si hay ops_<id>: inneros_resume_ops_task(task_id=..., agent_id=<cursor|codex|antigravity|chatgpt>).
+2) Si hay ops_<id>: inneros_resume_ops_task(task_id=..., agent_id=<cursor|codex|antigravity|chatgpt|meta>).
    Si no: agent_context_bootstrap(agent_id=..., task_id o project_id si lo tengo).
 3) Detalle memoria: capability inneros.universal_memory.snapshot.v1 (solo lectura).
 4) Trabajo: misma ops_ y worktree; checkpoint al cerrar cada fase (agent_context_checkpoint).
