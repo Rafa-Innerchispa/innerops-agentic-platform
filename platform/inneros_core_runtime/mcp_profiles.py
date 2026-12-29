@@ -7,7 +7,7 @@ from typing import Any
 from inneros_core_runtime.capability_registry import catalog_fingerprint, log_routing_trace
 from inneros_core_runtime.mcp_catalog import tool_catalog
 
-PROFILES_VERSION = "1.4.18"
+PROFILES_VERSION = "1.4.19"
 
 # Toolsets pequeños — no reemplazan tools/list global
 PROFILES: dict[str, dict[str, Any]] = {
@@ -49,7 +49,7 @@ PROFILES: dict[str, dict[str, Any]] = {
     "ide_ops": {
         "label": "IDE externos",
         "model_minimum": "medium",
-        "max_tools": 32,
+        "max_tools": 44,
         "tools": [
             "mcp_version",
             "diagnose_mcp_session",
@@ -87,6 +87,10 @@ PROFILES: dict[str, dict[str, Any]] = {
             "gemini_claim_ops_task",
             "gemini_complete_ops_task",
             "gemini_owner_order",
+            "meta_list_claimable_ops_tasks",
+            "meta_claim_ops_task",
+            "meta_complete_ops_task",
+            "meta_owner_order",
         ],
     },
 

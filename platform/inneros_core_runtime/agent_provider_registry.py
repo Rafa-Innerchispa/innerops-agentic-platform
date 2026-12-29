@@ -29,6 +29,8 @@ def normalize_provider(value: str | None) -> str:
         "anti-gravity": "antigravity",
         "google-antigravity": "antigravity",
         "codex-cli": "codex",
+        "meta-ai": "meta",
+        "meta-ai-studio": "meta",
     }
     return aliases.get(raw, raw)
 

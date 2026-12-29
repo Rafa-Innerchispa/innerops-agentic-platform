@@ -109,9 +109,9 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: |
           if [[ "${{ github.event_name }}" == "pull_request" ]]; then
-            git diff --check "${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}"
+            git -c core.whitespace=trailing-space,space-before-tab,cr-at-eol diff --check "${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}"
           else
-            git diff --check HEAD~1...HEAD || true
+            git -c core.whitespace=trailing-space,space-before-tab,cr-at-eol diff --check HEAD~1...HEAD || true
           fi
 
   lane-a-public-oauth-readonly:

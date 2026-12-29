@@ -298,6 +298,10 @@ ALL_MCP_TOOL_NAMES = [
     "gemini_complete_ops_task",
     "gemini_list_claimable_ops_tasks",
     "gemini_owner_order",
+    "meta_claim_ops_task",
+    "meta_complete_ops_task",
+    "meta_list_claimable_ops_tasks",
+    "meta_owner_order",
     "codex_continuity_checkpoint",
     "dev_swarm_scheduler_status",
     "dev_swarm_scheduler_start",
@@ -5591,6 +5595,9 @@ _CONTEXT_ENGINE_TOOL_NAMES = [
     "register_project_branch",
     "upsert_project_dossier",
     "ide_agent_fabric_status",
+    "ops_submit_review_verdict",
+    "ops_authorize_review_continue",
+    "ops_run_independent_review",
 ]
 
 for _ctx_tool in _CONTEXT_ENGINE_TOOL_NAMES:

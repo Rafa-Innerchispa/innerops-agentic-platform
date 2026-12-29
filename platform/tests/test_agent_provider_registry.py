@@ -23,3 +23,15 @@ def test_normalize_provider_aliases():
     assert apr.normalize_provider("Codex-CLI") == "codex"
     assert apr.normalize_provider("anti_gravity") == "antigravity"
     assert apr.normalize_provider("cursor") == "cursor"
+    assert apr.normalize_provider("meta-ai") == "meta"
+    assert apr.normalize_provider("meta-ai-studio") == "meta"
+
+
+def test_meta_is_interactive_with_claim_tools():
+    assert "meta" in apr.interactive_providers()
+    spec = apr.provider_spec("meta")
+    assert spec is not None
+    assert spec["default_lane"] == "meta_interactive"
+    assert spec["claim_tool"] == "meta_claim_ops_task"
+    assert spec["complete_tool"] == "meta_complete_ops_task"
+    assert spec["do_not_auto_dispatch_default"] is True

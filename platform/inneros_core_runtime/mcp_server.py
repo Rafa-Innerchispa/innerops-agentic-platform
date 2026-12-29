@@ -639,6 +639,7 @@ def _interactive_ops_mcp(provider: str):
 
 _ag_list, _ag_claim, _ag_complete, _ag_owner = _interactive_ops_mcp("antigravity")
 _gem_list, _gem_claim, _gem_complete, _gem_owner = _interactive_ops_mcp("gemini")
+_meta_list, _meta_claim, _meta_complete, _meta_owner = _interactive_ops_mcp("meta")
 
 
 @mcp.tool
@@ -781,6 +782,60 @@ def gemini_owner_order(
     owner_actor: str = "RAFAEL",
 ) -> dict[str, Any]:
     return _gem_owner(correlation_id=correlation_id, task_id=task_id, owner_approved=owner_approved, owner_actor=owner_actor)
+
+
+@mcp.tool
+def meta_list_claimable_ops_tasks(limit: int = 10, correlation_id: str = "") -> dict[str, Any]:
+    """Ops tasks en espera de claim Meta AI Studio / CLI (META_OPS_PINNED_MODEL)."""
+    return _meta_list(limit=limit, correlation_id=correlation_id)
+
+
+@mcp.tool
+def meta_claim_ops_task(
+    task_id: str = "",
+    correlation_id: str = "",
+    owner_approved: bool = False,
+    owner_actor: str = "RAFAEL",
+) -> dict[str, Any]:
+    return _meta_claim(
+        task_id=task_id,
+        correlation_id=correlation_id,
+        owner_approved=owner_approved,
+        owner_actor=owner_actor,
+    )
+
+
+@mcp.tool
+def meta_complete_ops_task(
+    task_id: str,
+    claim_token: str,
+    status: str = "completed",
+    commit_sha: str = "",
+    evidence_json: str = "",
+) -> dict[str, Any]:
+    return _meta_complete(
+        task_id=task_id,
+        claim_token=claim_token,
+        status=status,
+        commit_sha=commit_sha,
+        evidence_json=evidence_json,
+    )
+
+
+@mcp.tool
+def meta_owner_order(
+    correlation_id: str = "",
+    task_id: str = "",
+    owner_approved: bool = True,
+    owner_actor: str = "RAFAEL",
+) -> dict[str, Any]:
+    """Una sola orden owner: autoriza + claim Meta (modelo fijado META_OPS_PINNED_MODEL)."""
+    return _meta_owner(
+        correlation_id=correlation_id,
+        task_id=task_id,
+        owner_approved=owner_approved,
+        owner_actor=owner_actor,
+    )
 
 
 @mcp.tool

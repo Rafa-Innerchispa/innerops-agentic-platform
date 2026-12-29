@@ -1351,16 +1351,19 @@ def run_local_model(
             provider_id = "local-intel-4"
             backend = "ollama"
 
-    # Si el AMD está en modo video (gpu_switch), el 30B no existe y el
-    # failover reactivo costaría un timeout por petición. Se redirige antes de
-    # intentar: el relevo Intel responde en ~0.3 s y el agente ni se entera.
+    # Video on AMD: the 30B is gone on purpose — preempt to Intel 7B.
+    # vLLM merely unreachable: keep the existing failover (Intel Ollama, then
+    # AMD local Ollama). Treating "down" as "video" skipped _intel_ollama_fallback
+    # and broke the canonical fail-closed tests.
     capacity = classification.get("capacity") or gpu_capacity_state()
-    if (
-        backend == "vllm"
-        and provider_id == "local-amd-5"
-        and capacity.get("preferred_node") == "intel"
-        and capacity.get("intel_relief_available")
-    ):
+    prefer_intel_relief = (
+        capacity.get("preferred_node") == "intel"
+        and bool(capacity.get("intel_relief_available"))
+    )
+    amd_video_reserved = str(capacity.get("amd_mode") or "").lower() == "video" or "video" in str(
+        capacity.get("reason") or ""
+    )
+    if backend == "vllm" and provider_id == "local-amd-5" and prefer_intel_relief:
         if fail_closed_node_routing and node_hint in {"amd", "local-amd-5"}:
             return {
                 "ok": False,
@@ -1374,11 +1377,12 @@ def run_local_model(
                 "selected_model": selected,
                 "capacity": capacity,
             }
-        provider_id = "local-intel-4"
-        backend = "ollama"
-        if not _sel or ":" not in _sel:
-            selected = capacity.get("intel_relief_model") or _pick_installed_ollama_model(OLLAMA_URL) or selected
-        classification["capacity_redirect"] = "amd_busy_using_intel_relief"
+        if amd_video_reserved:
+            provider_id = "local-intel-4"
+            backend = "ollama"
+            if not _sel or ":" not in _sel:
+                selected = capacity.get("intel_relief_model") or _pick_installed_ollama_model(OLLAMA_URL) or selected
+            classification["capacity_redirect"] = "amd_busy_using_intel_relief"
 
     ollama_url = _ollama_url_for_provider(provider_id)
     vllm_url = _vllm_url_for_provider(provider_id)
