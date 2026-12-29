@@ -167,7 +167,11 @@ class TemporalBoundedExecutorTests(unittest.TestCase):
             self.assertTrue(result["ok"], result)
             verified = runner.call_args.kwargs["command"]
             self.assertIn(rel, verified)
-            self.assertIn("platform/tests/test_temporal_bounded_executor.py", verified)
+            # Objective tests skip the Temporal bridge self-test pin.
+            self.assertNotIn(
+                "platform/tests/test_temporal_bounded_executor.py",
+                verified,
+            )
 
     def test_run_bounded_executor_materializes_model_json_before_verify(self) -> None:
         envelope = {

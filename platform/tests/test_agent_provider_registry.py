@@ -17,3 +17,9 @@ def test_register_new_agent_z():
     lane, prov, do_not = apr.apply_create_ops_defaults("agente_z", execution_lane=None, preferred_provider=None, do_not_auto_dispatch=None)
     assert prov == "agente_z"
     assert do_not is True
+
+
+def test_normalize_provider_aliases():
+    assert apr.normalize_provider("Codex-CLI") == "codex"
+    assert apr.normalize_provider("anti_gravity") == "antigravity"
+    assert apr.normalize_provider("cursor") == "cursor"

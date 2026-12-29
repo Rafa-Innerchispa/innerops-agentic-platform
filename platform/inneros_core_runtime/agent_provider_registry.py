@@ -22,6 +22,17 @@ def _slug(name: str) -> str:
     return re.sub(r"[^a-z0-9_-]+", "_", (name or "").strip().lower()).strip("_")
 
 
+def normalize_provider(value: str | None) -> str:
+    """Canonical IDE/internal provider key (hyphens, known aliases)."""
+    raw = str(value or "").strip().lower().replace("_", "-")
+    aliases = {
+        "anti-gravity": "antigravity",
+        "google-antigravity": "antigravity",
+        "codex-cli": "codex",
+    }
+    return aliases.get(raw, raw)
+
+
 def _load_env_extra() -> None:
     extra = os.getenv("INTERACTIVE_IDE_PROVIDERS_EXTRA", "")
     for raw in extra.split(","):
