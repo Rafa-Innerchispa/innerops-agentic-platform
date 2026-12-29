@@ -9,6 +9,7 @@ from typing import Any
 from raphiia_openai.video_pipeline import tts as video_tts
 
 PIPER_VOICES_DIR = Path(os.getenv("PIPER_VOICES_DIR", "/home/rlopez/data/piper/voices"))
+VOICE_CATALOG_FILE = Path(os.getenv("STUDIO_VOICE_CATALOG_FILE", "/home/rlopez/data/ralfia/voice_models/creatorcore_voices.json"))
 
 
 def list_voices() -> list[dict[str, str]]:
@@ -61,6 +62,22 @@ def list_voices() -> list[dict[str, str]]:
                 "natural": "medium",
             }
         )
+
+    # Qwen3 VoiceDesign y demás voces del catálogo CreatorCore (seleccionables por MCP)
+    try:
+        import json as _json
+        _cat = _json.loads(VOICE_CATALOG_FILE.read_text(encoding="utf-8"))
+        for _v in _cat.get("voices") or []:
+            if isinstance(_v, dict) and _v.get("id"):
+                voices.append({
+                    "id": _v["id"], "label": _v.get("label") or _v["id"],
+                    "provider": _v.get("engine") or "qwen3_voice_design",
+                    "language": _v.get("language") or "es",
+                    "accent": _v.get("accent") or "", "gender": _v.get("gender") or "",
+                    "natural": "true",
+                })
+    except Exception:
+        pass
 
     health = video_tts.tts_health()
     if health.get("espeak_fallback"):

@@ -247,6 +247,7 @@ def create_production(payload: dict[str, Any]) -> dict[str, Any]:
         "voice_id": payload.get("voice_id") or "kokoro:em_alex",
         "voice_speed": float(payload.get("voice_speed") or 1.05),
         "pause_ms": int(payload.get("pause_ms") or 180),
+        "paragraph_pause_ms": int(payload.get("paragraph_pause_ms") or 800),
         "aspect": payload.get("aspect") or "16:9",
         "resolution": payload.get("resolution") or {"width": 1280, "height": 704},
         "fps": int(payload.get("fps") or 24),
@@ -259,6 +260,7 @@ def create_production(payload: dict[str, Any]) -> dict[str, Any]:
         "reuse_clip_job": payload.get("reuse_clip_job") or "1c0a3cba1876bf62560eb370",
         "reuse_clip_artifact": payload.get("reuse_clip_artifact") or "art_9c30e10c6b314dc8",
         "music_asset": payload.get("music_asset") or "asset_id:asset_aca0c7378737dae3",
+        "outro_asset_id": payload.get("outro_asset_id"),
         "logo": payload.get("logo") if isinstance(payload.get("logo"), dict) else {"enabled": True, "asset": "innerchispa_logo_badge.png", "position": "top-right", "width": 132, "opacity": 0.92, "margin": 34},
         "max_inference_budget": payload.get("max_inference_budget", 0),
         "local_models_only": bool(payload.get("local_models_only", True)),
@@ -484,6 +486,7 @@ def _run_stage_narration(p: dict[str, Any]) -> None:
         "title": f"{p['title']} · narración", "text": plan.get("narration_text") or "",
         "voice_id": p["config"]["voice_id"], "language": p["config"].get("language", "es"),
         "speed": float(p["config"].get("voice_speed") or 1.05), "pause_ms": int(p["config"].get("pause_ms") or 180),
+        "paragraph_pause_ms": int(p["config"].get("paragraph_pause_ms") or 800),
         "project_id": p["config"].get("project_id") or None,
     }
     r = _studio("POST", "/api/video/narration/jobs", body, timeout=30)
@@ -705,8 +708,11 @@ def _run_stage_assembly(p: dict[str, Any]) -> None:
     transition = plan.get("transition") or "fade"
     tsec = float(plan.get("transition_sec") or 0.45)
     narration_dur = float(narration.get("duration_sec") or 0)
-    planned_clips = len(plan.get("clips") or [])
-    clip_total = sum(float(s.get("seconds") or 5.04) for s in (plan.get("shots") or []))
+    clips_for_edit = list(plan.get("clips") or [])
+    if p["config"].get("outro_asset_id"):
+        clips_for_edit.append(f"asset_id:{p['config']['outro_asset_id']}")
+    planned_clips = len(clips_for_edit)
+    clip_total = sum(float(s.get("seconds") or 5.04) for s in (plan.get("shots") or [])) + (8.0 if p["config"].get("outro_asset_id") else 0.0)
     # xfade/fade overlaps shorten the timeline by transition_sec per join.
     # With 72 clips and 0.45 s fades the video would be ~331 s while the
     # narration is ~359 s, truncating the voice-over and final subtitles.
@@ -719,7 +725,7 @@ def _run_stage_assembly(p: dict[str, Any]) -> None:
             _event(p["id"], "assembly_transition_adjusted", stage="ASSEMBLY", data={"from": plan.get("transition"), "to": "cut", "projected_sec": round(projected, 2), "narration_sec": round(narration_dur, 2)})
     body = {
         "title": f"{p['title']} · {plan.get('scope')}",
-        "clips": plan.get("clips") or [],
+        "clips": clips_for_edit,
         "transition": transition,
         "transition_sec": tsec,
         "audio": f"job:{narration.get('job_id')}" if narration.get("job_id") else None,
