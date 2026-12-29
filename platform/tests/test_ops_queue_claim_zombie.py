@@ -23,7 +23,7 @@ def _cursor_ide_in_progress(**over):
         "status": "in_progress",
         "assignee": "cursor",
         "claimed_by": "cursor",
-        "claim_token": "ce2ed09b153abcf6",
+        "claim_token": "test-claim-token",
         "lease_until": _future(),
         "execution_lane": "cursor_interactive",
         "runner": "cursor_interactive",
