@@ -126,14 +126,12 @@ def pinned_model(provider: str, task: dict[str, Any] | None = None) -> str:
 
 
 def _validate_pinned_model(*, provider: str, task: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    from inneros_core_runtime import ops_model_pin as omp
+
     expected = pinned_model(provider, task)
     if not expected:
         return {"ok": False, "error": f"{provider}_pinned_model_unset"}
-    for field in ("preferred_model", "effective_model"):
-        val = str((task or {}).get(field) or "").strip()
-        if val and val != expected:
-            return {"ok": False, "error": "model_not_pinned", "expected": expected, "got": val}
-    return None
+    return omp.validate_pinned_model_fields(expected=expected, task=task)
 
 
 def _agent_result(provider: str, evidence: dict[str, Any], *, status: str) -> dict[str, Any]:
@@ -463,7 +461,16 @@ def claim_ops_task(
                 "runner": f"{prov}_interactive",
                 "updated_at": now,
             },
-            "$unset": {"consecutive_claim_failures": "", "claim_backoff_until": ""},
+            "$unset": {
+                "consecutive_claim_failures": "",
+                "claim_backoff_until": "",
+                "claim_error": "",
+                "claim_error_detail": "",
+                "lifecycle_repair": "",
+                "remediation_due_at": "",
+                "remediation_reason": "",
+                "headless_execution_finished_at": "",
+            },
             "$inc": {"revision": 1},
         },
         return_document=True,
@@ -513,8 +520,8 @@ def claim_ops_task(
         )
     from inneros_core_runtime import durable_coordination_spine
 
-    handoff = durable_coordination_spine.signal_task_workflow(
-        tid,
+    handoff = durable_coordination_spine.ensure_task_workflow_then_signal(
+        {**claimed, "task_id": tid, "worktree": worktree_path},
         "cursor_claim_handoff",
         {
             "claim_token": token,
@@ -524,6 +531,7 @@ def claim_ops_task(
             "effective_model": pin,
             "worktree": worktree_path,
         },
+        workflow_id=str(claimed.get("workflow_id") or ""),
     )
     try:
         oes.refresh_current_execution_state(

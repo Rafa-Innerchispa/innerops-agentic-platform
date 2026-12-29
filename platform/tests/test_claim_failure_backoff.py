@@ -80,7 +80,8 @@ def test_backoff_helper_blocks_future_allows_past_and_garbage():
 def test_backoff_reports_retry_after_seconds():
     blocked = cor.claim_backoff_blocked({"claim_backoff_until": _future_iso(600)})
     assert blocked is not None
-    assert 0 < blocked["retry_after_seconds"] <= 600
+    # claim_backoff_blocked ceils remaining seconds (int(remaining) + 1).
+    assert 0 < blocked["retry_after_seconds"] <= 601
 
 
 def test_interactive_claim_denied_during_backoff_without_cas():

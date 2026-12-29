@@ -88,6 +88,11 @@ def has_active_valid_claim(task: dict[str, Any], *, grace_seconds: int = 30) -> 
 def external_repair_may_auto_claim(task: dict[str, Any]) -> tuple[bool, str]:
     if task.get("do_not_auto_dispatch") is True:
         return False, "do_not_auto_dispatch"
+    from inneros_core_runtime.ops_canary_fence import should_fence_synthetic_canary
+
+    fence, fence_reason = should_fence_synthetic_canary(task)
+    if fence:
+        return False, fence_reason
     if requires_manual_interactive_lane(task):
         return False, "manual_interactive_lane"
     return True, "ok"
@@ -109,6 +114,20 @@ def recover_orphan_interactive_ops_tasks(*, limit: int = 20) -> dict[str, Any]:
         if len(recovered) >= limit:
             break
         if not requires_manual_interactive_lane(task):
+            continue
+        from inneros_core_runtime.ops_canary_fence import fence_synthetic_canary, should_fence_synthetic_canary
+
+        if should_fence_synthetic_canary(task)[0]:
+            fenced = fence_synthetic_canary(task, db=db)
+            if fenced.get("fenced"):
+                recovered.append(
+                    {
+                        "task_id": str(task.get("task_id") or ""),
+                        "status": "superseded",
+                        "fenced": True,
+                        "reason": fenced.get("reason"),
+                    }
+                )
             continue
         if has_active_valid_claim(task):
             continue
@@ -177,6 +196,20 @@ def recover_expired_lease_interactive_ops_tasks(
         if len(recovered) >= limit:
             break
         if not requires_manual_interactive_lane(task):
+            continue
+        from inneros_core_runtime.ops_canary_fence import fence_synthetic_canary, should_fence_synthetic_canary
+
+        if should_fence_synthetic_canary(task)[0]:
+            fenced = fence_synthetic_canary(task, db=db)
+            if fenced.get("fenced"):
+                recovered.append(
+                    {
+                        "task_id": str(task.get("task_id") or ""),
+                        "status": "superseded",
+                        "fenced": True,
+                        "reason": fenced.get("reason"),
+                    }
+                )
             continue
         if task.get("execution_stop"):
             continue

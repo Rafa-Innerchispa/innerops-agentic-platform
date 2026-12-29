@@ -104,6 +104,62 @@ def test_home_runtime_no_repo_binding():
         "assignee": "antigravity",
     }
     task = ota.normalize_ops_admission(task)
+    assert task.get("admission_normalized") == "home_runtime_ops_no_repo"
+    assert task["execution_lane"] == "capability_runtime"
     out = ocbv.validate_ops_binding(task)
     assert out["ok"] is True
     assert ocbv.requires_worktree_binding(task) is False
+
+
+def test_repair_stale_binding_persists_when_repo_now_present():
+    task = {
+        "task_id": "ops_bc3da7f6642e",
+        "status": "awaiting_codex_claim",
+        "assignee": "codex",
+        "preferred_provider": "codex",
+        "task_class": "coding",
+        "repo": "Rafa-Innerchispa/innerops-agentic-platform",
+        "binding_blockers": [{"code": "missing_repo_binding"}],
+        "payload": {
+            "binding_validation": {
+                "ok": False,
+                "executable": False,
+                "blockers": [{"code": "missing_repo_binding"}],
+            }
+        },
+    }
+    coll = mock.MagicMock()
+    coll.find.return_value.limit.return_value = [task]
+    db = mock.MagicMock()
+    db.__getitem__.return_value = coll
+    out = ocbv.repair_stale_binding_validations(db=db)
+    assert out["ok"] is True
+    assert out["repaired"] == ["ops_bc3da7f6642e"]
+    coll.update_one.assert_called_once()
+    filt, proj = coll.update_one.call_args[0]
+    assert filt == {"task_id": "ops_bc3da7f6642e"}
+    assert proj["$unset"]["binding_blockers"] == ""
+    assert proj["$set"]["payload.binding_validation"]["ok"] is True
+
+
+def test_repair_stale_binding_skips_when_still_missing_repo():
+    task = {
+        "task_id": "ops_still_missing",
+        "status": "awaiting_codex_claim",
+        "task_class": "coding",
+        "binding_blockers": [{"code": "missing_repo_binding"}],
+        "payload": {
+            "binding_validation": {
+                "ok": False,
+                "executable": False,
+                "blockers": [{"code": "missing_repo_binding"}],
+            }
+        },
+    }
+    coll = mock.MagicMock()
+    coll.find.return_value.limit.return_value = [task]
+    db = mock.MagicMock()
+    db.__getitem__.return_value = coll
+    out = ocbv.repair_stale_binding_validations(db=db)
+    assert out["repaired"] == []
+    coll.update_one.assert_not_called()

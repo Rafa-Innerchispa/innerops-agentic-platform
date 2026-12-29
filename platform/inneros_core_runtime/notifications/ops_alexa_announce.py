@@ -94,7 +94,28 @@ def speech_english() -> bool:
 def lifecycle_events_for_alexa() -> frozenset[str]:
     raw = os.getenv(
         "INNEROS_ALEXA_LIFECYCLE_EVENTS",
-        "auth_request,authorized,owner_authorized,completed,failed,failed_pipeline",
+        ",".join(
+            (
+                "auth_request",
+                "authorized",
+                "owner_authorized",
+                "authorized_pending_claim",
+                "claimed",
+                "in_progress",
+                "running",
+                "verification",
+                "completed",
+                "failed",
+                "failed_pipeline",
+                "blocked",
+                "blocked_owner_action",
+                "stalled",
+                "cancelled",
+                "awaiting_cursor_claim",
+                "awaiting_codex_claim",
+                "awaiting_antigravity_claim",
+            )
+        ),
     )
     return frozenset(x.strip().lower() for x in raw.split(",") if x.strip())
 
@@ -113,7 +134,7 @@ def mirror_lifecycle_to_alexa(
     """Hook desde ntfy lifecycle / owner push."""
     if not enabled():
         return {"ok": False, "skipped": "alexa_announce_off"}
-    if not should_announce_lifecycle_event(event):
+    if not force and not should_announce_lifecycle_event(event):
         return {"ok": False, "skipped": "alexa_event_muted", "event": event}
     return announce_ops_event(task, event=event, detail=detail, force=force)
 

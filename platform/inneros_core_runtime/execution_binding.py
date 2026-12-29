@@ -104,11 +104,15 @@ def _pinned_model(provider: str, env: dict[str, Any] | None = None) -> str:
     return ior.pinned_model(provider)
 
 
+# Claim starts as "claimed" then heartbeat/lease promote to in_progress.
+_INTERACTIVE_CLAIM_STATUSES = frozenset({"claimed", "in_progress", "running", "verification"})
+
+
 def _interactive_claim_active(env: dict[str, Any], provider: str) -> bool:
     if provider not in _ide_providers():
         return False
     status = str(env.get("status") or "").lower()
-    return status in {"claimed", "running", "verification"} and bool(str(env.get("claim_token") or "").strip())
+    return status in _INTERACTIVE_CLAIM_STATUSES and bool(str(env.get("claim_token") or "").strip())
 
 
 def _cursor_claim_active(env: dict[str, Any], provider: str) -> bool:
@@ -612,3 +616,54 @@ def owner_execution_summary(
         "requires_external_credit_authorization": external_auth,
         "blocked_internal_route": alert_kind == "internal_fix",
     }
+
+
+def overlay_live_binding(task: dict[str, Any]) -> dict[str, Any]:
+    """Recompute binding_validation on a copy so stale create-time blockers cannot linger."""
+    row = dict(task)
+    payload = dict(row.get("payload") or {})
+    try:
+        from inneros_core_runtime import ops_create_binding_validate as ocbv
+
+        val = ocbv.validate_ops_binding(row)
+    except Exception:
+        return row
+    blockers = list(val.get("blockers") or [])
+    payload["binding_validation"] = {
+        "ok": bool(val.get("ok")),
+        "executable": bool(val.get("executable")),
+        "blockers": blockers,
+    }
+    row["payload"] = payload
+    if val.get("ok"):
+        row.pop("binding_blockers", None)
+    else:
+        row["binding_blockers"] = blockers
+    return row
+
+
+def live_claim_projection_updates(task: dict[str, Any]) -> dict[str, Any]:
+    """Mongo $set/$unset so list/resume match an active IDE claim (not create-time preview)."""
+    preview = resolve_execution_binding(task)
+    summary = owner_execution_summary(task, preview)
+    overlaid = overlay_live_binding(task)
+    val = (overlaid.get("payload") or {}).get("binding_validation")
+    set_doc: dict[str, Any] = {
+        "execution_binding_preview": preview,
+        "owner_execution_summary": summary,
+    }
+    unset_doc: dict[str, Any] = {}
+    if isinstance(val, dict):
+        set_doc["payload.binding_validation"] = {
+            "ok": bool(val.get("ok")),
+            "executable": bool(val.get("executable")),
+            "blockers": list(val.get("blockers") or []),
+        }
+        if val.get("ok"):
+            unset_doc["binding_blockers"] = ""
+        else:
+            set_doc["binding_blockers"] = overlaid.get("binding_blockers") or val.get("blockers") or []
+    out: dict[str, Any] = {"$set": set_doc}
+    if unset_doc:
+        out["$unset"] = unset_doc
+    return out

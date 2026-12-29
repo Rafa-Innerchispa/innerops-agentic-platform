@@ -138,6 +138,14 @@ def reconcile_ops_lifecycle(*, limit: int = 20) -> dict[str, Any]:
             out["actions"].append({"task_id": tid, "action": "recover_stuck_in_progress"})
 
     from inneros_core_runtime import ops_headless_zombie_reconciler as ohz
+    from inneros_core_runtime import ops_temporal_executor_reconcile as oter
+
+    temporal_exec = oter.reconcile_temporal_executor_projection(limit=limit, dry_run=False)
+    if temporal_exec.get("actions"):
+        out["actions"].extend(
+            {"task_id": a.get("task_id"), "action": "temporal_executor_reconcile", **a}
+            for a in temporal_exec.get("actions") or []
+        )
 
     zombie = ohz.reconcile_headless_zombies(limit=limit, dry_run=False)
     if zombie.get("actions"):

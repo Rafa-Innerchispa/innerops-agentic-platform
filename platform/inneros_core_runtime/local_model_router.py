@@ -1069,22 +1069,58 @@ def gpu_capacity_state() -> dict[str, Any]:
             # al modelo por defecto en vez del 7B caliente del Intel.
             if not state.get("intel_relief_model"):
                 state["intel_relief_model"] = data.get("relief_model") or None
+            try:
+                age = (
+                    datetime.now(timezone.utc)
+                    - datetime.fromtimestamp(os.path.getmtime(path), tz=timezone.utc)
+                ).total_seconds()
+            except OSError:
+                age = 0.0
+            state["relief_state_age_seconds"] = round(age, 1)
+            stale_after = float(os.getenv("INNEROS_RELIEF_STATE_STALE_SECONDS", "900"))
+            state["relief_state_stale"] = age > stale_after
             break
         except Exception:
             continue
 
-    # El estado publicado puede estar viejo; la salud real manda.
+    # El estado publicado puede estar viejo; la salud real manda, salvo señal
+    # explícita del daemon de relevo (AMD en video u hint de enrutamiento).
     vllm_ok = bool(_http_ok(f"{VLLM_URL}/v1/models").get("ok"))
-    state["amd_30b_available"] = vllm_ok
     intel_ok = bool(_http_ok(f"{OLLAMA_URL}/api/tags").get("ok"))
-    state["intel_relief_available"] = intel_ok
+    amd_mode = str(state.get("amd_mode") or "unknown").lower()
+    if state.get("relief_state_stale") and vllm_ok:
+        # Archivo de relevo viejo no puede esconder un 30B que ya responde.
+        amd_mode = "chat"
+        state["amd_mode"] = "chat"
+        state["stale_override"] = "vllm_up"
+    amd_reserved_for_video = amd_mode == "video"
+    amd_serves_30b = vllm_ok and not amd_reserved_for_video
 
-    if vllm_ok:
+    from inneros_core_runtime.host_memory import intel_memory_pressure
+
+    pressure = intel_memory_pressure()
+    relief_already = bool(state.get("relief_active"))
+    under_pressure = bool(pressure.get("under_pressure"))
+    # 7B ya caliente: seguir sirviendo aunque haya swap. 7B frío + presión:
+    # backpressure, no precargar relevo encima de un Intel saturado.
+    intel_can_take_relief = bool(intel_ok) and (relief_already or not under_pressure)
+
+    state["amd_30b_available"] = amd_serves_30b
+    state["intel_relief_available"] = intel_can_take_relief
+    state["intel_memory_pressure"] = pressure
+
+    if amd_serves_30b:
         state["preferred_node"] = "amd"
         state["reason"] = "amd_30b_healthy"
-    elif intel_ok:
+    elif intel_can_take_relief:
         state["preferred_node"] = "intel"
-        state["reason"] = "amd_busy_or_down_using_intel"
+        if amd_reserved_for_video:
+            state["reason"] = "amd_video_reserved_using_intel_relief"
+        else:
+            state["reason"] = "amd_busy_or_down_using_intel"
+    elif intel_ok and pressure.get("under_pressure"):
+        state["preferred_node"] = "amd" if amd_serves_30b else None
+        state["reason"] = "intel_memory_pressure_backpressure"
     else:
         state["preferred_node"] = None
         state["reason"] = "sin_inferencia_local"
@@ -1279,6 +1315,7 @@ def run_local_model(
     temperature: float = 0.2,
     preferred_node: str | None = None,
     preferred_model: str | None = None,
+    fail_closed_node_routing: bool = False,
 ) -> dict[str, Any]:
     classification = classify_task_runtime(prompt, task_type=task_type)
     selected = model or preferred_model or classification["recommended_model"] or _pick_model(classification["task_type"])
@@ -1314,21 +1351,38 @@ def run_local_model(
             provider_id = "local-intel-4"
             backend = "ollama"
 
-    # Si el AMD está en modo video (gpu_switch), el 30B no existe y el
-    # failover reactivo costaría un timeout por petición. Se redirige antes de
-    # intentar: el relevo Intel responde en ~0.3 s y el agente ni se entera.
+    # Video on AMD: the 30B is gone on purpose — preempt to Intel 7B.
+    # vLLM merely unreachable: keep the existing failover (Intel Ollama, then
+    # AMD local Ollama). Treating "down" as "video" skipped _intel_ollama_fallback
+    # and broke the canonical fail-closed tests.
     capacity = classification.get("capacity") or gpu_capacity_state()
-    if (
-        backend == "vllm"
-        and provider_id == "local-amd-5"
-        and capacity.get("preferred_node") == "intel"
-        and capacity.get("intel_relief_available")
-    ):
-        provider_id = "local-intel-4"
-        backend = "ollama"
-        if not _sel or ":" not in _sel:
-            selected = capacity.get("intel_relief_model") or _pick_installed_ollama_model(OLLAMA_URL) or selected
-        classification["capacity_redirect"] = "amd_busy_using_intel_relief"
+    prefer_intel_relief = (
+        capacity.get("preferred_node") == "intel"
+        and bool(capacity.get("intel_relief_available"))
+    )
+    amd_video_reserved = str(capacity.get("amd_mode") or "").lower() == "video" or "video" in str(
+        capacity.get("reason") or ""
+    )
+    if backend == "vllm" and provider_id == "local-amd-5" and prefer_intel_relief:
+        if fail_closed_node_routing and node_hint in {"amd", "local-amd-5"}:
+            return {
+                "ok": False,
+                "error": "execution_node_mismatch_fail_closed",
+                "fallback_silent": False,
+                "fallback_reason": "amd_unavailable_fail_closed",
+                "selected_node": "amd",
+                "requested_node": node_hint,
+                "provider_id": provider_id,
+                "recommended_model": selected,
+                "selected_model": selected,
+                "capacity": capacity,
+            }
+        if amd_video_reserved:
+            provider_id = "local-intel-4"
+            backend = "ollama"
+            if not _sel or ":" not in _sel:
+                selected = capacity.get("intel_relief_model") or _pick_installed_ollama_model(OLLAMA_URL) or selected
+            classification["capacity_redirect"] = "amd_busy_using_intel_relief"
 
     ollama_url = _ollama_url_for_provider(provider_id)
     vllm_url = _vllm_url_for_provider(provider_id)

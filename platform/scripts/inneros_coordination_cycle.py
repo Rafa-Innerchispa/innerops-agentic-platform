@@ -96,6 +96,7 @@ def main() -> int:
         except Exception as exc:
             lane_reconcile = {"ok": False, "error": str(exc)[:200]}
     remediation_drain = _run_script("ops_remediation_drainer.py")
+    verification_fast_lane = _run_script("ops_verification_fast_lane_tick.py")
     report = {
         "ok": bool(hygiene.get("ok")),
         "hygiene_apply": apply,
@@ -111,6 +112,7 @@ def main() -> int:
         "provider_lane_reconcile": lane_reconcile,
         "peer_degradation": peer_degrade,
         "ops_remediation_drainer": remediation_drain,
+        "verification_fast_lane": verification_fast_lane,
     }
     out = Path(os.environ["INNEROS_CORE_ROOT"]) / "var" / "inneros_autopilot" / "last-coordination-cycle.json"
     out.parent.mkdir(parents=True, exist_ok=True)

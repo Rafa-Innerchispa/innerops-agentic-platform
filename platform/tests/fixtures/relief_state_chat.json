@@ -1,0 +1,6 @@
+{
+  "amd_mode": "chat",
+  "relief_active": true,
+  "relief_model": "qwen2.5-coder:7b",
+  "routing_hint": "usar_amd_30b"
+}

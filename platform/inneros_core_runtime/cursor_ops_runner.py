@@ -12,6 +12,7 @@ from raphiia_openai import mongo_store
 
 from inneros_core_runtime import cursor_execution_plane as cep
 from inneros_core_runtime import execution_binding as eb
+from inneros_core_runtime import ops_model_pin as omp
 from inneros_core_runtime.coordination_live import OPS_TASKS_COL, _publish_task_event, heartbeat_ops_task
 from inneros_core_runtime.ops_deploy_execution_pause import cursor_claimable_statuses
 
@@ -43,11 +44,10 @@ def _validate_pinned_model(*, task: dict[str, Any] | None = None) -> dict[str, A
     expected = CURSOR_PINNED_MODEL.strip()
     if not expected:
         return {"ok": False, "error": "CURSOR_OPS_PINNED_MODEL_unset"}
-    for field in ("preferred_model", "effective_model"):
-        val = str((task or {}).get(field) or "").strip()
-        if val and val != expected:
-            return {"ok": False, "error": "model_not_pinned", "expected": expected, "got": val}
-    return None
+    err = omp.validate_pinned_model_fields(expected=expected, task=task)
+    if err and err.get("error") == "pinned_model_unset":
+        err["error"] = "CURSOR_OPS_PINNED_MODEL_unset"
+    return err
 
 
 def _validate_completion_evidence(status: str, evidence: dict[str, Any] | None) -> str | None:
@@ -336,10 +336,18 @@ def renew_ops_lease(task_id: str, claim_token: str, *, lease_seconds: int | None
     sec = int(lease_seconds or LEASE_SECONDS)
     until = (datetime.now(timezone.utc) + timedelta(seconds=sec)).isoformat()
     now = _now()
-    db[OPS_TASKS_COL].update_one(
-        {"task_id": tid, "claim_token": tok},
-        {"$set": {"lease_until": until, "updated_at": now, "status": "in_progress"}, "$inc": {"revision": 1}},
-    )
+    live = {**task, "status": "in_progress", "lease_until": until}
+    proj = eb.live_claim_projection_updates(live)
+    set_doc = {
+        "lease_until": until,
+        "updated_at": now,
+        "status": "in_progress",
+        **proj.get("$set", {}),
+    }
+    upd: dict[str, Any] = {"$set": set_doc, "$inc": {"revision": 1}}
+    if proj.get("$unset"):
+        upd["$unset"] = proj["$unset"]
+    db[OPS_TASKS_COL].update_one({"task_id": tid, "claim_token": tok}, upd)
     heartbeat_ops_task(tid, actor="cursor", phase="lease_renewed", last_progress=f"lease extended {sec}s")
     return {"ok": True, "task_id": tid, "lease_until": until}
 
@@ -553,7 +561,16 @@ def claim_ops_task(
                 "owner_authorized_at": task.get("owner_authorized_at"),
                 "owner_authorized_by": task.get("owner_authorized_by"),
             },
-            "$unset": {"consecutive_claim_failures": "", "claim_backoff_until": ""},
+            "$unset": {
+                "consecutive_claim_failures": "",
+                "claim_backoff_until": "",
+                "claim_error": "",
+                "claim_error_detail": "",
+                "lifecycle_repair": "",
+                "remediation_due_at": "",
+                "remediation_reason": "",
+                "headless_execution_finished_at": "",
+            },
             "$inc": {"revision": 1},
         },
         return_document=True,
@@ -617,8 +634,8 @@ def claim_ops_task(
         "owner_approved": True,
         "owner_authorized_at": claimed.get("owner_authorized_at"),
     }
-    temporal_handoff = durable_coordination_spine.signal_task_workflow(
-        tid,
+    temporal_handoff = durable_coordination_spine.ensure_task_workflow_then_signal(
+        claimed,
         "cursor_claim_handoff",
         handoff_payload,
         workflow_id=str(claimed.get("workflow_id") or ""),
@@ -636,10 +653,24 @@ def claim_ops_task(
             "worktree": worktree_path,
         },
     )
-    db[OPS_TASKS_COL].update_one(
-        {"task_id": tid, "claim_token": token},
-        {"$set": {"status": "in_progress", "execution_started_at": now, "updated_at": now}, "$inc": {"revision": 1}},
-    )
+    live = {
+        **claimed,
+        "owner_approved": True,
+        "assignee": "cursor",
+        "status": "in_progress",
+        "claim_token": token,
+    }
+    proj = eb.live_claim_projection_updates(live)
+    set_doc = {
+        "status": "in_progress",
+        "execution_started_at": now,
+        "updated_at": now,
+        **proj.get("$set", {}),
+    }
+    upd: dict[str, Any] = {"$set": set_doc, "$inc": {"revision": 1}}
+    if proj.get("$unset"):
+        upd["$unset"] = proj["$unset"]
+    db[OPS_TASKS_COL].update_one({"task_id": tid, "claim_token": token}, upd)
     heartbeat_ops_task(
         tid,
         actor="cursor",
@@ -651,7 +682,7 @@ def claim_ops_task(
 
     requirements_checkpoint = otr.process_checkpoint_amendments(tid, actor="cursor")
 
-    binding = eb.resolve_execution_binding({**claimed, "owner_approved": True, "assignee": "cursor", "status": "in_progress"})
+    binding = eb.resolve_execution_binding(live)
     try:
         from inneros_core_runtime.memory import agent_messages as _am
 
@@ -771,8 +802,8 @@ def complete_ops_task(
         "at": now,
     }
     wf_id = str(task.get("workflow_id") or "")
-    temporal = durable_coordination_spine.signal_task_workflow(
-        tid,
+    temporal = durable_coordination_spine.ensure_task_workflow_then_signal(
+        task,
         "cursor_execution_complete",
         signal_payload,
         workflow_id=wf_id,

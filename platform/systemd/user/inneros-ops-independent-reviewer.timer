@@ -1,9 +1,9 @@
 [Unit]
-Description=InnerOS AG-62 independent OPS review every 10 minutes
+Description=InnerOS AG-62 independent OPS review (~90s)
 
 [Timer]
-OnBootSec=12min
-OnUnitActiveSec=10min
+OnBootSec=3min
+OnUnitActiveSec=90s
 Persistent=true
 
 [Install]

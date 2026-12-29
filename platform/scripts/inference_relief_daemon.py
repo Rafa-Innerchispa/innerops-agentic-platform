@@ -81,12 +81,10 @@ def _post(url: str, body: dict[str, Any], timeout: float = 120.0) -> dict[str, A
 # --------------------------------------------------------------------------
 
 def amd_gpu_mode() -> str:
-    """Modo real de la GPU del AMD, leído en el nodo (no del archivo local).
+    """Modo real de la GPU del AMD (vLLM vivo = chat; Comfy/:8188 = video).
 
-    Se pregunta por SSH en vez de leer un archivo compartido porque el archivo
-    puede estar viejo si el nodo reinició: lo que importa es si el 30B responde.
+    El JSON gpu-mode.json puede quedar desfasado; vLLM y Comfy mandan.
     """
-    # Camino rápido: si vLLM responde por el túnel, el AMD está en chat.
     for probe in (
         os.environ.get("AMD_VLLM_TUNNEL_URL", ""),
         "http://127.0.0.1:18000",
@@ -95,6 +93,19 @@ def amd_gpu_mode() -> str:
         if probe and (_get(f"{probe.rstrip('/')}/v1/models", timeout=3) or {}).get("data"):
             return "chat"
 
+    amd_video = False
+    try:
+        r = subprocess.run(
+            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6",
+             f"{AMD_USER}@{AMD_HOST}",
+             "curl -sS -m 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:8188/ 2>/dev/null || true"],
+            capture_output=True, text=True, timeout=12)
+        if (r.stdout or "").strip().startswith("200"):
+            amd_video = True
+    except Exception as exc:
+        log.debug("ssh amd comfy: %s", exc)
+
+    file_mode = ""
     try:
         r = subprocess.run(
             ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6",
@@ -102,9 +113,14 @@ def amd_gpu_mode() -> str:
              "cat /home/rlopez/data/ralfia/gpu-mode.json 2>/dev/null"],
             capture_output=True, text=True, timeout=25)
         if r.returncode == 0 and r.stdout.strip():
-            return str(json.loads(r.stdout).get("mode") or "unknown")
+            file_mode = str(json.loads(r.stdout).get("mode") or "").lower()
     except Exception as exc:
         log.debug("ssh amd: %s", exc)
+
+    if amd_video or file_mode == "video":
+        return "video"
+    if file_mode in {"chat", "idle"}:
+        return file_mode
     return "unreachable"
 
 
@@ -122,12 +138,84 @@ def intel_has_model(name: str) -> bool:
     return any((m.get("name") or "") == name for m in data.get("models", []))
 
 
+def park_intel_comfy_for_services() -> dict[str, Any]:
+    """Si AMD hace video, Intel no duplica Comfy: libera 3060 para MCP + 7B."""
+    try:
+        listed = subprocess.run(
+            ["pgrep", "-af", "comfyui-venv|ComfyUI/main.py|comfyui.*main.py"],
+            capture_output=True, text=True, timeout=5,
+        )
+        lines = [ln for ln in (listed.stdout or "").splitlines() if ln.strip()]
+        if not lines:
+            return {"ok": True, "stopped": 0}
+        subprocess.run(
+            ["pkill", "-f", "comfyui-venv|ComfyUI/main.py"],
+            capture_output=True, text=True, timeout=8,
+        )
+        time.sleep(2)
+        still = subprocess.run(
+            ["pgrep", "-af", "comfyui-venv|ComfyUI/main.py"],
+            capture_output=True, text=True, timeout=5,
+        )
+        leftover = [ln for ln in (still.stdout or "").splitlines() if ln.strip()]
+        if leftover:
+            subprocess.run(["pkill", "-9", "-f", "comfyui-venv|ComfyUI/main.py"], timeout=5)
+        log.info("Intel Comfy aparcado para carril servicios (%s procs)", len(lines))
+        return {"ok": True, "stopped": len(lines)}
+    except Exception as exc:
+        log.warning("no se pudo aparcar Comfy Intel: %s", exc)
+        return {"ok": False, "error": str(exc)[:160]}
+
+
+def intel_local_video_busy() -> bool:
+    """Comfy/video en la 3060: no pelear VRAM/RAM con el 7B de relevo."""
+    try:
+        r = subprocess.run(
+            ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=8,
+        )
+        if r.returncode == 0:
+            used = int((r.stdout or "0").split()[0])
+            threshold = int(os.environ.get("INNEROS_INTEL_VRAM_BUSY_MIB", "6144"))
+            if used >= threshold:
+                return True
+    except Exception:
+        pass
+    try:
+        r = subprocess.run(
+            ["pgrep", "-f", "comfyui|ComfyUI|main.py --listen"],
+            capture_output=True, text=True, timeout=5,
+        )
+        if r.returncode == 0 and (r.stdout or "").strip():
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def _intel_under_memory_pressure() -> bool:
+    """No precargar 7B si Intel ya está en swap/RAM caliente (OPS-CAPACIDAD-INTEL)."""
+    try:
+        sys_path = "/home/rlopez/inneros/inneros_core/platform"
+        if sys_path not in __import__("sys").path:
+            __import__("sys").path.insert(0, sys_path)
+        from inneros_core_runtime.host_memory import intel_memory_pressure
+
+        snap = intel_memory_pressure()
+        return bool(snap.get("under_pressure"))
+    except Exception:
+        return False
+
+
 def preload_relief() -> bool:
     """Carga el modelo de relevo en VRAM antes de que haga falta.
 
     Sin esto, la primera petición que llegue durante un video espera la carga
     completa (~20-40 s) y el agente que la pidió cree que el sistema está caído.
     """
+    if _intel_under_memory_pressure() and not os.getenv("INNEROS_RELIEF_FORCE_WHEN_AMD_VIDEO"):
+        log.warning("Intel bajo presión de swap/RAM; no precargar relevo")
+        return False
     if not intel_has_model(RELIEF_MODEL):
         log.warning("modelo de relevo %s no está descargado en Intel", RELIEF_MODEL)
         return False
@@ -179,21 +267,19 @@ def loop() -> int:
     last_amd = None
     relief_active = False
 
-    # Precargar al arrancar, no cuando ya hace falta. La primera carga del 7B
-    # en frío mide ~109 s (inicialización de CUDA + pesos), y ese es justo el
-    # tiempo que el usuario pasaría mirando una cola si el video empieza antes.
-    # Cargarlo ahora cuesta VRAM idle y ahorra la espera cuando importa.
-    try:
-        if preload_relief():
-            log.info("relevo caliente desde el arranque")
-            relief_active = True
-    except Exception as exc:  # noqa: BLE001
-        log.warning("precarga inicial falló: %s", exc)
+    # El primer ciclo decide: AMD video → aparcar Comfy Intel y calentar 7B.
+    # No precargar a ciegas (antes peleaba con Comfy duplicado en .4).
 
     while True:
         try:
             amd = amd_gpu_mode()
-            needs_relief = amd in {"video", "idle", "unreachable", "unknown"}
+            parked = None
+            if amd == "video":
+                parked = park_intel_comfy_for_services()
+            intel_busy = intel_local_video_busy()
+            pressure = _intel_under_memory_pressure()
+            # AMD video → Intel SIEMPRE carril servicios (7B). No duplicar video.
+            needs_relief = amd in {"video", "unreachable"}
 
             # Verificación REAL en cada ciclo: no confiar en `relief_active` ni
             # en el archivo de estado. Si el modelo se descargó (Ollama reinició,
@@ -217,8 +303,14 @@ def loop() -> int:
             # cuando el AMD está en video. Si Ollama lo descargó (reinicio,
             # keep_alive vencido, governor) se vuelve a precargar aquí mismo.
             # El Intel tiene 12 GB para el 7B (4.7 GB) + visión sin pelear.
-            if not relief_active:
+            if amd == "chat" and relief_active:
+                release_relief()
+                relief_active = False
+                loaded_now = intel_loaded()
+            elif needs_relief and not relief_active:
+                os.environ["INNEROS_RELIEF_FORCE_WHEN_AMD_VIDEO"] = "1" if amd == "video" else ""
                 relief_active = preload_relief()
+                loaded_now = intel_loaded()
 
             publish({
                 "at": _now(),
@@ -228,6 +320,9 @@ def loop() -> int:
                 "intel_ollama": INTEL_OLLAMA,
                 "intel_loaded": loaded_now,
                 "relief_verified_at": _now(),
+                "intel_memory_pressure": pressure,
+                "intel_local_video_busy": intel_busy,
+                "intel_comfy_parked": parked,
                 "routing_hint": (
                     "usar_intel_relevo" if needs_relief else "usar_amd_30b"
                 ),

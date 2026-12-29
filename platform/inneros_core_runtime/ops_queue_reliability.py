@@ -97,12 +97,40 @@ def project_claimable_status(task_id: str) -> dict[str, Any]:
     return {"ok": True, "task_id": tid, "projected": True, "status": patch.get("status", status)}
 
 
+def should_release_stale_claim(task: dict[str, Any], *, now: datetime | None = None) -> bool:
+    """Headless claims with no PID can be stale; IDE claims never are.
+
+    Cursor/Codex interactive work has no headless PID. Treating that as
+    stale_claim_no_execution released live IDE leases after the 1h claim
+    window even though zombie protection had already held them.
+    Expired IDE leases are recovered by ops_interactive_recovery.
+    """
+    try:
+        from inneros_core_runtime.ops_headless_zombie_reconciler import (
+            _is_interactive_executor,
+        )
+
+        if _is_interactive_executor(task):
+            return False
+    except Exception:
+        pass
+    clock = now or datetime.now(timezone.utc)
+    cutoff = clock - timedelta(minutes=_STALE_CLAIM_MINUTES)
+    claimed_at = _parse_ts(task.get("claimed_at"))
+    has_error = bool(str(task.get("claim_error") or "").strip())
+    no_exec = not task.get("provider_execution_started_at") and not task.get("headless_execution_pid")
+    ghost_started = bool(task.get("provider_execution_started_at")) and not task.get("headless_execution_pid")
+    stale_time = claimed_at is not None and claimed_at < cutoff
+    if not has_error and not stale_time and not (ghost_started and stale_time):
+        return False
+    return bool(has_error or (no_exec and stale_time) or (ghost_started and stale_time))
+
+
 def reconcile_stale_claims(*, limit: int = 20) -> dict[str, Any]:
     """Libera claims que bloquean el único carril Antigravity/Codex sin ejecución real."""
     from inneros_core_runtime import interactive_ops_runner as ior
 
     db = mongo_store.get_db()
-    cutoff = datetime.now(timezone.utc) - timedelta(minutes=_STALE_CLAIM_MINUTES)
     filt = {
         "status": {"$in": ["claimed", "in_progress", "running"]},
         "assignee": {"$in": ["antigravity", "codex", "cursor", "gemini"]},
@@ -123,13 +151,15 @@ def reconcile_stale_claims(*, limit: int = 20) -> dict[str, Any]:
         tid = str(task.get("task_id") or "")
         if not tid:
             continue
+        if not should_release_stale_claim(task):
+            continue
         claimed_at = _parse_ts(task.get("claimed_at"))
         has_error = bool(str(task.get("claim_error") or "").strip())
         no_exec = not task.get("provider_execution_started_at") and not task.get("headless_execution_pid")
         ghost_started = bool(task.get("provider_execution_started_at")) and not task.get("headless_execution_pid")
-        stale_time = claimed_at is not None and claimed_at < cutoff
-        if not has_error and not stale_time and not (ghost_started and stale_time):
-            continue
+        stale_time = claimed_at is not None and claimed_at < (
+            datetime.now(timezone.utc) - timedelta(minutes=_STALE_CLAIM_MINUTES)
+        )
         if has_error or (no_exec and stale_time) or (ghost_started and stale_time):
             reason = str(task.get("claim_error") or "stale_claim_no_execution")
             # Strip any prefix a previous reconcile pass already added. Without

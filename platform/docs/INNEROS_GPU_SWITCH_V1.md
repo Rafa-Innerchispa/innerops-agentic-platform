@@ -163,9 +163,16 @@ clasificación, resumen, extracción y borradores — y sobre todo **responde**.
 
 - **El relevo es un 7B.** Para código complejo y razonamiento largo no
   sustituye al 30B. Su trabajo es que no haya silencio, no que sea igual.
-- **ComfyUI en AMD ya tiene pesos Wan2.1** (`wan2.1_t2v_1.3B_fp16`,
-  `umt5_xxl_fp8_e4m3fn_scaled`, `wan_2.1_vae`, 9.2 GB, Apache-2.0). El compose
-  está listo; falta completar la generación real de punta a punta (§9).
+- **Hay dos árboles Comfy en AMD (2026-12-28).** El que sirve `:8188` es
+  `inneros-comfyui-amd` → `/home/rlopez/apps/ComfyUI` con **Wan 2.2 TI2V 5B**
+  (`wan2.2_ti2v_5B_fp16`, `wan2.2_vae`, `umt5_xxl_fp16`) y nodos nativos
+  `Wan22*`. El compose `inneros-video-studio` / `var/video_studio` tiene
+  **Wan 2.1 1.3B** y **no está corriendo**. `gpu_switch.py` debe parar el
+  contenedor vivo, no solo el del compose; si no, `switch chat` deja Comfy
+  peleando VRAM con vLLM. Detección: `inneros_core_runtime/amd_gpu_lane_detect.py`.
+  Generación E2E Wan 2.2 **no** está certificada (faltan tests de render real).
+- **El catálogo Wan2.1** (`wan2.1_t2v_1.3B_fp16`, `umt5_xxl_fp8_e4m3fn_scaled`,
+  `wan_2.1_vae`) sigue en `var/video_studio` para el compose de gpu_switch.
 - **El horario 07:00–23:00 chat / 23:00–07:00 video es un default.** Si Rafael
   trabaja de noche, `pin chat --hours N` lo respeta.
 - **Kubernetes no está involucrado.** No hace falta: el turno es un estado de
@@ -177,15 +184,18 @@ clasificación, resumen, extracción y borradores — y sobre todo **responde**.
 El objetivo es una generación real de principio a fin con Intel sirviendo
 inferencia (relevo 7B) mientras la R9700 renderiza.
 
-Pasos:
-1. `gpu_switch.py switch video` — baja vLLM (libera 34 GB) y levanta ComfyUI
-   sobre `rocm/pytorch:rocm10.2.0...`; el primer arranque clona ComfyUI e
-   instala dependencias (~5-10 min).
-2. `gpu_switch.py selftest` — confirma pesos + nodos Wan en `/object_info`.
-3. Enviar un workflow T2V mínimo a `POST :8188/prompt` y esperar el video en
-   `var/video_studio/ComfyUI/output/`.
-4. Mientras tanto, desde Intel: `curl :11434/api/chat` con `qwen2.5-coder:7b`
-   debe responder en ~0.3 s (el daemon de relevo ya lo mantiene caliente).
+Estado 2026-12-28 (solo lectura, **sin** `switch`): Comfy vivo en
+`inneros-comfyui-amd`, HTTP 8188=200, vLLM :8000 abajo, nodos Wan22 presentes,
+pesos 2.2 en `/home/rlopez/apps/ComfyUI/models`. Falta un POST `/prompt` E2E
+certificado. No usar el compose `inneros-video-studio` en paralelo (:8188).
+
+Pasos (cuando el owner autorice bajar video):
+1. `gpu_switch.py switch video` — debe `docker start inneros-comfyui-amd` si
+   el contenedor existe; no levantar un segundo Comfy.
+2. `gpu_switch.py selftest` — pesos 2.1 **o** 2.2 + nodos `/object_info`.
+3. Workflow TI2V 5B a `POST :8188/prompt`; salida en el árbol **vivo**
+   (`/home/rlopez/apps/ComfyUI/output/`), no solo `var/video_studio`.
+4. Intel: `curl :11434/api/chat` con `qwen2.5-coder:7b` (~0.3 s en caliente).
 
 ## 8. Verificación rápida
 

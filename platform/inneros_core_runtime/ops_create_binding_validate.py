@@ -105,3 +105,50 @@ def validate_ops_binding(task: dict[str, Any]) -> dict[str, Any]:
         "blockers": blockers,
         "task": doc,
     }
+
+
+_STALE_BINDING_TERMINAL = frozenset(
+    {"completed", "cancelled", "superseded", "failed", "rejected"}
+)
+
+
+def repair_stale_binding_validations(*, limit: int = 20, db: Any | None = None) -> dict[str, Any]:
+    """Persist a fresh validate_ops_binding when repo arrived after create-time blockers."""
+    from raphiia_openai import mongo_store
+
+    from inneros_core_runtime.coordination_live import OPS_TASKS_COL
+    from inneros_core_runtime.execution_binding import (
+        live_claim_projection_updates,
+        overlay_live_binding,
+    )
+
+    coll_db = db if db is not None else mongo_store.get_db()
+    coll = coll_db[OPS_TASKS_COL]
+    rows = list(
+        coll.find(
+            {
+                "status": {"$nin": sorted(_STALE_BINDING_TERMINAL)},
+                "$or": [
+                    {"binding_blockers.0": {"$exists": True}},
+                    {"payload.binding_validation.ok": False},
+                ],
+            },
+            {"_id": 0},
+        ).limit(max(1, min(int(limit), 50)))
+    )
+    repaired: list[str] = []
+    for task in rows:
+        overlaid = overlay_live_binding(task)
+        val = (overlaid.get("payload") or {}).get("binding_validation") or {}
+        if not val.get("ok"):
+            continue
+        stored = (task.get("payload") or {}).get("binding_validation") or {}
+        stored_blockers = task.get("binding_blockers") or []
+        if stored.get("ok") is True and not stored_blockers:
+            continue
+        tid = str(task.get("task_id") or "").strip()
+        if not tid:
+            continue
+        coll.update_one({"task_id": tid}, live_claim_projection_updates(task))
+        repaired.append(tid)
+    return {"ok": True, "scanned": len(rows), "repaired": repaired}

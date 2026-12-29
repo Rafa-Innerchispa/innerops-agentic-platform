@@ -1125,8 +1125,20 @@ def external_repair_agent_reconcile(provider: str = "codex", auto_claim: bool = 
     try:
         from inneros_core_runtime.ops_lifecycle_reconciler import reconcile_ops_lifecycle
 
+        from inneros_core_runtime.ops_canary_fence import fence_over_budget_synthetic_canaries
+        from inneros_core_runtime.ops_create_binding_validate import repair_stale_binding_validations
         from inneros_core_runtime.ops_interactive_recovery import recover_orphan_interactive_ops_tasks
 
+        canary_fence = (
+            {"ok": True, "fenced": [], "scanned": 0, "dry_run": True}
+            if dry_run
+            else fence_over_budget_synthetic_canaries(limit=10)
+        )
+        binding_repair = (
+            {"ok": True, "repaired": [], "scanned": 0, "dry_run": True}
+            if dry_run
+            else repair_stale_binding_validations(limit=20)
+        )
         orphan = recover_orphan_interactive_ops_tasks(limit=10)
         if dry_run:
             expired = {"ok": True, "recovered": [], "scanned": 0, "dry_run": True}
@@ -1139,6 +1151,8 @@ def external_repair_agent_reconcile(provider: str = "codex", auto_claim: bool = 
         lifecycle = reconcile_ops_lifecycle(limit=15)
         lifecycle["orphan_interactive"] = orphan
         lifecycle["expired_lease_interactive"] = expired
+        lifecycle["synthetic_canary_fence"] = canary_fence
+        lifecycle["stale_binding_repair"] = binding_repair
     except Exception as exc:
         lifecycle = {"ok": False, "error": str(exc)[:200]}
     return {

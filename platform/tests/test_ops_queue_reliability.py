@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 PLATFORM_DIR = Path(__file__).resolve().parents[1]
@@ -9,6 +10,41 @@ if str(PLATFORM_DIR) not in sys.path:
 
 from inneros_core_runtime import ops_bounded_verify as obv
 from inneros_core_runtime import ops_queue_reliability as oqr
+
+
+def test_stale_claims_never_release_interactive_ide():
+    now = datetime.now(timezone.utc)
+    old = (now - timedelta(hours=2)).isoformat()
+    past_lease = (now - timedelta(minutes=5)).isoformat()
+    task = {
+        "task_id": "ops_444b08483101",
+        "status": "in_progress",
+        "assignee": "cursor",
+        "claimed_by": "cursor",
+        "claim_token": "abc",
+        "claimed_at": old,
+        "lease_until": past_lease,
+        "execution_lane": "cursor_interactive",
+        "runner": "cursor_interactive",
+        "do_not_auto_dispatch": True,
+        "owner_authorized_at": old,
+    }
+    assert oqr.should_release_stale_claim(task, now=now) is False
+
+
+def test_stale_claims_still_releases_headless_without_pid():
+    now = datetime.now(timezone.utc)
+    old = (now - timedelta(minutes=10)).isoformat()
+    task = {
+        "task_id": "ops_headless",
+        "status": "in_progress",
+        "assignee": "cursor",
+        "claimed_at": old,
+        "execution_lane": "local_dev_swarm",
+        "do_not_auto_dispatch": False,
+        "owner_authorized_at": old,
+    }
+    assert oqr.should_release_stale_claim(task, now=now) is True
 
 
 def test_owner_push_auth_enables_dispatch():

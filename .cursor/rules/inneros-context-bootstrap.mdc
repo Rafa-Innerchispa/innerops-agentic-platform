@@ -6,12 +6,15 @@ alwaysApply: true
 
 ## Memoria = InnerOS (no el historial del chat)
 
+**No pedir al owner que pegue el arranque universal.** Seguir `docs/INNEROS_CHAT_ARRANQUE_UNIVERSAL.md`.
+
 Al iniciar sesión con MCP InnerOS:
 
-1. Si hay `ops_…` o proyecto activo → `inneros_resume_ops_task` o `agent_context_bootstrap` (`agent_id=cursor`).
-2. Estado vivo → `get_coordination_live()`; no asumir deploy por CI.
-3. Al cerrar fase → `agent_context_checkpoint` + `cursor_complete_ops_task` con evidencia.
+1. `get_coordination_live()` — campo `universal_memory`; detalle: capability `inneros.universal_memory.snapshot.v1`.
+2. Si hay `ops_…` → `inneros_resume_ops_task` / `agent_context_bootstrap` (`agent_id=cursor`).
+3. Cambio de ejecutor en la misma ops → `ops.executor.handoff.v1` (invalida `claim_token` anterior).
+4. Al cerrar fase → `agent_context_checkpoint` + cierre con evidencia.
 
 Local-first / `no_external_spend` → handoff IDE, no bounded headless.
 
-Docs: `platform/docs/AGENT_CONTEXT_BOOTSTRAP_V1.md`, `AGENTS.md` paso 0.
+Docs: `AGENTS.md` paso 0, `platform/docs/AGENT_CONTEXT_BOOTSTRAP_V1.md`.

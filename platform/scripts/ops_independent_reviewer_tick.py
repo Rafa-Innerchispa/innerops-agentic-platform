@@ -23,15 +23,24 @@ def main() -> int:
     ap.add_argument("--no-evidence", action="store_true")
     args = ap.parse_args()
 
-    dry = args.dry_run or not args.apply
+    auto_env = oir._bool_env("INNEROS_INDEPENDENT_REVIEWER_AUTO_APPLY", False)  # noqa: SLF001
+    if args.apply:
+        apply_verdict: bool | None = True
+        dry = args.dry_run
+    elif args.dry_run:
+        apply_verdict = False
+        dry = True
+    else:
+        apply_verdict = None
+        dry = not auto_env
     if args.task_id.strip():
         report = oir.review_ops_task(
             args.task_id.strip(),
             dry_run=dry,
-            apply_verdict=args.apply,
+            apply_verdict=apply_verdict,
         )
     else:
-        report = oir.review_ops_queue(limit=args.limit, dry_run=dry, apply_verdict=args.apply)
+        report = oir.review_ops_queue(limit=args.limit, dry_run=dry, apply_verdict=apply_verdict)
     if not args.no_evidence:
         report["evidence_path"] = oir.write_evidence(report)
     print(json.dumps(report, indent=2, ensure_ascii=False, default=str))

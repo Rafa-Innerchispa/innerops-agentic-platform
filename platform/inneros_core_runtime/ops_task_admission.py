@@ -75,13 +75,23 @@ def _haystack(task: dict[str, Any]) -> str:
 def looks_like_home_or_runtime_ops(task: dict[str, Any]) -> bool:
     from inneros_core_runtime import ops_execution_class as oec
 
-    if oec.is_agentic_spend_task(task):
-        return False
     if oec.is_queue_e2e_canary(task):
         return False
     if oec.is_delivery_media_task(task):
         return False
     if str(task.get("task_class") or "").lower() == "verification":
+        return False
+    no_repo = not str(task.get("repo") or "").strip()
+    # HA control without a git repo is runtime ops even if the envelope was
+    # stamped onto an IDE lane (antigravity_interactive + task_class=coding).
+    if oec.is_home_assistant_control(task) and no_repo:
+        text = _haystack(task)
+        if re.search(r"github\.com/|Rafa-Innerchispa/", text, re.I) and any(
+            m in text for m in IMPLEMENTATION_MARKERS
+        ):
+            return False
+        return True
+    if oec.is_agentic_spend_task(task):
         return False
     if oec.is_home_assistant_control(task):
         return True
@@ -191,7 +201,12 @@ def normalize_ops_admission(task: dict[str, Any]) -> dict[str, Any]:
         doc["payload"] = payload
         doc["admission_normalized"] = "queue_e2e_canary"
         return doc
-    if str(doc.get("execution_lane") or "").strip().lower() in _AGENTIC_PROTECTED_LANES:
+    home_no_repo = looks_like_home_or_runtime_ops(doc) and not str(doc.get("repo") or "").strip()
+    coding_override = str((doc.get("payload") or {}).get("admission_profile_override") or "").strip().lower() == "coding"
+    if (
+        str(doc.get("execution_lane") or "").strip().lower() in _AGENTIC_PROTECTED_LANES
+        and not (home_no_repo and not coding_override)
+    ):
         payload = dict(doc.get("payload") or {})
         lane = str(doc.get("execution_lane") or "").strip().lower()
         prov = str(doc.get("assignee") or doc.get("preferred_provider") or "").strip().lower()
@@ -277,6 +292,8 @@ def repair_misclassified_task(task: dict[str, Any]) -> dict[str, Any] | None:
         }
 
     if task.get("admission_normalized") == "home_runtime_ops_no_repo" and oec.is_agentic_spend_task(task):
+        if oec.is_home_assistant_control(task) and not str(task.get("repo") or "").strip():
+            return None
         payload = dict(task.get("payload") or {})
         payload["repo_optional"] = True
         payload["worktree_required"] = False

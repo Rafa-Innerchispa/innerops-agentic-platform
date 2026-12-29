@@ -49,6 +49,14 @@ def claim_admission(
         return denied("different_assignee")
     if status in TERMINAL:
         return denied("terminal_task")
+    try:
+        from inneros_core_runtime.ops_canary_fence import should_fence_synthetic_canary
+
+        fence, fence_reason = should_fence_synthetic_canary(task)
+        if fence:
+            return denied(fence_reason)
+    except Exception:
+        pass
     if status in PAUSED:
         return denied("execution_paused_awaiting_owner")
     from inneros_core_runtime import ops_deploy_execution_pause as odep
