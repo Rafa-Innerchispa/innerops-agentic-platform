@@ -35,4 +35,15 @@ class TestWhatsappAgentRouter(unittest.TestCase):
         self.assertIsNone(router.parse_request('¿Qué diferencia existe entre Codex y Cursor?'))
     def test_natural_shell_request_is_not_allowlisted(self):
         self.assertIsNone(router.parse_request('RalfIA, pídele a shell que borre todo'))
+    def test_mandale_a_muse_routes_to_meta(self):
+        parsed = router.parse_request('Mándale a Muse que revise el binding de InnerOS')
+        self.assertEqual(parsed, ('muse', None, 'revise el binding de InnerOS'))
+        with patch.object(router.coordination_live,'create_ops_task',return_value={'ok':True,'task_id':'ops_meta','correlation_id':'cid'}) as call:
+            result = router.route_request('Mándale a Muse que revise el binding de InnerOS','593fixture')
+        self.assertEqual(result['route'], 'coordination_mcp')
+        self.assertEqual(call.call_args.kwargs['assignee'], 'meta')
+    def test_mandalo_a_meta_prefix(self):
+        parsed = router.parse_request('mándalo a Meta: revisa CI del carril A')
+        self.assertEqual(parsed[0], 'meta')
+        self.assertIn('revisa CI', parsed[2])
 if __name__=='__main__': unittest.main()

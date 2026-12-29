@@ -43,6 +43,11 @@ def test_unknown_provider_generic_claim():
     assert oac.awaiting_claim_status_for_provider("nope") == "awaiting_ide_claim"
 
 
+def test_muse_alias_awaits_meta_claim():
+    assert oac.awaiting_claim_status_for_provider("muse") == "awaiting_meta_claim"
+    assert oac.awaiting_claim_status_for_task({"assignee": "meta"}) == "awaiting_meta_claim"
+
+
 def test_awaiting_claim_precedence_for_orchestrated_tasks():
     """Provider awaiting resolution for orchestrated tasks."""
     t_anti = {

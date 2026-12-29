@@ -1866,7 +1866,7 @@ def route_agent_model(agent_name: str, task_type: str | None = None) -> dict[str
         "transport": mapping["transport"],
         "vendor": mapping.get("vendor", "unknown"),
         "available_models": mapping.get("available_models", []),
-        "is_external": mapping["provider"] in {"codex", "cursor", "antigravity"},
+        "is_external": mapping["provider"] in {"codex", "cursor", "antigravity", "meta"},
     }
 
 

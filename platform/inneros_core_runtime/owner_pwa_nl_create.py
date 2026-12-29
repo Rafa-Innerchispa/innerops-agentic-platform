@@ -4,18 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import os
-import re
 from typing import Any
 
+from inneros_core_runtime import agent_provider_registry as apr
 from inneros_core_runtime import ops_execution_node_routing as routing
 
-_ASSIGNEE_MARKERS: list[tuple[str, frozenset[str]]] = [
-    ("antigravity", frozenset({"antigravity", "anti gravedad", "anti-gravedad"})),
-    ("cursor", frozenset({"cursor", "composer"})),
-    ("codex", frozenset({"codex"})),
-    ("chatgpt", frozenset({"chatgpt", "dot", "gpt"})),
-    ("ralfia", frozenset({"ralfia", "casa", "home ops", "ops casa"})),
-]
+_HOME_MARKERS = frozenset({"ralfia", "casa", "home ops", "ops casa"})
 
 
 def owner_create_key_configured() -> bool:
@@ -33,11 +27,10 @@ def verify_owner_create_key(provided: str | None) -> bool:
 
 
 def infer_assignee(text: str) -> str:
-    low = f" {text.lower()} "
-    for assignee, markers in _ASSIGNEE_MARKERS:
-        if any(m in low for m in markers):
-            return assignee
-    return "antigravity"
+    low = f" {(text or '').lower()} "
+    if any(m in low for m in _HOME_MARKERS):
+        return "ralfia"
+    return apr.infer_programming_provider(text, default="antigravity")
 
 
 def build_title(text: str, *, max_len: int = 120) -> str:

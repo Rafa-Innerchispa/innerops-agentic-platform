@@ -22,7 +22,7 @@ def _stuck_rows(*, hours: int = 24, limit: int = 12) -> list[dict[str, Any]]:
             {
                 "owner_authorized_at": {"$gte": cut},
                 "status": {"$nin": list(_TERMINAL)},
-                "assignee": {"$in": ["antigravity", "codex", "cursor", "chatgpt", "qwen_coding"]},
+                "assignee": {"$in": ["antigravity", "codex", "cursor", "chatgpt", "meta", "qwen_coding"]},
                 "title": {"$not": {"$regex": r"^\[Correo/", "$options": "i"}},
             },
             {"_id": 0, "task_id": 1, "status": 1, "title": 1, "owner_outcome_class": 1, "blocker": 1},

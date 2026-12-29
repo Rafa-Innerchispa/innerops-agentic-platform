@@ -23,7 +23,16 @@ ACTIVE_STATUSES = frozenset(
     {"running", "in_progress", "claimed", "dispatched", "worker_starting", "verification"}
 )
 PENDING_STATUSES = frozenset(
-    {"blocked", "waiting", "queued", "pending_human_review", "awaiting_cursor_claim", "awaiting_codex_claim"}
+    {
+        "blocked",
+        "waiting",
+        "queued",
+        "pending_human_review",
+        "awaiting_cursor_claim",
+        "awaiting_codex_claim",
+        "awaiting_antigravity_claim",
+        "awaiting_meta_claim",
+    }
 )
 TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled", "superseded", "done"})
 

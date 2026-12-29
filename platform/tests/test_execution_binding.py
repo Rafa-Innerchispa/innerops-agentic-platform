@@ -34,6 +34,19 @@ class ExecutionBindingTests(unittest.TestCase):
         self.assertEqual(binding["status"], "awaiting_antigravity_claim")
         self.assertEqual(binding["error"], "antigravity_claim_required")
 
+    def test_muse_alias_awaits_meta_claim(self) -> None:
+        binding = eb.resolve_execution_binding(
+            {
+                "task_id": "ops_muse",
+                "preferred_provider": "muse",
+                "execution_lane": "meta_interactive",
+                "do_not_auto_dispatch": True,
+            }
+        )
+        self.assertFalse(binding["allowed"])
+        self.assertEqual(binding["status"], "awaiting_meta_claim")
+        self.assertEqual(binding["error"], "meta_claim_required")
+
     def test_codex_internal_lane_blocked(self) -> None:
         binding = eb.resolve_execution_binding(
             {

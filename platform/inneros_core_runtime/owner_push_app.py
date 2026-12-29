@@ -182,6 +182,8 @@ def api_active(limit: int = 20):
         "awaiting_cursor_claim",
         "awaiting_codex_claim",
         "awaiting_gemini_claim",
+        "awaiting_meta_claim",
+        "awaiting_chatgpt_claim",
     }
     rows = list(
         mongo_store.get_db()[OPS_TASKS_COL]

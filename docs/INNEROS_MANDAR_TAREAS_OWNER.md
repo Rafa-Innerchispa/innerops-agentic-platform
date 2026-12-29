@@ -38,7 +38,7 @@ Antigravity: quiero que revises el plano 18 del documental IS01 y dejes evidenci
 ```text
 InnerOS — tarea nueva.
 <objectivo en una o dos frases>
-Asigna a <antigravity|codex|cursor|chatgpt> si tiene sentido.
+Asigna a <antigravity|codex|cursor|chatgpt|meta|muse> si tiene sentido.
 Autorizo una vez; reintentos OK en la misma orden. No deploy ni merge sin permiso.
 ```
 
@@ -91,6 +91,16 @@ Mismo bloque “chat nuevo” en instrucciones del proyecto. Luego mandas tareas
 ## Cursor
 
 **No pegues nada** si la regla del repo está activa: abre chat y di **InnerOS: retoma OPS-…** o **InnerOS: tarea nueva …**.
+
+También vale, en este mismo chat o por WhatsApp:
+
+```text
+Mándale a Muse que revise el binding y deje evidencia.
+Mándale a Codex el ERP.
+Mándale a Antigravity el plano 18.
+```
+
+Muse = la suscripción de Meta que ya pagas (misma figura que Cursor/Codex/Antigravity). InnerOS deja la `ops_*` en `awaiting_meta_claim` y el buzón `meta`; no es un IDE más para sentarte.
 
 ## Enlaces
 

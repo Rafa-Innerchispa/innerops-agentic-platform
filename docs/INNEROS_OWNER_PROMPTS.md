@@ -53,8 +53,10 @@ Consulta estado vivo (Mongo, Temporal, runtime). No modificar código, DNS, Stri
 
 ```text
 InnerOS — misma ops_<id>, carril <A|B|C|D>
-Continúa Codex|Cursor|Antigravity con agent_id correcto. Checkpoint previo obligatorio. Mismo worktree si existe.
+Continúa Codex|Cursor|Antigravity|Meta (Muse) con agent_id correcto. Checkpoint previo obligatorio. Mismo worktree si existe.
 ```
+
+Desde cualquier chat conectado (no hace falta abrir otro IDE): **mándale a Codex / Cursor / Antigravity / Meta / Muse** + el encargo. InnerOS crea o reasigna la misma `ops_*`. Muse es la suscripción de Meta que ya pagas, misma figura que Cursor/Codex/Antigravity.
 
 ### 5. Pedir cierre honesto
 

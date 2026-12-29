@@ -524,6 +524,15 @@ def create_ops_task(
     from inneros_core_runtime import agent_provider_registry as apr
     from inneros_core_runtime.execution_binding import INTERACTIVE_IDE_PROVIDERS, normalize_provider
 
+    if not title_s.startswith("[Correo/"):
+        assignee = apr.resolve_owner_dispatch_provider(
+            assignee=assignee,
+            preferred_provider=preferred_provider,
+            title=title_s,
+            objective=objective,
+            payload=payload,
+        )
+        preferred_provider = assignee
     provider_norm = normalize_provider(preferred_provider or assignee)
     lane, provider_norm, do_not_auto_dispatch = apr.apply_create_ops_defaults(
         assignee,
@@ -531,6 +540,8 @@ def create_ops_task(
         preferred_provider=provider_norm,
         do_not_auto_dispatch=do_not_auto_dispatch,
     )
+    assignee = provider_norm
+    preferred_provider = provider_norm
     lane = (lane or "").strip().lower()
     if provider_norm == "cursor" and not preferred_model:
         preferred_model = __import__("os").getenv("CURSOR_OPS_PINNED_MODEL", "composer-2.5-fast").strip()

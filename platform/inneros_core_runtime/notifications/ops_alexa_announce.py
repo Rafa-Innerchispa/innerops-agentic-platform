@@ -39,6 +39,7 @@ EVENT_SPOKEN_ES = {
     "awaiting_codex_claim": "espera que Codex la tome",
     "awaiting_antigravity_claim": "espera que Anti Gravity la tome",
     "awaiting_gemini_claim": "espera que Gemini la tome",
+    "awaiting_meta_claim": "espera que Meta o Muse la tome",
 }
 
 EVENT_SPOKEN_EN = {
@@ -63,6 +64,7 @@ EVENT_SPOKEN_EN = {
     "awaiting_codex_claim": "is waiting for Codex to claim it",
     "awaiting_antigravity_claim": "is waiting for Anti Gravity to claim it",
     "awaiting_gemini_claim": "is waiting for Gemini to claim it",
+    "awaiting_meta_claim": "is waiting for Meta or Muse to claim it",
 }
 
 # Higher = sooner. Auth/failures before routine completed noise.
@@ -81,6 +83,7 @@ EVENT_PRIORITY = {
     "awaiting_codex_claim": 35,
     "awaiting_antigravity_claim": 35,
     "awaiting_gemini_claim": 35,
+    "awaiting_meta_claim": 35,
     "verification": 30,
     "completed": 20,
     "cancelled": 10,
@@ -114,6 +117,7 @@ def lifecycle_events_for_alexa() -> frozenset[str]:
                 "awaiting_cursor_claim",
                 "awaiting_codex_claim",
                 "awaiting_antigravity_claim",
+                "awaiting_meta_claim",
             )
         ),
     )

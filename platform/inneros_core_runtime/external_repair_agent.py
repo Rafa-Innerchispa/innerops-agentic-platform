@@ -81,6 +81,21 @@ def _first_executable(*candidates: str) -> str:
     return ""
 
 
+def _muse_cli_path() -> str:
+    """Locate Muse Code CLI without treating it as a headless runner."""
+    found = shutil.which("muse")
+    if found:
+        return found
+    home = Path.home()
+    local_app = Path(os.environ.get("LOCALAPPDATA") or (home / "AppData" / "Local"))
+    return _first_executable(
+        str(home / ".local" / "bin" / "muse"),
+        str(home / "bin" / "muse"),
+        str(local_app / "Programs" / "muse" / "muse.exe"),
+        str(local_app / "muse" / "muse.exe"),
+    )
+
+
 def _glob_executable(pattern: str) -> str:
     import glob as _glob
 
@@ -184,18 +199,19 @@ def _auth_probe(provider: str) -> dict[str, Any]:
             "secret_policy": "presence only; secret values are never read or returned",
         }
     if provider == "meta":
-        # Meta has no local CLI binary. Auth is a per-task owner grant held in
-        # the server-side owner vault and consumed one-shot via MetaGrantLedger
-        # (see meta_model_provider). This probe never reports ready: every Meta
-        # call needs an explicit grant, so silent credit burn is impossible.
+        # Muse Code CLI (`muse`) is the Meta programming lane. Presence is
+        # reported for dispatch, but auth_ready stays false: InnerOS never
+        # auto-runs `muse exec`. Work waits on owner_order / IDE claim.
+        cli = _muse_cli_path()
         return {
             "auth_ready": False,
             "auth_markers": {
-                "meta_cli_present": False,
-                "meta_auth_mode": "owner_vault_per_task_grant",
+                "meta_cli_present": bool(cli),
+                "muse_cli_path": (cli or "")[:200],
+                "meta_auth_mode": "owner_order_interactive",
                 "meta_grant_ledger": "MetaGrantLedger_one_use_sqlite",
             },
-            "secret_policy": "presence only; Meta auth is a per-task owner grant in the vault, never a local key",
+            "secret_policy": "presence only; Meta/Muse never auto-executes without owner_order",
         }
     if provider == "cursor":
         cursor_home = Path.home() / ".cursor"
@@ -256,6 +272,29 @@ def detect_provider(provider: str) -> dict[str, Any]:
             "local_first": True,
             "mutations_require": status.get("mutations_require") or ["approval_id", "apply_window"],
             "preflight": preflight,
+        }
+    if provider == "meta":
+        cli = _muse_cli_path()
+        auth = _auth_probe("meta")
+        installed = bool(cli) or bool((auth.get("auth_markers") or {}).get("meta_cli_present"))
+        version = ""
+        if cli:
+            version_probe = _run_help([cli, "--version"])
+            version = ((version_probe.get("stdout") or version_probe.get("stderr") or "").splitlines() or [""])[0][:120]
+        return {
+            "ok": True,
+            "provider": "meta",
+            "node": socket.gethostname(),
+            "installed": installed,
+            "cli_path": cli or "",
+            "version": version,
+            "headless_supported": False,
+            "auth_ready": False,
+            "status": "installed_needs_owner_order" if installed else "unavailable",
+            "unavailable_reason": "owner_order_required" if installed else "cli_not_installed",
+            "note": "Muse Code is the Meta programming lane. InnerOS queues ops_; it never auto-runs muse exec.",
+            "auth_markers": auth.get("auth_markers") or {},
+            "secret_policy": auth.get("secret_policy"),
         }
     if provider == "antigravity":
         cli = (
@@ -1382,7 +1421,7 @@ def complete_external_repair_run(
 
 def _report_external_repair_result(run: dict[str, Any], *, report_to: str = "chatgpt") -> dict[str, Any]:
     target = (report_to or "chatgpt").strip().lower()
-    if target not in {"chatgpt", "ralfia", "codex", "cursor", "antigravity"}:
+    if target not in {"chatgpt", "ralfia", "codex", "cursor", "antigravity", "meta"}:
         target = "chatgpt"
     title = f"External repair run {run.get('status')}: {run.get('task_id')}"
     body = (

@@ -1,8 +1,10 @@
-"""Meta como proveedor externo con guardarraíl anti-quema de créditos.
+"""Meta/Muse como proveedor de programación con guardarraíl anti-quema.
 
-Meta no tiene CLI local ni worker headless systemd: solo corre vía grant
-one-shot del owner (MetaGrantLedger). Estas pruebas fijan que:
+Muse Code CLI (`muse`) es el mismo carril que Meta. InnerOS lo detecta si
+está instalado, pero nunca lo marca listo para headless: hace falta
+owner_order / claim interactivo. Estas pruebas fijan que:
 - el registry lo trata como interactivo con despacho manual por defecto,
+- Muse/Meta-AI aliasan a `meta`,
 - el gobernador de créditos lo cubre con límites conservadores,
 - correr sin aprobación explícita se niega,
 - el headless pago lo rechaza (fail-closed).
@@ -41,7 +43,19 @@ class MetaProviderGuardrailTests(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertEqual(result["provider"], "meta")
         self.assertFalse(result["installed"])
+        self.assertFalse(result["headless_supported"])
+        self.assertFalse(result["auth_ready"])
         self.assertEqual(result["status"], "unavailable")
+
+    def test_muse_cli_detected_still_requires_owner_order(self):
+        with patch("shutil.which", return_value=r"C:\Users\hrlg\AppData\Local\Programs\muse\muse.exe"):
+            with patch.object(ext, "_run_help", return_value={"ok": True, "stdout": "muse 0.1\n"}):
+                result = ext.detect_provider("meta")
+        self.assertTrue(result["installed"])
+        self.assertFalse(result["headless_supported"])
+        self.assertFalse(result["auth_ready"])
+        self.assertEqual(result["status"], "installed_needs_owner_order")
+        self.assertEqual(result["unavailable_reason"], "owner_order_required")
 
     def test_meta_run_requires_explicit_spend_approval(self):
         with patch.object(ext, "_budget_allows", return_value={"ok": True, "credit": {}}):

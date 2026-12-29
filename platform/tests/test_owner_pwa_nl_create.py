@@ -3,6 +3,14 @@ from __future__ import annotations
 import pytest
 
 
+def test_parse_assignee_muse_is_meta():
+    from inneros_core_runtime.owner_pwa_nl_create import parse_owner_nl_request
+
+    out = parse_owner_nl_request("Mándale a Muse que revise el binding de InnerOS")
+    assert out["ok"]
+    assert out["assignee"] == "meta"
+
+
 def test_parse_assignee_and_node_amd():
     from inneros_core_runtime.owner_pwa_nl_create import parse_owner_nl_request
 

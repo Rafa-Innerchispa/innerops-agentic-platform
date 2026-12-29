@@ -5826,8 +5826,12 @@ def create_ops_task(
 
     execution_node: intel | amd | auto. Omitido → intel (default Antigravity/Codex).
 
+    Owner language in title/objective/assignee: «mándalo a Muse», «mándalo a Meta»,
+    «mándalo a Antigravity», Codex o Cursor. Muse = suscripción Meta (alias meta).
+    ChatGPT puede pasar assignee=chatgpt; el texto «mándalo a Muse» reasigna a meta.
+
     Si el owner pidió algo en chat, pasa source_message_id del mensaje (msg_…) para que
-  panel de autorizaciones y pushes muestren la misma línea que cites al usuario
+    panel de autorizaciones y pushes muestren la misma línea que cites al usuario
     (owner_reference_line / owner_say_to_user_es en la respuesta).
     """
     from inneros_core_runtime import coordination_live as icl

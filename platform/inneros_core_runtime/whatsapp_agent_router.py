@@ -10,13 +10,22 @@ from typing import Any
 from raphiia_openai import codex_whatsapp_jobs, coordination_live
 
 TARGET_RE = re.compile(
-    r"^(codex|cursor|antigravity|gemini|vscode)(?:\s*\[([a-z0-9_-]+)\]|\s+([a-z0-9_-]+))?\s*:\s*(.+)$",
+    r"^(codex|cursor|antigravity|gemini|vscode|meta|muse)(?:\s*\[([a-z0-9_-]+)\]|\s+([a-z0-9_-]+))?\s*:\s*(.+)$",
     re.I | re.S,
 )
-TARGET_MAP = {"vscode":"cursor","codex":"codex","cursor":"cursor","antigravity":"antigravity","gemini":"gemini"}
-_AGENT = r"codex|cursor|antigravity|gemini|vscode(?:\s+code)?|visual\s+studio\s+code"
+TARGET_MAP = {
+    "vscode": "cursor",
+    "codex": "codex",
+    "cursor": "cursor",
+    "antigravity": "antigravity",
+    "gemini": "gemini",
+    "meta": "meta",
+    "muse": "meta",
+}
+_AGENT = r"codex|cursor|antigravity|gemini|meta(?:\s+ai)?|muse(?:\s+code)?|vscode(?:\s+code)?|visual\s+studio\s+code"
 _LEADING_ASSISTANT_RE = re.compile(r"^\s*(?:@?ralf(?:i|y)?ia)\s*[,;:\-]?\s*", re.I)
 _NATURAL_PATTERNS = (
+    re.compile(rf"^(?:por\s+favor\s+)?(?:m[aá]nda(?:le|lo)?|env[ií]a(?:le|lo)?)(?:\s+esto)?\s+a\s+({_AGENT})\s*[:,\-]?\s*(?:que\s+)?(.+)$", re.I | re.S),
     re.compile(rf"^(?:por\s+favor\s+)?(?:p[ií]dele|dile|enc[aá]rgale)\s+a\s+({_AGENT})\s+(?:que\s+)?(.+)$", re.I | re.S),
     re.compile(rf"^(?:por\s+favor\s+)?(?:quiero|necesito)\s+que\s+({_AGENT})\s+(.+)$", re.I | re.S),
     re.compile(rf"^(?:por\s+favor\s+)?(?:usa|utiliza|trabaja\s+con)\s+({_AGENT})\s+(?:para\s+)?(.+)$", re.I | re.S),
@@ -31,7 +40,12 @@ _PROJECT_ALIASES = (
 
 def _canonical_agent(value: str) -> str:
     compact = re.sub(r"\s+", " ", value.strip().lower())
-    return {"vscode code": "vscode", "visual studio code": "vscode"}.get(compact, compact)
+    return {
+        "vscode code": "vscode",
+        "visual studio code": "vscode",
+        "muse code": "muse",
+        "meta ai": "meta",
+    }.get(compact, compact)
 
 
 def _infer_project(agent: str, prompt: str) -> str | None:

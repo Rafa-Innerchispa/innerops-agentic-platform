@@ -133,7 +133,7 @@ def reconcile_stale_claims(*, limit: int = 20) -> dict[str, Any]:
     db = mongo_store.get_db()
     filt = {
         "status": {"$in": ["claimed", "in_progress", "running"]},
-        "assignee": {"$in": ["antigravity", "codex", "cursor", "gemini"]},
+        "assignee": {"$in": ["antigravity", "codex", "cursor", "gemini", "meta"]},
         "owner_authorized_at": {"$exists": True, "$ne": None},
         "execution_stop": {"$ne": True},
         "$or": [

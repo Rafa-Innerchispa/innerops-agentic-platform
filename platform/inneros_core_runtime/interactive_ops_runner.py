@@ -37,6 +37,7 @@ CLAIM_STATUSES = frozenset(
         "awaiting_antigravity_claim",
         "awaiting_gemini_claim",
         "awaiting_chatgpt_claim",
+        "awaiting_meta_claim",
         "awaiting_ide_claim",
         "waiting_for_model_binding",
         "blocked",
@@ -50,6 +51,7 @@ _DEFAULT_PINNED: dict[str, tuple[str, str]] = {
     "antigravity": ("ANTIGRAVITY_OPS_PINNED_MODEL", "gemini-2.5-flash-lite"),
     "gemini": ("GEMINI_OPS_PINNED_MODEL", "gemini-3.7-flash-medium"),
     "chatgpt": ("CHATGPT_OPS_PINNED_MODEL", "gpt-5.6-terra"),
+    "meta": ("META_OPS_PINNED_MODEL", "muse-code"),
 }
 
 
