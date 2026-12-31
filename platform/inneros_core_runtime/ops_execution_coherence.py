@@ -88,6 +88,19 @@ def owner_timestamp(value: str | datetime | None = None) -> dict[str, str]:
     }
 
 
+def interactive_claim_overrides_freeze(task: dict[str, Any]) -> bool:
+    """A live IDE claim may reopen Temporal even when do_not_auto_dispatch is set.
+
+    Headless stays frozen; only claim_token + *_interactive can complete after a
+    terminal workflow (ops_2632 retry sat on 'workflow execution already completed').
+    """
+    token = str((task or {}).get("claim_token") or "").strip()
+    if not token:
+        return False
+    lane = str((task or {}).get("execution_lane") or (task or {}).get("runner") or "").lower()
+    return "interactive" in lane
+
+
 def is_preflight_no_spend(error_code: str) -> bool:
     err = str(error_code or "").strip().lower()
     if err in PREFLIGHT_NO_SPEND_ERRORS:

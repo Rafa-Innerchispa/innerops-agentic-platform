@@ -224,6 +224,22 @@ def test_handoff_writes_destination_lane(monkeypatch) -> None:
     assert set_doc["do_not_auto_dispatch"] is True
 
 
+def test_interactive_claim_overrides_freeze_for_temporal_reopen() -> None:
+    assert oec.interactive_claim_overrides_freeze(
+        {
+            "claim_token": "tok",
+            "execution_lane": "cursor_interactive",
+            "do_not_auto_dispatch": True,
+        }
+    )
+    assert not oec.interactive_claim_overrides_freeze(
+        {"execution_lane": "cursor_interactive", "do_not_auto_dispatch": True}
+    )
+    assert not oec.interactive_claim_overrides_freeze(
+        {"claim_token": "tok", "execution_lane": "cursor_headless"}
+    )
+
+
 def test_owner_timestamp_has_seconds() -> None:
     stamp = oec.owner_timestamp("2026-12-31T20:51:27.181917+00:00")
     assert stamp["utc"].endswith("+00:00") or "T20:51:27" in stamp["utc"]
