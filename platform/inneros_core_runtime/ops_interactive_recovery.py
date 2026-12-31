@@ -19,6 +19,9 @@ MANUAL_INTERACTIVE_LANES = frozenset(
         "cursor_interactive",
         "codex_interactive",
         "gemini_interactive",
+        "chatgpt_interactive",
+        "meta_interactive",
+        "kiro_interactive",
     }
 )
 
@@ -192,10 +195,28 @@ def recover_expired_lease_interactive_ops_tasks(
     rows = list(db[OPS_TASKS_COL].find(filt, {"_id": 0}).sort("updated_at", 1).limit(max(5, min(limit * 4, 80))))
     now = datetime.now(timezone.utc)
     recovered: list[dict[str, Any]] = []
+    skipped_temporal: list[dict[str, Any]] = []
     for task in rows:
         if len(recovered) >= limit:
             break
         if not requires_manual_interactive_lane(task):
+            continue
+        from inneros_core_runtime.ops_temporal_authority import (
+            query_workflow_authority,
+            temporal_holds_interactive_claim,
+        )
+
+        auth = query_workflow_authority(task)
+        if temporal_holds_interactive_claim(auth):
+            skipped_temporal.append(
+                {
+                    "task_id": str(task.get("task_id") or ""),
+                    "status": str(task.get("status") or "claimed"),
+                    "skipped": "temporal_authority_live_claim",
+                    "temporal_phase": auth.get("phase"),
+                    "temporal_status": auth.get("status"),
+                }
+            )
             continue
         from inneros_core_runtime.ops_canary_fence import fence_synthetic_canary, should_fence_synthetic_canary
 
@@ -270,9 +291,14 @@ def recover_expired_lease_interactive_ops_tasks(
                     "automatic": True,
                     "node": socket.gethostname(),
                     "evidence_refs": [entry["task_id"] for entry in recovered],
-                    "details": {"recovered": recovered, "scanned": len(rows)},
+                    "details": {"recovered": recovered, "scanned": len(rows), "skipped_temporal": skipped_temporal},
                 }
             )
         except Exception:
             pass
-    return {"ok": True, "recovered": recovered, "scanned": len(rows)}
+    return {
+        "ok": True,
+        "recovered": recovered,
+        "skipped_temporal": skipped_temporal,
+        "scanned": len(rows),
+    }
