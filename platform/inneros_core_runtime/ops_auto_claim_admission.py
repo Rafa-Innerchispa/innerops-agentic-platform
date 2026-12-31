@@ -95,11 +95,24 @@ def claim_admission(
             "zombie:headless_dispatch_budget_exhausted",
         }
     )
+    _always_park_claim_errors = frozenset(
+        {
+            "resource_provider_allowance_exhausted",
+            "resource_budget_exhausted_or_execution_active",
+            "credit_guard_max_attempts",
+            "worktree_contamination_preflight_failed",
+            "execution_binding_unresolved",
+            "missing_repo_binding",
+            "zombie:resource_provider_allowance_exhausted",
+        }
+    )
     claim_err = str(task.get("claim_error") or "").strip()
     if claim_err:
         err_norm = claim_err
         while err_norm.startswith("queue_reconcile:"):
             err_norm = err_norm[len("queue_reconcile:") :].strip()
+        if err_norm in _always_park_claim_errors:
+            return denied(err_norm)
         if err_norm in _park_claim_errors or err_norm.startswith("zombie:"):
             try:
                 from inneros_core_runtime import execution_binding as _eb

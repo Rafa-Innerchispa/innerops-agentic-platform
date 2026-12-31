@@ -49,12 +49,17 @@ def handoff_ops_task(
         }
 
     now = _now()
+    from inneros_core_runtime.ops_execution_coherence import aligned_executor_fields
+
+    aligned = aligned_executor_fields(task, to_provider=to_prov, do_not_auto_dispatch=True)
     audit_entry = {
         "at": now,
         "from": from_prov,
         "to": to_prov,
         "reason": reason[:200],
         "invalidated_claim_token": tok[:8] + "…",
+        "execution_lane": aligned.get("execution_lane"),
+        "preferred_model": aligned.get("preferred_model"),
     }
     next_status = awaiting_claim_status_for_provider(to_prov)
     db[OPS_TASKS_COL].update_one(
@@ -62,7 +67,13 @@ def handoff_ops_task(
         {
             "$set": {
                 "assignee": to_prov,
+                "assigned_to": to_prov,
                 "preferred_provider": to_prov,
+                "execution_lane": aligned.get("execution_lane"),
+                "runner": aligned.get("runner"),
+                "preferred_model": aligned.get("preferred_model"),
+                "effective_model": aligned.get("effective_model"),
+                "do_not_auto_dispatch": True,
                 "status": next_status,
                 "updated_at": now,
                 "owner_authorized_at": now,
@@ -70,6 +81,7 @@ def handoff_ops_task(
                 "owner_authorization_channel": owner_channel,
                 "last_handoff_at": now,
                 "last_handoff_reason": reason[:200],
+                "payload": aligned.get("payload") or task.get("payload"),
             },
             "$unset": {
                 "claim_token": "",
