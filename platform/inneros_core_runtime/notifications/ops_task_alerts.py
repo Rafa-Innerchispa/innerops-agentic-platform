@@ -12,6 +12,9 @@ from raphiia_openai.notifications.evolution_client import send_alert_whatsapp
 from raphiia_openai.notifications.settings import NOTIFY_COOLDOWN_SEC
 
 NOTIFY_OPS_TASKS = os.getenv("NOTIFY_OPS_TASKS", "1") == "1"
+_PAID_IDE_PROVIDERS = frozenset(
+    {"cursor", "codex", "antigravity", "gemini", "chatgpt", "meta", "muse", "kiro"}
+)
 
 
 def _whatsapp_enabled() -> bool:
@@ -259,6 +262,44 @@ def _synthetic_ops_task_skip(task: dict[str, Any]) -> str | None:
     return None
 
 
+def _notify_ops_tasks_enabled() -> bool:
+    return os.getenv("NOTIFY_OPS_TASKS", "1").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _notify_create_auth_enabled() -> bool:
+    return os.getenv("NOTIFY_OPS_CREATE_AUTHORIZATION", "1").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _task_paid_ide_provider(task: dict[str, Any]) -> str:
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    return str(
+        task.get("assignee")
+        or task.get("preferred_provider")
+        or payload.get("preferred_provider")
+        or ""
+    ).strip().lower()
+
+
+_CANARY_FROM_AGENTS = frozenset(
+    {"inneros_fleet_canary_matrix", "inneros_node_e2e", "ops_quad_lane_canary", "cursor_overnight"}
+)
+
+
+def owner_must_be_pinged_on_create(task: dict[str, Any]) -> bool:
+    """CREATE_AUTHORIZATION=0 silences canaries; paid IDE still must ping Rafael."""
+    if _notify_create_auth_enabled():
+        return True
+    if _synthetic_ops_task_skip(task):
+        return False
+    from_agent = str(task.get("from_agent") or "").strip().lower()
+    if from_agent in _CANARY_FROM_AGENTS:
+        return False
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    paid = _task_paid_ide_provider(task) in _PAID_IDE_PROVIDERS
+    approval = task.get("owner_approval_required") is True or payload.get("owner_approval_required") is True
+    return bool(paid or approval)
+
+
 def notify_ops_owner_authorization_request(
     task: dict[str, Any],
     *,
@@ -267,8 +308,10 @@ def notify_ops_owner_authorization_request(
     force: bool = False,
 ) -> dict[str, Any]:
     """Telegram + Alexa al crear ops task: mismo registro, primera decisión gana."""
-    if not NOTIFY_OPS_TASKS or not NOTIFY_OPS_CREATE_AUTH:
+    if not _notify_ops_tasks_enabled():
         return {"ok": False, "skipped": "notifications_disabled"}
+    if not owner_must_be_pinged_on_create(task):
+        return {"ok": False, "skipped": "create_auth_disabled"}
 
     from inneros_core_runtime import ops_owner_auth_policy as ooap
     from inneros_core_runtime.notifications import inneros_ntfy_client as _ntfy
@@ -319,7 +362,7 @@ def notify_ops_owner_authorization_request(
     ha_owner_gate = (
         str(task.get("human_task_id") or "").upper().startswith("HA-")
         or bool(payload.get("headless_auto") or payload.get("ha_companion_ops"))
-        or prov_norm in {"cursor", "codex", "antigravity", "gemini", "chatgpt"}
+        or prov_norm in _PAID_IDE_PROVIDERS
         or str(task.get("status") or "") == "awaiting_owner_authorization"
     )
     if alert_kind == "internal_ready":
@@ -332,7 +375,7 @@ def notify_ops_owner_authorization_request(
     elif title.startswith("[Competencia/Externo"):
         icon = "🛂"
         headline = f"EXTERNO · {provider.upper()}"
-    elif ha_primary and prov_norm in {"cursor", "codex", "antigravity", "gemini", "chatgpt"}:
+    elif ha_primary and prov_norm in _PAID_IDE_PROVIDERS:
         icon = "🛂"
         headline = f"{prov_norm.upper()} · autorizar OPS"
     elif alert_kind == "internal_ready":
@@ -360,7 +403,7 @@ def notify_ops_owner_authorization_request(
     elif alert_kind == "internal_fix":
         spends = "Bloqueo de *ruta interna*; no es autorización de consumo externo ni gasto de créditos IDE."
         detail = f"\nPor qué no runner interno: {why}\n{internal_alt}\nAcción: registra `repo` owner/repo y reintenta."
-    elif ha_primary and prov_norm in {"cursor", "codex", "antigravity", "gemini", "chatgpt"}:
+    elif ha_primary and prov_norm in _PAID_IDE_PROVIDERS:
         spends = f"Esta tarea ejecutará *{prov_norm.upper()}* tras autorizar (headless en Intel)."
         detail = f"\n{action}" if action else ""
     else:
@@ -537,14 +580,20 @@ _AWAITING_CLAIM_STATUSES = frozenset(
         "awaiting_gemini_claim",
         "awaiting_chatgpt_claim",
         "awaiting_meta_claim",
+        "awaiting_kiro_claim",
         "awaiting_ide_claim",
     }
 )
 
 
-def notify_cursor_awaiting_claim(task: dict[str, Any], *, previous_status: str | None = None) -> dict[str, Any]:
+def notify_cursor_awaiting_claim(
+    task: dict[str, Any],
+    *,
+    previous_status: str | None = None,
+    force: bool = False,
+) -> dict[str, Any]:
     """Avisa al owner por WhatsApp cuando una ops task IDE espera claim (sin runner interno)."""
-    if not NOTIFY_OPS_TASKS or not NOTIFY_CURSOR_CLAIM:
+    if not _notify_ops_tasks_enabled() or not NOTIFY_CURSOR_CLAIM:
         return {"ok": False, "skipped": "notifications_disabled"}
 
     from inneros_core_runtime.execution_binding import requires_external_owner_authorization, resolve_execution_binding
@@ -554,15 +603,15 @@ def notify_cursor_awaiting_claim(task: dict[str, Any], *, previous_status: str |
         return {"ok": False, "skipped": "internal_task_no_ide_claim_gate"}
 
     status = str(task.get("status") or "").lower()
-    if status not in _AWAITING_CLAIM_STATUSES:
+    if status not in _AWAITING_CLAIM_STATUSES and not force:
         return {"ok": False, "skipped": f"status_not_awaiting:{status}"}
 
     prev = (previous_status or "").lower()
-    if prev == status:
+    if prev == status and not force:
         return {"ok": False, "skipped": "no_status_change"}
 
     tid = str(task.get("task_id") or "")
-    if owner_claim_duplicate_suppressed(tid):
+    if not force and owner_claim_duplicate_suppressed(tid):
         return {"ok": False, "skipped": "already_notified_on_create", "task_id": tid}
 
     provider = str(task.get("preferred_provider") or task.get("assignee") or "cursor").lower()
@@ -586,6 +635,10 @@ def notify_cursor_awaiting_claim(task: dict[str, Any], *, previous_status: str |
         hint = f"MCP meta_owner_order correlación {corr}" if corr else "meta_owner_order"
         title = "Meta/Muse OPS en espera"
         extra = "Owner: autoriza vía Telegram o Alexa (gasta la suscripción Meta/Muse al ejecutar)."
+    elif provider == "kiro" or status == "awaiting_kiro_claim":
+        hint = f"MCP kiro_owner_order correlación {corr}" if corr else "kiro_owner_order"
+        title = "Kiro OPS en espera"
+        extra = "Owner: autoriza vía Telegram o Alexa (gasta créditos promocionales Kiro; caducan ~48h)."
     else:
         hint = f"procede cursor {corr}" if corr else "procede cursor"
         title = "Cursor OPS en espera"
@@ -598,8 +651,8 @@ def notify_cursor_awaiting_claim(task: dict[str, Any], *, previous_status: str |
         f"Puedes autorizar cuando quieras; la tarea espera (Temporal ~7 días).\n"
         f"{ralfia_time.format_log()}"
     )
-    key = _dedupe_key("cursor_claim", f"{task.get('task_id')}:{status}")
-    if not _can_send("cursor_claim", key):
+    key = _dedupe_key("cursor_claim", f"{task.get('task_id')}:{status or 'resend'}")
+    if not _can_send("cursor_claim", key, force=force):
         return {"ok": False, "skipped": "cooldown_or_dedupe"}
 
     if _whatsapp_enabled():
@@ -622,6 +675,35 @@ def notify_cursor_awaiting_claim(task: dict[str, Any], *, previous_status: str |
         "status": status,
         "delivery_mode": delivered.get("delivery_mode"),
     }
+
+
+def resend_awaiting_claim_notification(task: dict[str, Any]) -> dict[str, Any]:
+    """Owner asked to re-ping Muse/Meta/Cursor claim. Clears local dedupe for this task."""
+    tid = str(task.get("task_id") or "").strip()
+    if not tid:
+        return {"ok": False, "error": "task_id_required"}
+    sent = [k for k in (_STATE.get("sent") or []) if tid not in str(k)]
+    _STATE["sent"] = sent
+    cd = _STATE.setdefault("cooldowns", {})
+    for k in list(cd):
+        if tid in str(k):
+            cd.pop(k, None)
+    try:
+        from datetime import datetime, timezone
+        from raphiia_openai import mongo_store
+        from inneros_core_runtime.coordination_live import OPS_TASKS_COL
+
+        db = mongo_store.get_db()
+        db[OPS_TASKS_COL].update_one(
+            {"task_id": tid},
+            {
+                "$unset": {"owner_whatsapp_auth_sent_at": ""},
+                "$set": {"owner_auth_resend_at": datetime.now(timezone.utc).isoformat()},
+            },
+        )
+    except Exception:
+        pass
+    return notify_cursor_awaiting_claim(task, previous_status="", force=True)
 
 
 def notify_ops_transition(
