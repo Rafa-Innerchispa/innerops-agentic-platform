@@ -291,10 +291,15 @@ def _headless_still_active(task: dict[str, Any]) -> bool:
 
 
 def should_review(task: dict[str, Any]) -> bool:
-    if str(task.get("review_verdict") or "").upper() == otrc.VERDICT_PASS:
+    verdict = str(task.get("review_verdict") or "").upper()
+    if verdict in {otrc.VERDICT_PASS, otrc.VERDICT_BLOCKED}:
         return False
     status = str(task.get("status") or "").lower()
     if status not in SCAN_STATUSES:
+        return False
+    if status in {"blocked", "pending_human_review"}:
+        return False
+    if otrc._changes_attempt_count(task) >= otrc.MAX_REVIEW_ATTEMPTS:
         return False
     if _headless_still_active(task):
         return False
@@ -320,6 +325,15 @@ def review_ops_task(
         return {"ok": False, "error": "task_not_found", "task_id": tid}
 
     assessment = assess_task(task)
+    if (
+        assessment.recommended_verdict == otrc.VERDICT_CHANGES_REQUIRED
+        and otrc._changes_attempt_count(task) >= otrc.MAX_REVIEW_ATTEMPTS
+    ):
+        assessment.recommended_verdict = otrc.VERDICT_BLOCKED
+        assessment.findings = (
+            f"review_attempts_exhausted:{otrc.MAX_REVIEW_ATTEMPTS}; " + (assessment.findings or "")
+        )[:4000]
+        assessment.escalate_owner = True
     auto_pass = apply_verdict if apply_verdict is not None else _bool_env("INNEROS_INDEPENDENT_REVIEWER_AUTO_APPLY", False)
     fail_closed_auto = (
         apply_verdict is None

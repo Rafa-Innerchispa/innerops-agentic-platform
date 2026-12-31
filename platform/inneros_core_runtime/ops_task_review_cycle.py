@@ -14,6 +14,22 @@ VERDICT_CHANGES_REQUIRED = "CHANGES_REQUIRED"
 VERDICT_BLOCKED = "BLOCKED"
 
 _REVIEWABLE = frozenset({"verification", "failed", "changes_required", "pending_human_review", "partial"})
+MAX_REVIEW_ATTEMPTS = 3
+
+
+def _changes_attempt_count(task: dict[str, Any]) -> int:
+    n = 0
+    try:
+        n = int(task.get("review_attempt") or 0)
+    except (TypeError, ValueError):
+        n = 0
+    journal = task.get("review_journal") if isinstance(task.get("review_journal"), list) else []
+    journal_n = sum(
+        1
+        for row in journal
+        if isinstance(row, dict) and str(row.get("verdict") or "").upper() == VERDICT_CHANGES_REQUIRED
+    )
+    return max(n, journal_n)
 
 
 def _attempt_id() -> str:
@@ -50,6 +66,12 @@ def submit_review_verdict(
     status = str(task.get("status") or "").lower()
     if v == VERDICT_PASS and status not in {"verification", "changes_required", "failed", "partial"}:
         return {"ok": False, "error": "pass_only_from_review_states", "status": status}
+
+    if v == VERDICT_CHANGES_REQUIRED and _changes_attempt_count(task) >= MAX_REVIEW_ATTEMPTS:
+        v = VERDICT_BLOCKED
+        findings = (
+            f"review_attempts_exhausted:{MAX_REVIEW_ATTEMPTS}; " + (findings or "")
+        )[:8000]
 
     now = ralfia_time.now_utc_iso()
     baseline = _baseline_evidence(task)
@@ -104,6 +126,7 @@ def submit_review_verdict(
                 "reviewer_id": reviewer_id,
                 "reviewed_at": now,
                 "review_findings": (findings or "")[:8000],
+                "review_attempt": _changes_attempt_count(task) + 1,
                 "payload": payload,
                 "updated_at": now,
                 "completion_certification": None,
@@ -171,11 +194,23 @@ def authorize_review_continue(
 
     now = ralfia_time.now_utc_iso()
     gen = int(task.get("review_retry_generation") or 0) + 1
+    if gen > MAX_REVIEW_ATTEMPTS:
+        return {
+            "ok": False,
+            "error": "review_attempts_exhausted",
+            "task_id": tid,
+            "generation": gen - 1,
+            "max_attempts": MAX_REVIEW_ATTEMPTS,
+        }
     payload = dict(task.get("payload") or {})
     payload["review_retry_authorized_at"] = now
     payload["review_retry_authorized_by"] = actor
     payload["review_retry_scope"] = (scope or "remediation_only")[:240]
     payload["review_cycle_active"] = True
+    payload["do_not_auto_dispatch"] = False
+    payload["bounded_model_attempts"] = 0
+    payload.pop("credit_pause_until", None)
+    payload.pop("last_credit_stop_reason", None)
     baseline = _baseline_evidence(task)
     if baseline.get("commit_sha"):
         payload["preserved_baseline_commit_sha"] = baseline["commit_sha"]
@@ -192,6 +227,9 @@ def authorize_review_continue(
         "claim_error_detail": None,
         "consecutive_claim_failures": 0,
         "claim_backoff_until": None,
+        "do_not_auto_dispatch": False,
+        "headless_dispatch_attempts": 0,
+        "bounded_model_attempts": 0,
         "updated_at": now,
     }
     db[OPS_TASKS_COL].update_one(
@@ -206,6 +244,8 @@ def authorize_review_continue(
                 "headless_last_result": "",
                 "completion_gate_error": "",
                 "verification_error": "",
+                "resource_guard": "",
+                "credit_pause_until": "",
             },
             "$inc": {"revision": 1},
         },
@@ -220,10 +260,20 @@ def authorize_review_continue(
                 {"task_id": tid},
                 {"$set": {"status": f"awaiting_{prov}_claim", "updated_at": now}, "$inc": {"revision": 1}},
             )
-        reclaim = ior.claim_ops_task("cursor", task_id=tid, owner_approved=True, owner_actor=actor)
+        reclaim = ior.claim_ops_task(prov, task_id=tid, owner_approved=True, owner_actor=actor)
         if not reclaim.get("ok"):
             return {"ok": False, "error": "reclaim_failed", "task_id": tid, "claim": reclaim}
         task = db[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or task
+
+    temporal_out: dict[str, Any] | None = None
+    try:
+        from inneros_core_runtime.ops_temporal_recovery import reopen_ops_temporal_execution
+
+        temporal_out = reopen_ops_temporal_execution(
+            tid, reason="authorize_review_continue", actor=actor
+        )
+    except Exception as exc:
+        temporal_out = {"ok": False, "error": type(exc).__name__, "detail": str(exc)[:240]}
 
     spawn_out: dict[str, Any] | None = None
     if spawn_headless and prov == "cursor":
@@ -238,6 +288,14 @@ def authorize_review_continue(
         from inneros_core_runtime import antigravity_headless_dispatch as agd
 
         spawn_out = agd.spawn_headless_execute(tid, force_retry=True)
+    elif spawn_headless and prov in {"meta", "muse"}:
+        from inneros_core_runtime import meta_headless_dispatch as mhd
+
+        spawn_out = mhd.spawn_headless_execute(tid, force_retry=True)
+    elif spawn_headless and prov == "kiro":
+        from inneros_core_runtime import interactive_provider_bounded_executor as ipbe
+
+        spawn_out = ipbe.execute_claimed_task(tid, "kiro")
 
     return {
         "ok": True,
@@ -246,6 +304,7 @@ def authorize_review_continue(
         "review_retry_generation": gen,
         "provider": prov,
         "spawn": spawn_out,
+        "temporal": temporal_out,
         "owner_say_to_user_es": f"Reintento {gen} autorizado en la misma OPS {tid}. Sin nueva orden.",
     }
 

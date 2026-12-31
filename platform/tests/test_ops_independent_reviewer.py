@@ -127,6 +127,12 @@ def test_review_auto_applies_changes_not_pass():
     assert submitted == []
 
 
+def test_should_review_stops_after_three_changes():
+    journal = [{"verdict": "CHANGES_REQUIRED", "reviewer_id": "AG-62"} for _ in range(3)]
+    task = _coding_task(status="changes_required", review_attempt=3, review_journal=journal)
+    assert oir.should_review(task) is False
+
+
 def test_nested_checklist_pending_is_not_requeued_as_evidence():
     nested = "evidence_required_pendiente:" + ("x" * 80)
     task = _coding_task(
