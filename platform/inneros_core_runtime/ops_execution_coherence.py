@@ -1,0 +1,349 @@
+"""Keep provider, lane, model and repo coherent so create/handoff/claim cannot stall.
+
+The 31-Dec stalls were the same class of bug in four costumes:
+- coding ops with no repo (`missing_repo_binding`) sat blocked forever
+- executor handoff changed assignee but left the previous `*_interactive` lane
+- preflight failures (dirty worktree, quota) counted as paid model attempts
+- owner auth on an IDE lane still auto-spawned paid headless
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+from zoneinfo import ZoneInfo
+
+INNEROS_PLATFORM_REPO = "Rafa-Innerchispa/innerops-agentic-platform"
+
+# Failures that never reached a paid model. Do not increment bounded_model_attempts.
+PREFLIGHT_NO_SPEND_ERRORS = frozenset(
+    {
+        "worktree_contamination_preflight_failed",
+        "resource_provider_allowance_exhausted",
+        "resource_budget_exhausted_or_execution_active",
+        "missing_repo_binding",
+        "execution_binding_unresolved",
+        "bounded_runner_requires_repo",
+        "interactive_handoff_required",
+        "interactive_lane",
+        "task_not_executable",
+    }
+)
+
+# Cursor/Codex/Antigravity/Kiro "procede" means an IDE session, not HA headless.
+IDE_SESSION_NO_AUTO_HEADLESS = frozenset(
+    {"cursor", "codex", "antigravity", "gemini", "chatgpt", "kiro"}
+)
+
+_PLATFORM_MARKERS = (
+    "inneros —",
+    "inneros -",
+    "inneros —",
+    "mcp gateway",
+    "second brain",
+    "dev swarm",
+    "autorizacion",
+    "autorización",
+    "timestamps de historial",
+    "innerops-agentic-platform",
+    "capability gateway",
+    "coordinación",
+    "coordinacion",
+    "routing, autorizaciones",
+    "headless, coordinación",
+)
+
+_RELATED_PLATFORM = frozenset(
+    {
+        "inneros",
+        "innerops-agentic-platform",
+        "inneros / access one / second brain",
+        "inneros / access one / second brain",
+    }
+)
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def owner_timestamp(value: str | datetime | None = None) -> dict[str, str]:
+    """UTC persistente + hora visible America/Guayaquil con segundos."""
+    if isinstance(value, datetime):
+        dt = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    elif value:
+        text = str(value).replace("Z", "+00:00")
+        try:
+            dt = datetime.fromisoformat(text)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+        except ValueError:
+            dt = datetime.now(timezone.utc)
+    else:
+        dt = datetime.now(timezone.utc)
+    gyt = dt.astimezone(ZoneInfo("America/Guayaquil"))
+    return {
+        "utc": dt.astimezone(timezone.utc).isoformat(timespec="seconds"),
+        "america_guayaquil": gyt.strftime("%Y-%m-%d %H:%M:%S GYT"),
+    }
+
+
+def is_preflight_no_spend(error_code: str) -> bool:
+    err = str(error_code or "").strip().lower()
+    if err in PREFLIGHT_NO_SPEND_ERRORS:
+        return True
+    return "preflight" in err or "contamination" in err or "allowance_exhausted" in err
+
+
+def interactive_lane_for(provider: str) -> str:
+    from inneros_core_runtime.agent_provider_registry import normalize_provider
+
+    key = normalize_provider(provider)
+    spec_lane = ""
+    try:
+        from inneros_core_runtime import agent_provider_registry as apr
+
+        spec = apr.provider_spec(key) or {}
+        spec_lane = str(spec.get("default_lane") or "")
+    except Exception:
+        spec_lane = ""
+    return spec_lane or f"{key}_interactive"
+
+
+def coerce_lane_to_provider(provider: str, lane: str) -> str:
+    """If an IDE provider is paired with another IDE's lane, keep the provider."""
+    from inneros_core_runtime.agent_provider_registry import interactive_providers, normalize_provider
+
+    prov = normalize_provider(provider)
+    current = str(lane or "").strip().lower()
+    if prov not in interactive_providers():
+        return current
+    expected = interactive_lane_for(prov)
+    if current.endswith("_interactive") and current != expected:
+        return expected
+    if current in {"interactive_ide", "owner_handoff", "external_ide", "cursor_session"}:
+        return expected
+    return current
+
+
+def infer_coordination_repo(task: dict[str, Any]) -> str | None:
+    """InnerOS coordination/MCP coding without a repo binds the platform repo.
+
+    Never invents Access One's product repo; that work stays Codex-owned.
+    """
+    from inneros_core_runtime.ops_create_binding_validate import canonicalize_repo_ref
+
+    raw = str(task.get("repo") or "").strip()
+    if raw:
+        return canonicalize_repo_ref(raw)
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    for key in ("canonical_repo", "binding_repo"):
+        hint = str(payload.get(key) or "").strip()
+        if hint and "/" in hint and " " not in hint:
+            return canonicalize_repo_ref(hint)
+    if payload.get("avoid_active_access_one_conflicts") is True:
+        return INNEROS_PLATFORM_REPO
+    related = str(task.get("related_project") or task.get("project_id") or "").strip()
+    if related.lower() in _RELATED_PLATFORM or related.lower().startswith("inneros /"):
+        return INNEROS_PLATFORM_REPO
+    blob = " ".join(
+        str(task.get(k) or "")
+        for k in ("title", "objective", "description", "related_project", "project_id")
+    ).lower()
+    if "inneros-buildings-access-one" in blob and "mcp" not in blob:
+        return None
+    if any(marker in blob for marker in _PLATFORM_MARKERS):
+        return INNEROS_PLATFORM_REPO
+    if "inneros" in blob and "mcp" in blob:
+        return INNEROS_PLATFORM_REPO
+    return None
+
+
+def aligned_executor_fields(
+    task: dict[str, Any],
+    *,
+    to_provider: str,
+    do_not_auto_dispatch: bool = True,
+) -> dict[str, Any]:
+    """Mongo $set fragment: assignee, lane, model and awaiting status stay a triple."""
+    from inneros_core_runtime.agent_provider_registry import normalize_provider
+    from inneros_core_runtime.interactive_ops_runner import pinned_model
+    from inneros_core_runtime.ops_awaiting_claim import awaiting_claim_status_for_provider
+
+    prov = normalize_provider(to_provider)
+    lane = interactive_lane_for(prov)
+    # Drop the previous provider's pin. resolve_preferred_model() would otherwise
+    # keep composer-2.5-fast after Cursor→Kiro (ops_eefde / exec_ef7949b9862d).
+    scratch = dict(task or {})
+    scratch.pop("preferred_model", None)
+    scratch.pop("effective_model", None)
+    pin = str(pinned_model(prov, scratch) or "").strip()
+    fields: dict[str, Any] = {
+        "assignee": prov,
+        "assigned_to": prov,
+        "preferred_provider": prov,
+        "execution_lane": lane,
+        "runner": lane,
+        "preferred_model": pin,
+        "effective_model": pin,
+        "do_not_auto_dispatch": bool(do_not_auto_dispatch),
+        "status": awaiting_claim_status_for_provider(prov),
+        "updated_at": _now(),
+    }
+    payload = dict(task.get("payload") or {})
+    payload["do_not_auto_dispatch"] = bool(do_not_auto_dispatch)
+    payload["preferred_provider"] = prov
+    payload["preferred_model"] = pin
+    fields["payload"] = payload
+    return fields
+
+
+def reassign_waiting_executor(
+    task_id: str,
+    to_provider: str,
+    *,
+    owner_actor: str = "RAFAEL",
+    reason: str = "owner_reassign_waiting",
+    db: Any | None = None,
+) -> dict[str, Any]:
+    """Move a waiting/blocked ops to another IDE without a live claim token.
+
+    Refuses to steal Codex Access One product work.
+    """
+    from raphiia_openai import mongo_store
+
+    from inneros_core_runtime.coordination_live import OPS_TASKS_COL
+
+    tid = (task_id or "").strip()
+    if not tid:
+        return {"ok": False, "error": "task_id_required"}
+    coll_db = db if db is not None else mongo_store.get_db()
+    coll = coll_db[OPS_TASKS_COL]
+    task = coll.find_one({"task_id": tid}, {"_id": 0}) or {}
+    if not task:
+        return {"ok": False, "error": "task_not_found", "task_id": tid}
+    repo = str(task.get("repo") or "").lower()
+    assignee = str(task.get("assignee") or "").lower()
+    if "inneros-buildings-access-one" in repo and assignee == "codex":
+        return {
+            "ok": False,
+            "error": "access_one_codex_protected",
+            "task_id": tid,
+        }
+    status = str(task.get("status") or "").lower()
+    waiting = (
+        status.startswith("awaiting_")
+        or status
+        in {
+            "blocked",
+            "changes_required",
+            "queued",
+            "waiting_for_binding",
+            "failed",
+        }
+    )
+    if not waiting:
+        return {"ok": False, "error": "not_waiting", "status": status, "task_id": tid}
+    now = _now()
+    fields = aligned_executor_fields(task, to_provider=to_provider, do_not_auto_dispatch=True)
+    fields.update(
+        {
+            "owner_authorized_at": now,
+            "owner_authorized_by": owner_actor,
+            "owner_authorization_channel": "owner_reassign_waiting",
+            "last_handoff_at": now,
+            "last_handoff_reason": (reason or "")[:240],
+            "claim_error": "",
+        }
+    )
+    audit = {
+        "at": now,
+        "from": str(task.get("assignee") or ""),
+        "to": fields["assignee"],
+        "reason": (reason or "")[:200],
+        "owner_actor": owner_actor,
+        "mode": "reassign_waiting",
+    }
+    coll.update_one(
+        {"task_id": tid},
+        {
+            "$set": fields,
+            "$unset": {
+                "claim_token": "",
+                "lease_until": "",
+                "claimed_at": "",
+                "claimed_by": "",
+                "claim_host": "",
+                "claim_backoff_until": "",
+                "binding_blockers": "",
+            },
+            "$inc": {"handoff_generation": 1, "revision": 1},
+            "$push": {"handoff_audit": {"$each": [audit], "$slice": -30}},
+        },
+    )
+    return {
+        "ok": True,
+        "task_id": tid,
+        "from_provider": str(task.get("assignee") or ""),
+        "to_provider": fields["assignee"],
+        "status": fields["status"],
+        "execution_lane": fields["execution_lane"],
+    }
+
+
+def repair_incoherent_executors(*, limit: int = 40, db: Any | None = None) -> dict[str, Any]:
+    """Fix live stalls: provider/lane mismatch and InnerOS repo inference."""
+    from raphiia_openai import mongo_store
+
+    from inneros_core_runtime.agent_provider_registry import interactive_providers, normalize_provider
+    from inneros_core_runtime.coordination_live import OPS_TASKS_COL
+    from inneros_core_runtime.ops_create_binding_validate import repair_stale_binding_validations
+
+    coll_db = db if db is not None else mongo_store.get_db()
+    coll = coll_db[OPS_TASKS_COL]
+    terminal = {"completed", "cancelled", "canceled", "superseded"}
+    rows = list(
+        coll.find(
+            {
+                "status": {"$nin": sorted(terminal)},
+                "$or": [
+                    {"execution_lane": {"$regex": "_interactive$"}},
+                    {"binding_blockers.0": {"$exists": True}},
+                    {"claim_error": "execution_binding_unresolved"},
+                    {"claim_error": "missing_repo_binding"},
+                ],
+            },
+            {"_id": 0},
+        ).limit(max(1, min(int(limit), 80)))
+    )
+    aligned: list[str] = []
+    ide = interactive_providers()
+    for task in rows:
+        tid = str(task.get("task_id") or "").strip()
+        if not tid:
+            continue
+        prov = normalize_provider(
+            task.get("preferred_provider") or task.get("assignee") or task.get("assigned_to")
+        )
+        if prov not in ide:
+            continue
+        expected = interactive_lane_for(prov)
+        lane = str(task.get("execution_lane") or "").strip().lower()
+        if lane == expected:
+            continue
+        if not (lane.endswith("_interactive") or lane in {"interactive_ide", "owner_handoff", "external_ide", "cursor_session", ""}):
+            continue
+        fields = aligned_executor_fields(task, to_provider=prov, do_not_auto_dispatch=True)
+        # Keep current waiting/blocked status class; only replace generic awaiting_ide_claim.
+        status = str(task.get("status") or "")
+        if status not in {"awaiting_ide_claim", "waiting_for_binding", "queued"}:
+            fields.pop("status", None)
+        coll.update_one({"task_id": tid}, {"$set": fields, "$inc": {"revision": 1}})
+        aligned.append(tid)
+    binding = repair_stale_binding_validations(limit=limit, db=coll_db)
+    return {
+        "ok": True,
+        "aligned": aligned,
+        "aligned_count": len(aligned),
+        "binding_repair": binding,
+    }

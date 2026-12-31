@@ -359,6 +359,26 @@ def _detect_worktree_contamination(wt_path: Path, *, max_files: int = 40) -> dic
     return {"contaminated": False, "raw_changed_files": len(raw_lines), "substantive_changed_files": len(ignore_lines)}
 
 
+def _try_clear_line_ending_contamination(wt_path: Path, contamination: dict[str, Any]) -> dict[str, Any]:
+    """CRLF-only drift is not task work; restore and re-check before failing closed."""
+    if contamination.get("reason") != "mass_line_ending_or_metadata_drift":
+        return contamination
+    try:
+        subprocess.run(
+            ["git", "restore", "."],
+            cwd=str(wt_path),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    except Exception:
+        return contamination
+    again = _detect_worktree_contamination(wt_path)
+    if not again.get("contaminated"):
+        again["cleared_line_ending_drift"] = True
+    return again
+
+
 def _default_verify_command(
     envelope_dict: Dict[str, Any],
     *,
@@ -452,6 +472,8 @@ def run_bounded_executor(
 
     contamination = _detect_worktree_contamination(wt_path)
     if contamination.get("contaminated"):
+        contamination = _try_clear_line_ending_contamination(wt_path, contamination)
+    if contamination.get("contaminated"):
         return {
             "ok": False,
             "task_id": envelope_dict.get("task_id"),
@@ -460,6 +482,7 @@ def run_bounded_executor(
             "work_branch": work_branch,
             "git_before_sha": _baseline_sha or None,
             "worktree_preflight": contamination,
+            "error": "worktree_contamination_preflight_failed",
             "test_results": {
                 "exit_code": 2,
                 "ok": False,

@@ -61,12 +61,22 @@ def headless_denial(
         return "execution_paused_for_deploy"
     if task.get("execution_stop"):
         return "owner_stopped_execution"
-    if not odep.owner_autonomous_dispatch_unlocked(task):
-        if any(
-            "interactive" in str(source.get("execution_lane") or "").lower()
-            for source in (task, payload)
-        ):
+    interactive = any(
+        "interactive" in str(source.get("execution_lane") or "").lower()
+        for source in (task, payload)
+    )
+    if interactive and expected in {
+        "cursor",
+        "codex",
+        "antigravity",
+        "gemini",
+        "chatgpt",
+        "kiro",
+    }:
+        if not payload.get("allow_paid_headless"):
             return "interactive_lane"
+    if interactive and not odep.owner_autonomous_dispatch_unlocked(task):
+        return "interactive_lane"
     if task_provider(task) != expected:
         return "different_assignee"
     if expected in PAID_HEADLESS_PROVIDERS:
@@ -80,6 +90,14 @@ def headless_denial(
     last = task.get("headless_last_result") or {}
     if last.get("completion_submitted") or last.get("completion_policy_blocked"):
         return "awaiting_completion_verification"
+    last_err = str(last.get("error") or task.get("claim_error") or "")
+    if last_err in {
+        "resource_provider_allowance_exhausted",
+        "resource_budget_exhausted_or_execution_active",
+        "credit_guard_max_attempts",
+        "worktree_contamination_preflight_failed",
+    }:
+        return last_err
     if check_budget:
         try:
             attempts = int(task.get("headless_dispatch_attempts") or 0)
