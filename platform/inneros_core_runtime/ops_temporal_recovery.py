@@ -70,8 +70,9 @@ def reopen_ops_temporal_execution(
         return {"ok": False, "error": "task_not_found", "task_id": tid}
 
     from inneros_core_runtime import ops_deploy_execution_pause as odep
+    from inneros_core_runtime.ops_execution_coherence import interactive_claim_overrides_freeze
 
-    if odep.execution_automation_frozen(task):
+    if odep.execution_automation_frozen(task) and not interactive_claim_overrides_freeze(task):
         return {
             "ok": False,
             "error": "temporal_reopen_blocked_deploy_pause",
