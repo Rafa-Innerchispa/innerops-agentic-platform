@@ -350,12 +350,15 @@ def sync_all_entities_accounting(
     return {"ok": True, "backfill": backfill, "entities": results}
 
 
-def accounting_entities_status() -> dict[str, Any]:
+def accounting_entities_status(entity_id: str | None = None, **_: Any) -> dict[str, Any]:
     db = mongo_store.get_db()
     from collections import Counter
 
+    wanted = str(entity_id or "").strip()
     out: list[dict[str, Any]] = []
     for ent in entities.list_entities():
+        if wanted and ent.entity_id != wanted and wanted not in {ent.entity_id, f"ent_{ent.entity_id}"}:
+            continue
         key_ok = bool(entities.entity_api_key(ent))
         doc_filt = {"contifico_entity_id": ent.entity_id}
         legacy = {"contifico_entity_id": {"$exists": False}} if ent.entity_id == "pcdoctor" else {}

@@ -152,18 +152,27 @@ def handle_owner_reply(
                 "task_id": tid,
                 "action": "deny_closed",
             }
-        out = durable_coordination_spine.signal_task_workflow(tid, "cancel", f"owner_rejected_{channel}")
-        if out.get("ok"):
-            cancelled = cor.cancel_ops_task(
-                tid, owner_actor=owner_actor, reason="owner_cancel", channel=channel, known_task=task,
+        cancelled = cor.cancel_ops_task(
+            tid, owner_actor=owner_actor, reason="owner_cancel", channel=channel, known_task=task,
+        )
+        if cancelled.get("ok"):
+            ops_pending.mark_cancel_requested(tid)
+        temporal: dict = {"ok": False}
+        try:
+            temporal = dict(
+                durable_coordination_spine.signal_task_workflow(tid, "cancel", f"owner_rejected_{channel}") or {}
             )
-            if cancelled.get("ok"):
-                ops_pending.mark_cancel_requested(tid)
+        except Exception as exc:
+            temporal = {"ok": False, "error": type(exc).__name__, "detail": str(exc)[:200]}
+        out = temporal
         task_after = db[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or task
         status_after = str(task_after.get("status") or "").lower()
         if status_after in {"cancelled", "canceled", "superseded"}:
             ops_pending.clear_pending(tid)
             body = f"❌ Acción cancelada · {tid}"
+            action = "deny"
+        elif cancelled.get("ok"):
+            body = f"❌ Acción cancelada · {tid} (tablero cerrado; Temporal {temporal.get('error') or 'pendiente'})"
             action = "deny"
         elif out.get("ok"):
             body = f"⏳ Cancelación solicitada · {tid} · esperando confirmación del workflow"
@@ -172,7 +181,7 @@ def handle_owner_reply(
             body = f"❌ No pude solicitar cancelación · {tid}"
             action = "deny_failed"
         return {
-            "ok": bool(out.get("ok")),
+            "ok": bool(cancelled.get("ok") or out.get("ok")),
             "text": body,
             "task_id": tid,
             "action": action,

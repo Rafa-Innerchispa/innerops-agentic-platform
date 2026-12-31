@@ -132,6 +132,8 @@ def record_supervisor_review(
     if task.get("revision") is not None:
         filt["revision"] = task["revision"]
 
+    payload = dict(task.get("payload") or {})
+    payload["review_cycle_active"] = True
     patch = {
         "status": "changes_required",
         "review_recoverable": True,
@@ -142,8 +144,10 @@ def record_supervisor_review(
         "review_provider_effective": review.get("provider_effective"),
         "review_cost_usd": review.get("inference_cost_usd", 0.0),
         "review_backoff_until": _iso_after(_backoff_seconds(attempt)),
+        "review_verdict": verdict,
         "updated_at": now,
         "updated_by": actor,
+        "payload": payload,
     }
     change = db[OPS_TASKS_COL].update_one(filt, {"$set": patch, "$inc": {"revision": 1}})
     if getattr(change, "modified_count", 0) != 1:
@@ -158,6 +162,18 @@ def record_supervisor_review(
         status="changes_required",
         payload={"attempt": attempt, "review": review},
     )
+    if task.get("owner_authorized_at"):
+        try:
+            from inneros_core_runtime.ops_remediation_schedule import schedule_ops_remediation
+
+            schedule_ops_remediation(
+                tid,
+                "review_changes_required",
+                delay_seconds=8,
+                source="ops_durable_review_loop",
+            )
+        except Exception:
+            pass
     return {"ok": True, "task_id": tid, "status": "changes_required", "review": review, "event_id": eid}
 
 

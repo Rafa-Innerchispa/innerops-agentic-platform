@@ -1140,7 +1140,7 @@ async def activity_sync_mongo_mirror(envelope_dict: Dict[str, Any], status: str,
         col = db["ralfia_ops_tasks"]
         task_id = envelope_dict.get("task_id")
         now = datetime.now(timezone.utc).isoformat()
-        
+
         # Mirror projection update
         mirror_fields = {
             "status": status,
@@ -1177,6 +1177,17 @@ async def activity_sync_mongo_mirror(envelope_dict: Dict[str, Any], status: str,
             mirror_status = "worker_starting"
             mirror_fields["status"] = mirror_status
         existing = col.find_one({"task_id": task_id}) or {}
+        if existing.get("execution_stop") or str(existing.get("status") or "").lower() in {
+            "cancelled",
+            "canceled",
+        }:
+            return {"ok": True, "skipped": "execution_stop_or_cancelled", "task_id": task_id}
+        env_wf = str(envelope_dict.get("workflow_id") or "").strip()
+        stored_wf = str(existing.get("workflow_id") or "").strip()
+        if ":g" in env_wf:
+            mirror_fields["workflow_id"] = env_wf
+        elif ":g" in stored_wf:
+            mirror_fields["workflow_id"] = stored_wf
         previous_status = str((existing or {}).get("status") or "")
         protected_claim = False
         try:
@@ -1188,6 +1199,36 @@ async def activity_sync_mongo_mirror(envelope_dict: Dict[str, Any], status: str,
         except Exception:
             protected_claim = False
         incoming_status = str(status or "").lower()
+        prev_l = previous_status.lower()
+        _review_or_terminal = {
+            "changes_required",
+            "pending_human_review",
+            "failed",
+            "blocked",
+            "completed",
+            "cancelled",
+            "canceled",
+            "completed_verified",
+        }
+        _claim_rewind = {
+            "claimed",
+            "awaiting_cursor_claim",
+            "awaiting_codex_claim",
+            "awaiting_antigravity_claim",
+            "awaiting_gemini_claim",
+            "awaiting_chatgpt_claim",
+            "awaiting_meta_claim",
+            "awaiting_kiro_claim",
+            "awaiting_ide_claim",
+            "dispatched",
+            "queued",
+            "in_progress",
+            "running",
+            "worker_starting",
+        }
+        if prev_l in _review_or_terminal and incoming_status in _claim_rewind:
+            # Catch-up cursor_claim_handoff must not wipe AG-62 CHANGES_REQUIRED.
+            mirror_fields.pop("status", None)
         if protected_claim and incoming_status not in {
             "completed",
             "failed",
@@ -1232,6 +1273,17 @@ async def activity_sync_mongo_mirror(envelope_dict: Dict[str, Any], status: str,
         )
         task_row = col.find_one({"task_id": task_id}, {"_id": 0}) or {**mirror_fields, "task_id": task_id}
         if previous_status != effective_status:
+            try:
+                from inneros_core_runtime.notion_coordination import mirror_ops_task_to_notion
+
+                mirror_ops_task_to_notion(
+                    task_row,
+                    source="mongo_mirror",
+                    comment=effective_status in {"completed", "failed", "blocked", "cancelled", "canceled"},
+                    phase=str(effective_status or ""),
+                )
+            except Exception:
+                logger.debug("notion ops ledger mirror skipped", exc_info=True)
             try:
                 from inneros_core_runtime.notifications import inneros_owner_lifecycle as life
 

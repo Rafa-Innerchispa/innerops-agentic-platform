@@ -631,6 +631,14 @@ def _switch_locked(target: str, *, reason: str = "", actor: str = "cli", force: 
     # 0. No interrumpir un render en curso. El horario no puede tirar un video
     #    que está a medias: se espera a que drene o se rechaza el cambio.
     if current == "video" and target != "video":
+        if video_stack_up() and not force:
+            _say("Wan/Comfy vivo; no cambio de modo GPU")
+            return {
+                "ok": False,
+                "error": "wan_live_no_switch",
+                "mode": current,
+                "hint": "Wan live: no cambiar GPU. Espera a que termine o usa --force solo con autorización del owner.",
+            }
         jobs = active_jobs()
         if jobs.get("video_busy"):
             if not force:

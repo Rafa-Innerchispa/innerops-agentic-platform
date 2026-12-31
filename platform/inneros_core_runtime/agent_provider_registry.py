@@ -8,7 +8,7 @@ from typing import Any
 
 from inneros_core_runtime import agent_identity
 
-_DEFAULT_IDE = frozenset({"cursor", "codex", "antigravity", "gemini", "chatgpt", "meta"})
+_DEFAULT_IDE = frozenset({"cursor", "codex", "antigravity", "gemini", "chatgpt", "meta", "kiro"})
 _DEFAULT_INTERNAL = frozenset({
     "local", "dev_swarm", "dev-swarm", "temporal",
     # Actor mailboxes use underscores, while execution providers use hyphens.
@@ -35,6 +35,9 @@ def normalize_provider(value: str | None) -> str:
         "muse-code": "meta",
         "muse-cli": "meta",
         "muse-wonder": "meta",
+        "amazon-kiro": "kiro",
+        "kiro-cli": "kiro",
+        "kiro-ide": "kiro",
     }
     return aliases.get(raw, raw)
 
@@ -56,6 +59,8 @@ def infer_programming_provider(text: str, *, default: str = "antigravity") -> st
     blob = f" {(text or '').lower()} "
     if _META_OWNER_RE.search(blob):
         return "meta"
+    if re.search(r"(?<![a-z0-9])kiro(?![a-z0-9])", blob, re.I):
+        return "kiro"
     for provider, markers in _OWNER_PROVIDER_MARKERS:
         if any(marker in blob for marker in markers):
             return provider
@@ -64,7 +69,7 @@ def infer_programming_provider(text: str, *, default: str = "antigravity") -> st
 
 _DISPATCH_RE = re.compile(
     r"\b(?:m[aá]nda(?:le|lo|sela)?|env[ií]a(?:le|lo)?|asign[ae]|p[ií]dele|enc[aá]rgale|dile)\b"
-    r".{0,64}\b(?:muse|meta|codex|cursor|antigravity|anti[\s-]?gravedad|anti-gravity)\b",
+    r".{0,64}\b(?:muse|meta|codex|cursor|antigravity|anti[\s-]?gravedad|anti-gravity|kiro)\b",
     re.I | re.S,
 )
 _GENERIC_CREATE_ASSIGNEES = frozenset(
@@ -200,4 +205,5 @@ register_interactive_provider(
 register_interactive_provider("gemini", default_lane="gemini_interactive", pinned_model_env="GEMINI_OPS_PINNED_MODEL")
 register_interactive_provider("meta", default_lane="meta_interactive", pinned_model_env="META_OPS_PINNED_MODEL")
 register_interactive_provider("chatgpt", default_lane="chatgpt_interactive", pinned_model_env="CHATGPT_OPS_PINNED_MODEL")
+register_interactive_provider("kiro", default_lane="kiro_interactive", pinned_model_env="KIRO_OPS_PINNED_MODEL")
 _load_env_extra()

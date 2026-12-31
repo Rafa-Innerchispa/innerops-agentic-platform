@@ -50,6 +50,38 @@ class OpsRemediationAgentTests(unittest.TestCase):
         self.assertTrue(out.get("ok"))
         self.assertTrue(out.get("dry_run"))
 
+    def test_review_redispatch_after_changes_required(self) -> None:
+        task = {
+            "task_id": "ops_review1",
+            "status": "changes_required",
+            "review_verdict": "CHANGES_REQUIRED",
+            "owner_authorized_at": "2026-01-01T00:00:00+00:00",
+            "review_retry_generation": 0,
+            "payload": {"review_cycle_active": True},
+        }
+        self.assertEqual(ora.classify_remediation(task), "review_redispatch")
+
+    def test_review_redispatch_skipped_at_max_generation(self) -> None:
+        task = {
+            "task_id": "ops_review_cap",
+            "status": "changes_required",
+            "review_verdict": "CHANGES_REQUIRED",
+            "owner_authorized_at": "2026-01-01T00:00:00+00:00",
+            "review_retry_generation": ora._MAX_REVIEW_REDISPATCH_GENERATION,
+            "payload": {"review_cycle_active": True},
+        }
+        self.assertIsNone(ora.classify_remediation(task))
+
+    def test_review_redispatch_skipped_without_review_cycle_flag(self) -> None:
+        task = {
+            "task_id": "ops_review2",
+            "status": "changes_required",
+            "review_verdict": "CHANGES_REQUIRED",
+            "owner_authorized_at": "2026-01-01T00:00:00+00:00",
+            "payload": {},
+        }
+        self.assertIsNone(ora.classify_remediation(task))
+
 
 if __name__ == "__main__":
     unittest.main()

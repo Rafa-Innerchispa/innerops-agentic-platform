@@ -215,7 +215,25 @@ def apply_owner_decision(
     if not updated:
         return {"ok": False, "error": "cas_failed"}
     if decision != "approve":
-        return {"ok": True, "task_id": task_id, "decision": "cancel", "authorized": False}
+        cancelled: dict[str, Any] = {"ok": False}
+        try:
+            from inneros_core_runtime import cursor_ops_runner as cor
+
+            cancelled = cor.cancel_ops_task(
+                task_id,
+                owner_actor=owner_user_id or "RAFAEL",
+                reason="owner_cancel",
+                channel="ha_companion_ops",
+            )
+        except Exception as exc:
+            cancelled = {"ok": False, "error": type(exc).__name__, "detail": str(exc)[:300]}
+        return {
+            "ok": True,
+            "task_id": task_id,
+            "decision": "cancel",
+            "authorized": False,
+            "cancelled": cancelled,
+        }
     provider = str(row.get("provider") or "cursor").lower()
     owner_actor = owner_user_id or "RAFAEL"
     channel = "ha_companion_ops"

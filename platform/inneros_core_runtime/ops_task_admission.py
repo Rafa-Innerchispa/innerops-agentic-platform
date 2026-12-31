@@ -266,10 +266,87 @@ def normalize_ops_admission(task: dict[str, Any]) -> dict[str, Any]:
     return odp.apply_dispatch_policy(doc)
 
 
+def _agentic_hygiene_hijack_patch(task: dict[str, Any]) -> dict[str, Any] | None:
+    """Undo coordination_backlog_hygiene forcing device_fabric on IDE/agentic lanes."""
+    lane = str(task.get("execution_lane") or "").strip().lower()
+    if lane not in _AGENTIC_PROTECTED_LANES:
+        return None
+    payload = dict(task.get("payload") or {})
+    tclass = str(task.get("task_class") or "").lower()
+    policy = str(task.get("execution_policy") or "").lower()
+    hijacked = task.get("cleanup_bucket") == "needs_device_fabric_lane" or task.get(
+        "coordination_bucket"
+    ) == "needs_device_fabric_lane"
+    if not hijacked:
+        hijacked = policy == "read_only" and tclass == "operational" and (
+            payload.get("studio_coding") is True
+            or payload.get("execution_profile") == "coding"
+            or bool(str(task.get("repo") or "").strip())
+        )
+    if not hijacked:
+        return None
+    from inneros_core_runtime import ops_dispatch_policy as odp
+
+    doc = dict(task)
+    if tclass == "operational" and (
+        payload.get("studio_coding") is True or payload.get("execution_profile") == "coding"
+    ):
+        doc["task_class"] = "coding"
+    if policy == "read_only":
+        doc["execution_policy"] = "local_first"
+    normalized = odp.apply_dispatch_policy(doc)
+    patch: dict[str, Any] = {}
+    for key in (
+        "task_class",
+        "execution_policy",
+        "execution_lane",
+        "runtime_profile",
+        "preferred_model",
+        "effective_model",
+        "do_not_auto_dispatch",
+        "payload",
+        "admission_normalized",
+        "dispatch_policy_revision",
+    ):
+        if normalized.get(key) != task.get(key):
+            patch[key] = normalized.get(key)
+    if not patch:
+        patch["task_class"] = normalized.get("task_class") or "coding"
+        patch["execution_policy"] = normalized.get("execution_policy") or "local_first"
+    patch["admission_repair_reason"] = "coordination_hygiene_agentic_hijack"
+    patch["cleanup_bucket"] = "admission_repaired"
+    patch["coordination_bucket"] = "admission_repaired"
+    patch["claim_error"] = ""
+    patch["consecutive_claim_failures"] = 0
+    patch["claim_backoff_until"] = None
+    return patch
+
+
+def coordination_backlog_repair_bucket(task: dict[str, Any]) -> str | None:
+    """Hygiene bucket for admission repair — not every repair is device fabric."""
+    repair = repair_misclassified_task(task)
+    if not repair:
+        return None
+    reason = str(repair.get("admission_repair_reason") or "")
+    target_lane = str(repair.get("execution_lane") or "").lower()
+    lane = str(task.get("execution_lane") or "").strip().lower()
+    if target_lane == "device_fabric" or reason == "device_fabric_read_misclassified_as_coding_without_repo":
+        return "needs_device_fabric_lane"
+    if lane in _AGENTIC_PROTECTED_LANES:
+        return "needs_admission_repair"
+    if looks_like_device_fabric_read(task):
+        return "needs_device_fabric_lane"
+    return "needs_admission_repair"
+
+
 def repair_misclassified_task(task: dict[str, Any]) -> dict[str, Any] | None:
     """Return Mongo $set patch when an existing task should be reclassified."""
     from inneros_core_runtime import ops_dispatch_policy as odp
     from inneros_core_runtime import ops_execution_class as oec
+
+    hijack = _agentic_hygiene_hijack_patch(task)
+    if hijack:
+        return hijack
 
     payload = dict(task.get("payload") or {})
     adm = str(task.get("admission_normalized") or "")

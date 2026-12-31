@@ -60,9 +60,27 @@ def _task_blob(task: dict[str, Any]) -> str:
         str(task.get("objective") or ""),
         str(task.get("completion_gate_error") or ""),
         str(task.get("verification_error") or ""),
-        json.dumps(payload, default=str)[:3000],
+        str(payload.get("intent") or ""),
+        str(payload.get("blocker") or ""),
     ]
     return " ".join(parts).lower()
+
+
+def _is_reviewer_echo(req: str) -> bool:
+    low = str(req or "").strip().lower()
+    return low.startswith(
+        (
+            "evidence_required_pendiente:",
+            "faltan_test_results",
+            "falta_commit_sha",
+            "categoría_human_only",
+            "categoria_human_only",
+            "estado_no_revisable:",
+            "gate_error:",
+            "ejecución_headless_activa",
+            "ejecucion_headless_activa",
+        )
+    )
 
 
 def _evidence_required(task: dict[str, Any]) -> list[str]:
@@ -73,10 +91,8 @@ def _evidence_required(task: dict[str, Any]) -> list[str]:
         items = [str(x).strip() for x in raw if str(x).strip()]
     elif isinstance(raw, str) and raw.strip():
         items = [ln.strip() for ln in raw.splitlines() if ln.strip()]
-    pending = payload.get("review_checklist_pending")
-    if isinstance(pending, list):
-        items.extend(str(x).strip() for x in pending if str(x).strip())
-    return items[:40]
+    # Never re-ingest AG-62 checklist_pending: that nested evidence_required_pendiente:…
+    return [x for x in items[:40] if not _is_reviewer_echo(x)]
 
 
 def _coding_task(task: dict[str, Any]) -> bool:
@@ -150,10 +166,10 @@ def assess_task(task: dict[str, Any]) -> ReviewAssessment:
     if status not in SCAN_STATUSES:
         fail(f"estado_no_revisable:{status}", weight=0.5, blocking=True)
 
-    if any(m in blob for m in _HUMAN_ONLY):
+    if any(m in blob for m in _HUMAN_ONLY) and not str(task.get("owner_authorized_at") or "").strip():
         fail("categoría_human_only_o_aprobación_owner", weight=0.4, blocking=True)
 
-    if str(task.get("headless_execution_pid") or "").strip():
+    if _headless_still_active(task):
         fail("ejecución_headless_activa", weight=0.35, blocking=True)
 
     gate_err = str(task.get("completion_gate_error") or task.get("verification_error") or "").strip()
@@ -194,8 +210,9 @@ def assess_task(task: dict[str, Any]) -> ReviewAssessment:
         last = journal[-1] if isinstance(journal[-1], dict) else {}
         if str(last.get("verdict") or "").upper() == "CHANGES_REQUIRED" and str(last.get("reviewer_id") or "") != REVIEWER_ID:
             for item in last.get("checklist_pending") or []:
-                if str(item).strip() and str(item).strip() not in pending:
-                    pending.append(str(item).strip()[:240])
+                s = str(item).strip()
+                if s and s not in pending and not _is_reviewer_echo(s):
+                    pending.append(s[:240])
             notes.append("checklist_chatgpt_pendiente_conservada")
 
     llm_note = _optional_llm_synthesis(task, notes, checks)
@@ -254,13 +271,37 @@ def _optional_llm_synthesis(task: dict[str, Any], notes: list[str], checks: list
     return None
 
 
+def _headless_still_active(task: dict[str, Any]) -> bool:
+    """PID leftovers after headless_complete must not block AG-62 (ChatGPT canary)."""
+    if str(task.get("headless_execution_finished_at") or "").strip():
+        return False
+    raw = str(task.get("headless_execution_pid") or "").strip()
+    if not raw:
+        return False
+    try:
+        pid = int(raw)
+    except (TypeError, ValueError):
+        return False
+    try:
+        from inneros_core_runtime.process_liveness import pid_alive
+
+        return bool(pid_alive(pid))
+    except Exception:
+        return True
+
+
 def should_review(task: dict[str, Any]) -> bool:
-    if str(task.get("review_verdict") or "").upper() == otrc.VERDICT_PASS:
+    verdict = str(task.get("review_verdict") or "").upper()
+    if verdict in {otrc.VERDICT_PASS, otrc.VERDICT_BLOCKED}:
         return False
     status = str(task.get("status") or "").lower()
     if status not in SCAN_STATUSES:
         return False
-    if str(task.get("headless_execution_pid") or "").strip():
+    if status in {"blocked", "pending_human_review"}:
+        return False
+    if otrc._changes_attempt_count(task) >= otrc.MAX_REVIEW_ATTEMPTS:
+        return False
+    if _headless_still_active(task):
         return False
     if status == "claimed":
         return False
@@ -284,19 +325,37 @@ def review_ops_task(
         return {"ok": False, "error": "task_not_found", "task_id": tid}
 
     assessment = assess_task(task)
-    auto = apply_verdict if apply_verdict is not None else _bool_env("INNEROS_INDEPENDENT_REVIEWER_AUTO_APPLY", False)
+    if (
+        assessment.recommended_verdict == otrc.VERDICT_CHANGES_REQUIRED
+        and otrc._changes_attempt_count(task) >= otrc.MAX_REVIEW_ATTEMPTS
+    ):
+        assessment.recommended_verdict = otrc.VERDICT_BLOCKED
+        assessment.findings = (
+            f"review_attempts_exhausted:{otrc.MAX_REVIEW_ATTEMPTS}; " + (assessment.findings or "")
+        )[:4000]
+        assessment.escalate_owner = True
+    auto_pass = apply_verdict if apply_verdict is not None else _bool_env("INNEROS_INDEPENDENT_REVIEWER_AUTO_APPLY", False)
+    fail_closed_auto = (
+        apply_verdict is None
+        and not dry_run
+        and assessment.recommended_verdict in {otrc.VERDICT_CHANGES_REQUIRED, otrc.VERDICT_BLOCKED}
+        and _bool_env("INNEROS_INDEPENDENT_REVIEWER_AUTO_APPLY_CHANGES", True)
+    )
+    should_apply = bool(auto_pass) or fail_closed_auto
+    if apply_verdict is False:
+        should_apply = False
     owner_notify = notify_owner if notify_owner is not None else assessment.escalate_owner
 
     out: dict[str, Any] = {
         "ok": True,
         "agent_id": AGENT_ID,
         "reviewer_id": REVIEWER_ID,
-        "dry_run": dry_run or not auto,
+        "dry_run": dry_run or not should_apply,
         "assessment": assessment.as_dict(),
         "status_before": task.get("status"),
     }
 
-    if dry_run or not auto:
+    if dry_run or not should_apply:
         out["note"] = "assessment_only"
         if owner_notify:
             _notify_owner_assessment(task, assessment)
@@ -353,19 +412,18 @@ def review_ops_queue(
     dry_run: bool = True,
     apply_verdict: bool | None = None,
 ) -> dict[str, Any]:
-    auto = apply_verdict if apply_verdict is not None else _bool_env("INNEROS_INDEPENDENT_REVIEWER_AUTO_APPLY", False)
     candidates = scan_ops_for_review(limit=limit)
     results: list[dict[str, Any]] = []
     for row in candidates:
         tid = str(row.get("task_id") or "")
         if not tid:
             continue
-        results.append(review_ops_task(tid, dry_run=dry_run, apply_verdict=auto))
+        results.append(review_ops_task(tid, dry_run=dry_run, apply_verdict=apply_verdict))
     payload = {
         "ok": True,
         "agent_id": AGENT_ID,
         "node": socket.gethostname(),
-        "dry_run": dry_run or not auto,
+        "dry_run": dry_run,
         "scanned": len(candidates),
         "results": results,
         "at": ralfia_time.now_utc_iso(),

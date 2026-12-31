@@ -23,6 +23,7 @@ REASONS = frozenset(
         "gate_denied",
         "manual",
         "safety_net",
+        "review_changes_required",
     }
 )
 

@@ -23,12 +23,15 @@ SUPPORTED_AGENTS = frozenset(
         "codex",
         "gemini",
         "meta",
+        "muse",
         "chatgpt",
+        "kiro",
         "qwen",
         "dev_swarm",
         "cli",
     }
 )
+_SECRETISH = re.compile(r"(api[_-]?key|password|secret|token|bearer|authorization)=", re.I)
 NODE_ALIASES = {
     "intel": "intel",
     "1.4": "intel",
@@ -71,6 +74,13 @@ def _notion_page_id(url: str) -> str:
     return m.group(1) if m else ""
 
 
+def _safe_text(value: str, limit: int) -> str:
+    text = (value or "").replace("\n", " ").strip()
+    if _SECRETISH.search(text):
+        return ""
+    return text[:limit]
+
+
 def register_ide_work_session(
     *,
     agent_id: str,
@@ -82,14 +92,28 @@ def register_ide_work_session(
     ide_surface: str = "ide",
     windows_host_id: str = "",
     session_ref: str = "",
+    branch: str = "",
+    worktree: str = "",
+    objective: str = "",
+    checkpoint: str = "",
+    next_action: str = "",
+    git_sha: str = "",
+    credits_status: str = "",
 ) -> dict[str, Any]:
-    """Register active work on Intel/AMD/Windows (IDE or CLI headless)."""
+    """Register active work on Intel/AMD/Windows (IDE or CLI headless).
+
+    ``task_id`` is optional: a direct IDE session (no ops_) is a first-class
+    row so ChatGPT/MCP can see who is working without inventing a duplicate OPS.
+    """
     agent = _slug_agent(agent_id)
+    if agent == "muse-code" or agent.startswith("muse"):
+        agent = "muse"
     if agent not in SUPPORTED_AGENTS and agent not in {"google-antigravity", "meta-ai"}:
         agent = _slug_agent(agent_id.split("-")[0])
     exec_node = infer_execution_node(host=host, node=node)
     win_id = (windows_host_id or os.getenv("INNEROS_WINDOWS_HOST_ID", "")).strip()
     session_id = session_ref.strip() or f"sess_{uuid.uuid4().hex[:16]}"
+    now = _now()
     doc = {
         "session_id": session_id,
         "agent_id": agent,
@@ -101,8 +125,17 @@ def register_ide_work_session(
         "ide_surface": (ide_surface or "ide").strip()[:40],
         "windows_host_id": win_id or None,
         "transport": "windows_bridge" if exec_node == "windows" else "direct_mcp",
-        "updated_at": _now(),
+        "branch": _safe_text(branch, 200) or None,
+        "worktree": _safe_text(worktree, 400) or None,
+        "objective": _safe_text(objective, 500) or None,
+        "checkpoint": _safe_text(checkpoint, 400) or None,
+        "next_action": _safe_text(next_action, 400) or None,
+        "git_sha": _safe_text(git_sha, 64) or None,
+        "credits_status": _safe_text(credits_status, 200) or None,
+        "heartbeat_at": now,
+        "updated_at": now,
         "status": "active",
+        "ops_required": bool((task_id or "").strip()),
     }
     db = mongo_store.get_db()
     db[SESSION_COL].update_one({"session_id": session_id}, {"$set": doc, "$setOnInsert": {"created_at": _now()}}, upsert=True)
@@ -227,6 +260,8 @@ def resume_ops_task(
         "codex": "codex_claim_ops_task",
         "gemini": "gemini_claim_ops_task",
         "meta": "inneros_resume_ops_task",
+        "muse": "meta_claim_ops_task",
+        "kiro": "kiro_claim_ops_task",
         "chatgpt": "create_ops_task",
     }.get(agent, f"{agent}_claim_ops_task")
 
@@ -249,6 +284,16 @@ def resume_ops_task(
         sync_notion=True,
     )
 
+    inbox_ack: dict[str, Any] = {"ok": False, "acked": [], "skipped": "not_attempted"}
+    try:
+        from inneros_core_runtime.memory import agent_messages as am
+
+        inbox_ack = am.ack_dispatch_messages_for_task(tid, agent)
+        inbox_ack["session_id"] = ((session or {}).get("session") or {}).get("session_id")
+        inbox_ack["repo"] = str(task.get("repo") or "")
+    except Exception as exc:
+        inbox_ack = {"ok": False, "acked": [], "error": str(exc)[:200]}
+
     return {
         "ok": True,
         "capability": CAPABILITY_RESUME,
@@ -258,6 +303,7 @@ def resume_ops_task(
         "owner_execution_summary": eb.owner_execution_summary(task, binding),
         "bootstrap": pack,
         "session": (session or {}).get("session"),
+        "inbox_ack": inbox_ack,
         "ordered_steps": steps,
         "owner_pocket_line": f"InnerOS resume {tid} → {agent}@{infer_execution_node(host, node)}",
     }

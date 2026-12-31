@@ -24,7 +24,7 @@ def staging(tmp_path: Path):
     ws = repo / "platform"
     runtime = tmp_path / "runtime"
     backup = tmp_path / "backups"
-    for sub in ("inneros_core_runtime", "scripts", "systemd"):
+    for sub in ("inneros_core_runtime", "scripts", "systemd", "deploy", "tests"):
         (ws / sub).mkdir(parents=True)
         (runtime / sub).mkdir(parents=True)
     for name in ("dev_swarm_scheduler.py", "local_execution_plane.py"):

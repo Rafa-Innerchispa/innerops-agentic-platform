@@ -18,6 +18,32 @@ def is_local_handoff_model_label(model: str) -> bool:
     return (model or "").strip().lower() in LOCAL_HANDOFF_MODEL_LABELS
 
 
+def record_requested_vs_effective(
+    *,
+    requested: str,
+    effective: str,
+    owner_ack_mismatch: bool = False,
+) -> dict[str, Any]:
+    """Refuse silent model substitution. Owner must ack a mismatch."""
+    req = (requested or "").strip()
+    eff = (effective or "").strip()
+    if req and is_local_handoff_model_label(req):
+        return {"ok": True, "requested_model": req, "effective_model": eff, "matched": True, "local_handoff": True}
+    if req and eff and req != eff and not owner_ack_mismatch:
+        return {
+            "ok": False,
+            "error": "model_mismatch_no_silent_fallback",
+            "requested_model": req,
+            "effective_model": eff,
+        }
+    return {
+        "ok": True,
+        "requested_model": req,
+        "effective_model": eff,
+        "matched": (not req) or req == eff,
+    }
+
+
 def validate_pinned_model_fields(*, expected: str, task: dict[str, Any] | None) -> dict[str, Any] | None:
     pin = (expected or "").strip()
     if not pin:

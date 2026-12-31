@@ -697,8 +697,9 @@ def classify_coordination_backlog_task(task: dict[str, Any]) -> str | None:
 
     text = _task_search_text(task)
     status = str(task.get("status") or "").lower()
-    if ota.repair_misclassified_task(task):
-        return "needs_device_fabric_lane"
+    repair_bucket = ota.coordination_backlog_repair_bucket(task)
+    if repair_bucket:
+        return repair_bucket
     if _is_webmcp_readonly_noise(task, text):
         return "closed_watchdog_noise"
     if _is_non_dev_ops_task(task, text):
@@ -808,27 +809,41 @@ def reconcile_coordination_backlog_hygiene(limit: int = 200, dry_run: bool = Tru
                 patch.update({"dev_swarm_retry_requested": False})
             elif bucket == "needs_execution_lane":
                 patch.update({"dev_swarm_retry_requested": False})
+            elif bucket == "needs_admission_repair":
+                from inneros_core_runtime import ops_task_admission as ota
+
+                repair = ota.repair_misclassified_task(task) or {}
+                patch.update(repair)
+                patch["dev_swarm_retry_requested"] = False
             elif bucket == "needs_device_fabric_lane":
                 from inneros_core_runtime import ops_task_admission as ota
 
                 repair = ota.repair_misclassified_task(task) or {}
-                patch.update(
-                    {
-                        "task_class": "operational",
-                        "execution_lane": "device_fabric",
-                        "runtime_profile": "capability_read",
-                        "execution_policy": "read_only",
-                        "do_not_auto_dispatch": True,
-                        "dev_swarm_retry_requested": False,
-                        "status": "queued"
-                        if str(task.get("status") or "").lower() in {"waiting_for_binding", "blocked"}
-                        else task.get("status"),
-                    }
-                )
-                payload = dict(task.get("payload") or {})
-                payload["capability_plane"] = "device_fabric"
-                patch["payload"] = payload
-                patch.update({k: v for k, v in repair.items() if k != "payload.capability_plane"})
+                if str(repair.get("execution_lane") or "").lower() == "device_fabric" or (
+                    ota.looks_like_device_fabric_read(task)
+                    and str(task.get("execution_lane") or "").strip().lower()
+                    not in ota._AGENTIC_PROTECTED_LANES
+                ):
+                    patch.update(
+                        {
+                            "task_class": "operational",
+                            "execution_lane": "device_fabric",
+                            "runtime_profile": "capability_read",
+                            "execution_policy": "read_only",
+                            "do_not_auto_dispatch": True,
+                            "dev_swarm_retry_requested": False,
+                            "status": "queued"
+                            if str(task.get("status") or "").lower() in {"waiting_for_binding", "blocked"}
+                            else task.get("status"),
+                        }
+                    )
+                    payload = dict(task.get("payload") or {})
+                    payload["capability_plane"] = "device_fabric"
+                    patch["payload"] = payload
+                    patch.update({k: v for k, v in repair.items() if k not in {"payload", "execution_lane"}})
+                else:
+                    patch.update(repair)
+                    patch["dev_swarm_retry_requested"] = False
             if not dry_run:
                 db[coordination_live.OPS_TASKS_COL].update_one({"task_id": task_id}, {"$set": patch})
         actions.append(action)

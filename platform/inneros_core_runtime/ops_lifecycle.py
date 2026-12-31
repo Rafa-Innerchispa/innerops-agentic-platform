@@ -219,6 +219,20 @@ def submit_completion_with_temporal_fallback(
         "task_id": task_id
     }
     previous_status = str(task_before.get("status") or "in_progress")
+    if str(claim_token or "").strip():
+        from inneros_core_runtime import ops_temporal_authority as ota
+
+        claim_sig = ota.ensure_temporal_has_claim_token(
+            {**task_before, "task_id": task_id},
+            claim_token=str(claim_token),
+        )
+        if not claim_sig.get("ok"):
+            return {
+                "ok": False,
+                "error": "temporal_claim_handoff_failed",
+                "task_id": task_id,
+                "details": claim_sig,
+            }
     temporal = durable_coordination_spine.ensure_task_workflow_then_signal(
         {**task_before, "task_id": task_id},
         signal_name,

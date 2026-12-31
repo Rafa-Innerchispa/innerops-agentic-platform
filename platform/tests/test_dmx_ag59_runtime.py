@@ -167,6 +167,15 @@ class DMXAG59RuntimeTests(unittest.TestCase):
         self.assertEqual(cards["AG-59"]["metadata"]["domain"], "home")
         self.assertTrue(cards["AG-59"]["metadata"]["local_first"])
 
+    def test_pulpos_giro_360_composes_named_scene(self):
+        with patch.object(ag59, "dmx_compose_scene", return_value={"ok": True, "verified_backend_ack": True, "scene": "pulpos_giro_360"}) as compose:
+            result = ag59.dmx_set_scene("pulpos giro 360")
+        self.assertTrue(result["ok"])
+        compose.assert_called_once()
+        kwargs = compose.call_args.kwargs
+        self.assertEqual(kwargs.get("name"), "pulpos_giro_360")
+        self.assertTrue(kwargs.get("play"))
+
     def test_mcp_surface_declares_only_safe_high_level_dmx_tools(self):
         source = (PLATFORM_ROOT / "inneros_core_runtime" / "mcp_server.py").read_text(encoding="utf-8")
         tree = ast.parse(source)
