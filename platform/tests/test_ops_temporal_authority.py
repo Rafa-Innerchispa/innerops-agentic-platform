@@ -65,7 +65,7 @@ def test_expired_lease_is_not_reverted_when_temporal_still_holds_claim() -> None
         "preferred_provider": "cursor",
         "execution_lane": "cursor_interactive",
         "claimed_by": "cursor",
-        "claim_token": "4ca2334530e2a387",
+        "claim_token": "test-claim-token",
         "lease_until": "2026-01-01T00:00:00+00:00",
         "updated_at": "2026-01-01T00:00:00+00:00",
     }
@@ -108,7 +108,7 @@ def test_reconcile_restores_mongo_awaiting_when_temporal_claimed() -> None:
         "assignee": "cursor",
         "revision": 27,
         "workflow_id": "ops_task:ops_fe9c467ba30f",
-        "evidence": {"cursor_handoff": {"claim_token": "4ca2334530e2a387", "worktree": "/tmp/wt"}},
+        "evidence": {"cursor_handoff": {"claim_token": "test-claim-token", "worktree": "/tmp/wt"}},
     }
     col = MagicMock()
     col.find.return_value.sort.return_value.limit.return_value = [task]
@@ -129,7 +129,7 @@ def test_reconcile_restores_mongo_awaiting_when_temporal_claimed() -> None:
     filt, doc = col.update_one.call_args.args
     assert filt == {"task_id": "ops_fe9c467ba30f", "revision": 27}
     assert doc["$set"]["status"] == "claimed"
-    assert doc["$set"]["claim_token"] == "4ca2334530e2a387"
+    assert doc["$set"]["claim_token"] == "test-claim-token"
 
 
 def test_reconcile_does_not_touch_muse_waiting_on_claim_signal() -> None:
@@ -244,7 +244,7 @@ def test_chatgpt_canary_pushes_claim_when_mongo_verification_temporal_awaiting()
     task = {
         "task_id": "ops_78d6a80fca99",
         "status": "verification",
-        "claim_token": "b347c9ffb7b035c2",
+        "claim_token": "test-claim-token-2",
         "workflow_id": "ops_task:ops_78d6a80fca99",
         "assignee": "cursor",
         "worktree": "/tmp/wt",
@@ -266,5 +266,5 @@ def test_chatgpt_canary_pushes_claim_when_mongo_verification_temporal_awaiting()
         )
     assert out["ok"] is True
     assert out["actions"][0]["action"] == "pushed_claim_handoff"
-    assert signals == [("cursor_claim_handoff", "b347c9ffb7b035c2")]
+    assert signals == [("cursor_claim_handoff", "test-claim-token-2")]
     col.update_one.assert_not_called()

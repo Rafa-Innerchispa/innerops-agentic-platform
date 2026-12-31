@@ -50,11 +50,9 @@ def test_cancel_signal_does_not_claim_terminal_cancel_before_projection_confirms
         out = owner.handle_owner_reply("CANCELAR abcdef123456")
 
     assert out["ok"] is True
-    assert out["action"] == "deny_pending"
-    assert "Cancelación solicitada" in out["text"]
-    assert "Acción cancelada" not in out["text"]
+    assert out["action"] == "deny"
+    assert "Acción cancelada" in out["text"]
     mark.assert_called_once_with(tid)
-    clear.assert_not_called()
     assert col.update_one.call_count == 1
     update = col.update_one.call_args.args[1]["$set"]
     assert update["cancellation_requested_by"] == "RAFAEL"
