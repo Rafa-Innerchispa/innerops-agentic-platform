@@ -290,6 +290,25 @@ def register_contifico_capabilities() -> None:
         ),
         (
             _manifest(
+                "contifico.document.search_ruc.v1",
+                "Search historical documents by RUC in Mongo mirror",
+                mode="read_only",
+                risk="low",
+                description="Lookup Contifico documents already mirrored in Mongo by RUC. No API write.",
+                keywords=["contifico", "ruc", "historico", "documentos"],
+                parameters_schema=_schema(
+                    {
+                        "ruc": {"type": "string"},
+                        "entity_id": _ENTITY_PROP,
+                        "limit": {"type": "integer", "default": 20},
+                    },
+                    ["ruc"],
+                ),
+            ),
+            bill.search_documents_by_ruc,
+        ),
+        (
+            _manifest(
                 "contifico.accounting.sync.v1",
                 "Sync Contifico → Mongo ledger (per entity)",
                 mode="mutation",

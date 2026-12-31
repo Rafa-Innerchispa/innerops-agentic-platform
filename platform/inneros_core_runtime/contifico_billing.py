@@ -257,6 +257,7 @@ def _persona_matches(row: dict[str, Any], query: str) -> bool:
         str(row.get("cedula") or ""),
         str(row.get("ruc") or ""),
         str(row.get("razon_social") or ""),
+        str(row.get("nombre") or ""),
         str(row.get("email") or ""),
         str(row.get("nombre_comercial") or ""),
     ]
@@ -291,8 +292,8 @@ def customer_search(
             if _persona_matches(row, needle) or _persona_matches(row, query):
                 matches.append(
                     {
-                        "persona_id": row.get("id"),
-                        "razon_social": row.get("razon_social"),
+                        "persona_id": row.get("id") or row.get("persona_id") or row.get("uuid"),
+                        "razon_social": row.get("razon_social") or row.get("nombre"),
                         "cedula": row.get("cedula"),
                         "ruc": row.get("ruc"),
                         "email": row.get("email"),
@@ -316,8 +317,8 @@ def customer_get(persona_id: str, *, entity_id: str | None = None) -> dict[str, 
     return {
         "ok": True,
         "customer": {
-            "persona_id": row.get("id"),
-            "razon_social": row.get("razon_social"),
+            "persona_id": row.get("id") or row.get("persona_id") or row.get("uuid"),
+            "razon_social": row.get("razon_social") or row.get("nombre"),
             "cedula": row.get("cedula"),
             "ruc": row.get("ruc"),
             "email": row.get("email"),
@@ -863,6 +864,50 @@ def invoice_status(document_id: str, *, entity_id: str | None = None) -> dict[st
         "electronico": doc.get("electronico"),
         "fiscal_issued": str(doc.get("tipo_documento") or "").upper() == "FAC" and bool(doc.get("autorizacion")),
     }
+
+
+def search_documents_by_ruc(
+    ruc: str,
+    *,
+    entity_id: str | None = None,
+    limit: int = 20,
+) -> dict[str, Any]:
+    """Historical lookup in Mongo (no Contifico write). Used when Intel MCP is live."""
+    needle = (ruc or "").strip()
+    if not needle:
+        return {"ok": False, "error": "ruc_required"}
+    from inneros_core_runtime.contifico_bridge import DOCS_COL
+    from raphiia_openai import mongo_store
+
+    db = mongo_store.get_db()
+    filt: dict[str, Any] = {
+        "$or": [
+            {"ruc": needle},
+            {"persona.ruc": needle},
+            {"cliente.ruc": needle},
+            {"emisor.ruc": needle},
+            {"identificacion": needle},
+        ]
+    }
+    wanted = str(entity_id or "").strip().removeprefix("ent_")
+    if wanted:
+        filt = {"$and": [{"contifico_entity_id": wanted}, filt]}
+    cur = db[DOCS_COL].find(filt, {"_id": 0}).limit(int(limit))
+    docs = []
+    for row in cur:
+        docs.append(
+            {
+                "document_id": row.get("id") or row.get("documento_id") or row.get("contifico_id"),
+                "tipo_documento": row.get("tipo_documento"),
+                "fecha": row.get("fecha") or row.get("fecha_emision"),
+                "total": row.get("total") or row.get("monto"),
+                "estado": row.get("estado"),
+                "ruc": row.get("ruc") or (row.get("persona") or {}).get("ruc"),
+                "razon_social": row.get("razon_social") or (row.get("persona") or {}).get("razon_social"),
+                "entity_id": row.get("contifico_entity_id"),
+            }
+        )
+    return {"ok": True, "ruc": needle, "count": len(docs), "documents": docs, "source": "mongo_mirror"}
 
 
 def payment_query(document_id: str, *, entity_id: str | None = None) -> dict[str, Any]:
