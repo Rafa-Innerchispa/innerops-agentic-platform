@@ -1,0 +1,265 @@
+{
+  "kind": "dmx_pulpos",
+  "before": {
+    "ok": true,
+    "status": 200,
+    "data": {
+      "ok": true,
+      "status": "online",
+      "current_effect": null,
+      "running": false,
+      "fixture_count": 9,
+      "supported_scenes": [
+        "rainbow",
+        "frenzy",
+        "police",
+        "fire",
+        "chill_lounge",
+        "oceano_tranquilidad",
+        "morado_uv",
+        "rojo_sangre",
+        "blackout",
+        "duendes_ciudad_esmeralda",
+        "flash_all_demo",
+        "flash_todas_luces",
+        "infierno_infernal",
+        "oceano_paz_intro",
+        "pulpos_en_cian_brillante_luego_tachos_en_dorado_",
+        "selva_alien_demo",
+        "trilogia_tres_mundos_flash"
+      ],
+      "dynamic_scenes": {
+        "duendes_ciudad_esmeralda": {
+          "label": "Duendes en la Ciudad Esmeralda",
+          "dynamic": true
+        },
+        "flash_all_demo": {
+          "label": "Flash All Demo",
+          "dynamic": true
+        },
+        "flash_todas_luces": {
+          "label": "Flash total — todas las luces DMX",
+          "dynamic": true
+        },
+        "infierno_infernal": {
+          "label": "Infierno",
+          "dynamic": true
+        },
+        "oceano_paz_intro": {
+          "label": "Océano de paz (intro)",
+          "dynamic": true
+        },
+        "pulpos_en_cian_brillante_luego_tachos_en_dorado_": {
+          "label": "pulpos en cian brillante, luego tachos en dorado suave, despues efecto rainbo…",
+          "dynamic": true
+        },
+        "selva_alien_demo": {
+          "label": "selva alienígena: pulpos verde lima locos, luego tachos magenta, beams cian,…",
+          "dynamic": true
+        },
+        "trilogia_tres_mundos_flash": {
+          "label": "Trilogía 15s · océano · infierno · esmeralda (transición flash)",
+          "dynamic": true
+        }
+      },
+      "scene_registry_ok": true
+    }
+  },
+  "compose": {
+    "ok": true,
+    "status": 201,
+    "data": {
+      "ok": true,
+      "action": "scene_composed",
+      "scene": "pulpos_giro_360",
+      "definition": {
+        "label": "pulpos giro 360 reversible, rotacion completa, conservar animaciones, luego b…",
+        "loops": 1,
+        "steps": [
+          {
+            "target": "pulpos",
+            "color": "#1938d3",
+            "brightness": 130,
+            "duration_ms": 2800
+          },
+          {
+            "target": "pulpos",
+            "color": "#800b82",
+            "brightness": 130,
+            "duration_ms": 2800
+          },
+          {
+            "target": "pulpos",
+            "color": "#c49046",
+            "brightness": 130,
+            "duration_ms": 2800
+          },
+          {
+            "target": "tachos",
+            "color": "#ce1623",
+            "brightness": 130,
+            "duration_ms": 2800
+          },
+          {
+            "target": "pulpos",
+            "color": "#214372",
+            "brightness": 130,
+            "duration_ms": 2800
+          },
+          {
+            "target": "beams",
+            "color": "#5471dd",
+            "brightness": 130,
+            "duration_ms": 2800
+          },
+          {
+            "target": "all",
+            "color": "blackout",
+            "brightness": 0,
+            "duration_ms": 2800
+          }
+        ]
+      },
+      "composer_notes": [
+        "phrase_generated_palette",
+        "phrase_generated_palette"
+      ],
+      "playback": {
+        "ok": true,
+        "effect": "pulpos_giro_360",
+        "dynamic": true,
+        "executed_steps": 7,
+        "label": "pulpos giro 360 reversible, rotacion completa, conservar animaciones, luego b…"
+      },
+      "supported_scenes": [
+        "rainbow",
+        "frenzy",
+        "police",
+        "fire",
+        "chill_lounge",
+        "oceano_tranquilidad",
+        "morado_uv",
+        "rojo_sangre",
+        "blackout",
+        "duendes_ciudad_esmeralda",
+        "flash_all_demo",
+        "flash_todas_luces",
+        "infierno_infernal",
+        "oceano_paz_intro",
+        "pulpos_en_cian_brillante_luego_tachos_en_dorado_",
+        "pulpos_giro_360",
+        "selva_alien_demo",
+        "trilogia_tres_mundos_flash"
+      ],
+      "dynamic_scenes": {
+        "duendes_ciudad_esmeralda": {
+          "label": "Duendes en la Ciudad Esmeralda",
+          "dynamic": true
+        },
+        "flash_all_demo": {
+          "label": "Flash All Demo",
+          "dynamic": true
+        },
+        "flash_todas_luces": {
+          "label": "Flash total — todas las luces DMX",
+          "dynamic": true
+        },
+        "infierno_infernal": {
+          "label": "Infierno",
+          "dynamic": true
+        },
+        "oceano_paz_intro": {
+          "label": "Océano de paz (intro)",
+          "dynamic": true
+        },
+        "pulpos_en_cian_brillante_luego_tachos_en_dorado_": {
+          "label": "pulpos en cian brillante, luego tachos en dorado suave, despues efecto rainbo…",
+          "dynamic": true
+        },
+        "pulpos_giro_360": {
+          "label": "pulpos giro 360 reversible, rotacion completa, conservar animaciones, luego b…",
+          "dynamic": true
+        },
+        "selva_alien_demo": {
+          "label": "selva alienígena: pulpos verde lima locos, luego tachos magenta, beams cian,…",
+          "dynamic": true
+        },
+        "trilogia_tres_mundos_flash": {
+          "label": "Trilogía 15s · océano · infierno · esmeralda (transición flash)",
+          "dynamic": true
+        }
+      }
+    }
+  },
+  "after": {
+    "ok": true,
+    "status": 200,
+    "data": {
+      "ok": true,
+      "status": "online",
+      "current_effect": "pulpos_giro_360",
+      "running": false,
+      "fixture_count": 9,
+      "supported_scenes": [
+        "rainbow",
+        "frenzy",
+        "police",
+        "fire",
+        "chill_lounge",
+        "oceano_tranquilidad",
+        "morado_uv",
+        "rojo_sangre",
+        "blackout",
+        "duendes_ciudad_esmeralda",
+        "flash_all_demo",
+        "flash_todas_luces",
+        "infierno_infernal",
+        "oceano_paz_intro",
+        "pulpos_en_cian_brillante_luego_tachos_en_dorado_",
+        "pulpos_giro_360",
+        "selva_alien_demo",
+        "trilogia_tres_mundos_flash"
+      ],
+      "dynamic_scenes": {
+        "duendes_ciudad_esmeralda": {
+          "label": "Duendes en la Ciudad Esmeralda",
+          "dynamic": true
+        },
+        "flash_all_demo": {
+          "label": "Flash All Demo",
+          "dynamic": true
+        },
+        "flash_todas_luces": {
+          "label": "Flash total — todas las luces DMX",
+          "dynamic": true
+        },
+        "infierno_infernal": {
+          "label": "Infierno",
+          "dynamic": true
+        },
+        "oceano_paz_intro": {
+          "label": "Océano de paz (intro)",
+          "dynamic": true
+        },
+        "pulpos_en_cian_brillante_luego_tachos_en_dorado_": {
+          "label": "pulpos en cian brillante, luego tachos en dorado suave, despues efecto rainbo…",
+          "dynamic": true
+        },
+        "pulpos_giro_360": {
+          "label": "pulpos giro 360 reversible, rotacion completa, conservar animaciones, luego b…",
+          "dynamic": true
+        },
+        "selva_alien_demo": {
+          "label": "selva alienígena: pulpos verde lima locos, luego tachos magenta, beams cian,…",
+          "dynamic": true
+        },
+        "trilogia_tres_mundos_flash": {
+          "label": "Trilogía 15s · océano · infierno · esmeralda (transición flash)",
+          "dynamic": true
+        }
+      },
+      "scene_registry_ok": true
+    }
+  },
+  "ok": true
+}

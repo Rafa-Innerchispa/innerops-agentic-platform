@@ -44,6 +44,9 @@ _SCENE_ALIASES = {
     # Soft contemplative scenes → warm static color (engine has no named chill scene yet).
     "amor y paz": "amor_y_paz",
     "amor_y_paz": "amor_y_paz",
+    "pulpos giro 360": "pulpos_giro_360",
+    "pulpos_giro_360": "pulpos_giro_360",
+    "pulpos 360": "pulpos_giro_360",
 }
 
 SAFE_SCENES = ("rainbow", "frenzy", "morado_uv", "rojo_sangre", "amor_y_paz")
@@ -296,6 +299,13 @@ def dmx_set_scene(
     if (prompt or "").strip():
         return dmx_compose_scene(prompt, play=True, overwrite=True)
     canonical = _canonical_scene(scene)
+    if canonical == "pulpos_giro_360":
+        return dmx_compose_scene(
+            "pulpos giro 360 reversible, rotacion completa, conservar animaciones, luego blackout suave",
+            name="pulpos_giro_360",
+            play=True,
+            overwrite=True,
+        )
     safe_color = _safe_color(color or (scene if canonical is None else ""))
     safe_target = _safe_target(target or "todas")
     advertised_scenes: list[str] = list(SAFE_SCENES)
