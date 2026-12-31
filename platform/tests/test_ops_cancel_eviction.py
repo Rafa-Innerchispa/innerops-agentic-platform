@@ -151,3 +151,36 @@ def test_deny_on_live_claim_evicts_and_reports_terminal() -> None:
     assert doc["$set"]["status"] == "cancelled"
     assert "claim_token" in doc["$unset"]
     assert "lease_until" in doc["$unset"]
+
+
+def test_deny_cancels_mongo_when_temporal_signal_fails() -> None:
+    from inneros_core_runtime import ops_whatsapp_owner as owner
+
+    tid = "ops_abc123"
+    before = {"task_id": tid, "status": "claimed", "assignee": "cursor", "claim_token": "tok999"}
+    after = {"task_id": tid, "status": "cancelled"}
+    col = MagicMock()
+    col.find_one.side_effect = [before, after]
+    db = MagicMock()
+    db.__getitem__.return_value = col
+
+    with (
+        patch.object(owner, "_resolve_task_id", return_value=tid),
+        patch("raphiia_openai.mongo_store.get_db", return_value=db),
+        patch(
+            "inneros_core_runtime.durable_coordination_spine.signal_task_workflow",
+            side_effect=RuntimeError("temporal_down"),
+        ),
+        patch("inneros_core_runtime.whatsapp_ops_auth_pending.mark_cancel_requested"),
+        patch("inneros_core_runtime.whatsapp_ops_auth_pending.clear_pending") as clear,
+        patch("inneros_core_runtime.cursor_ops_runner._publish_task_event"),
+    ):
+        out = owner.handle_owner_reply("CANCELAR abc123")
+
+    assert out["ok"] is True
+    assert out["action"] == "deny"
+    assert "Acción cancelada" in out["text"]
+    clear.assert_called_once_with(tid)
+    doc = col.update_one.call_args.args[1]
+    assert doc["$set"]["status"] == "cancelled"
+    assert doc["$set"]["execution_stop"] is True

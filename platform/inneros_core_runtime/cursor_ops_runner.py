@@ -75,11 +75,22 @@ def _validate_completion_evidence(status: str, evidence: dict[str, Any] | None) 
 def _evidence_to_agent_result(evidence: dict[str, Any], *, status: str) -> dict[str, Any]:
     ev = dict(evidence or {})
     tests = ev.get("test_results") or {}
+    paths = [
+        str(p).strip()
+        for p in (ev.get("objective_paths") or ev.get("files_changed") or [])
+        if str(p).strip()
+    ]
+    try:
+        files_n = int(ev.get("objective_files_count") or 0)
+    except (TypeError, ValueError):
+        files_n = 0
+    if files_n <= 0:
+        files_n = len(paths)
     out: dict[str, Any] = {
-        "files_count": int(ev.get("objective_files_count") or 0),
-        "objective_files_count": int(ev.get("objective_files_count") or 0),
-        "objective_paths": list(ev.get("objective_paths") or []),
-        "code_diff": str(ev.get("code_diff") or ""),
+        "files_count": files_n,
+        "objective_files_count": files_n,
+        "objective_paths": paths,
+        "code_diff": str(ev.get("code_diff") or ev.get("notes") or "")[:4000],
         "test_results": tests,
         "commit_sha": ev.get("commit_sha") or ev.get("sha"),
         "cursor_completion_status": status,
@@ -640,6 +651,17 @@ def claim_ops_task(
         handoff_payload,
         workflow_id=str(claimed.get("workflow_id") or ""),
     )
+    if not temporal_handoff.get("ok"):
+        db[OPS_TASKS_COL].update_one(
+            {"task_id": tid, "claim_token": token},
+            {
+                "$set": {
+                    "claim_error": "temporal_handoff_failed",
+                    "claim_error_detail": str(temporal_handoff.get("error") or temporal_handoff)[:400],
+                    "updated_at": _now(),
+                }
+            },
+        )
 
     _publish_task_event(
         "task.claimed",
@@ -802,6 +824,17 @@ def complete_ops_task(
         "at": now,
     }
     wf_id = str(task.get("workflow_id") or "")
+    from inneros_core_runtime import ops_temporal_authority as ota
+
+    claim_sig = ota.ensure_temporal_has_claim_token(task, claim_token=tok)
+    if not claim_sig.get("ok"):
+        return {
+            "ok": False,
+            "error": "temporal_claim_handoff_failed",
+            "task_id": tid,
+            "details": claim_sig,
+            "hint": "Temporal sigue en awaiting_cursor_claim: el complete se ignora hasta cursor_claim_handoff.",
+        }
     temporal = durable_coordination_spine.ensure_task_workflow_then_signal(
         task,
         "cursor_execution_complete",
@@ -918,8 +951,13 @@ def complete_ops_task(
                 "completion_submitted_at": now,
                 "candidate_evidence": ev,
                 "candidate_agent_result": agent_result,
+                "headless_execution_finished_at": task.get("headless_execution_finished_at") or now,
             },
             "$inc": {"revision": 1},
+            "$unset": {
+                "headless_execution_pid": "",
+                "headless_execution_unit": "",
+            },
         },
     )
     heartbeat_ops_task(
