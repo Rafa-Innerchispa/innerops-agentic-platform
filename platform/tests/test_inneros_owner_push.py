@@ -15,13 +15,12 @@ def test_sign_and_verify_decision(monkeypatch):
 
 
 def test_ntfy_not_configured_without_url(monkeypatch):
-    monkeypatch.delenv("INNEROS_NTFY_URL", raising=False)
     from inneros_core_runtime.notifications import inneros_ntfy_client as ntfy
 
-    monkeypatch.setenv("INNEROS_NTFY_URL", "")
-    # empty url -> not configured
+    monkeypatch.setattr(ntfy, "configured", lambda: False)
     out = ntfy.publish("hi")
     assert out.get("ok") is False
+    assert out.get("skipped") == "ntfy_not_configured"
 
 
 def test_approve_returns_ok_when_claim_raises(monkeypatch):

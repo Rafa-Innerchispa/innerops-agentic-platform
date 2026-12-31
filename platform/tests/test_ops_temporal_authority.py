@@ -80,7 +80,7 @@ def test_expired_lease_is_not_reverted_when_temporal_still_holds_claim() -> None
         "phase": "cursor_interactive",
     }
     with (
-        patch("raphiia_openai.mongo_store.get_db", return_value=db),
+        patch("inneros_core_runtime.ops_interactive_recovery.mongo_store.get_db", return_value=db),
         patch(
             "inneros_core_runtime.ops_temporal_authority.query_workflow_authority",
             return_value=live,
