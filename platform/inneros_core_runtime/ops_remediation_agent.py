@@ -31,6 +31,8 @@ TERMINAL = frozenset(
     }
 )
 REMEDIATE_STATUSES = frozenset({"failed", "blocked", "verification", "partial", "pending_human_review"})
+REVIEW_REDISPATCH_STATUSES = frozenset({"changes_required", "in_progress"})
+_MAX_REVIEW_REDISPATCH_GENERATION = 3
 
 _GATE_MARKERS = ("execution_node_mismatch", "execution_node_mismatch_fail_closed")
 _BINDING_MARKERS = ("blocked_execution_not_wired",)
@@ -115,6 +117,42 @@ def _human_gate(task: dict[str, Any]) -> str | None:
     return None
 
 
+def _classify_review_redispatch(task: dict[str, Any]) -> str | None:
+    """AG-61 redispatch after AG-62 CHANGES_REQUIRED — AG-62 never spawns Cursor."""
+    status = str(task.get("status") or "").lower()
+    if status not in REVIEW_REDISPATCH_STATUSES:
+        return None
+    verdict = str(task.get("review_verdict") or "").upper()
+    if verdict not in {"CHANGES_REQUIRED", "RETRY_AUTHORIZED"}:
+        return None
+    if not task.get("owner_authorized_at"):
+        return None
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    if not payload.get("review_cycle_active"):
+        return None
+    gen = int(task.get("review_retry_generation") or 0)
+    if gen >= _MAX_REVIEW_REDISPATCH_GENERATION:
+        return None
+    pid = int(task.get("headless_execution_pid") or 0)
+    if pid > 0:
+        try:
+            from inneros_core_runtime import ops_headless_zombie_reconciler as ohz
+
+            if ohz._pid_alive(pid):  # noqa: SLF001
+                return None
+        except Exception:
+            return None
+    if verdict == "RETRY_AUTHORIZED" and status in {"claimed", "in_progress", "running"}:
+        if task.get("headless_execution_started_at"):
+            return None
+        return "review_redispatch"
+    if status == "changes_required" and verdict == "CHANGES_REQUIRED":
+        return "review_redispatch"
+    if status == "in_progress" and verdict == "CHANGES_REQUIRED":
+        return "review_redispatch"
+    return None
+
+
 def classify_remediation(task: dict[str, Any]) -> str | None:
     """Return remediation action key or None."""
     tid = str(task.get("task_id") or "")
@@ -122,6 +160,9 @@ def classify_remediation(task: dict[str, Any]) -> str | None:
         return None
     if _human_gate(task):
         return None
+    review_action = _classify_review_redispatch(task)
+    if review_action:
+        return review_action
     attempts = int(task.get("remediation_attempts") or 0)
     if attempts >= _max_attempts():
         return None
@@ -270,7 +311,42 @@ def _apply_action(task: dict[str, Any], action: str, *, dry_run: bool) -> dict[s
             return {"ok": True, "dry_run": True, "would": "close_from_durable_run", "task_id": tid}
         return era.reconcile_completed_runs_to_tasks(prov, limit=5, dry_run=False)
 
+    if action == "review_redispatch":
+        if dry_run:
+            return {"ok": True, "dry_run": True, "would": "review_redispatch", "task_id": tid}
+        return _review_redispatch(task)
+
     return {"ok": False, "skipped": "unknown_action", "action": action, "task_id": tid}
+
+
+def _review_redispatch(task: dict[str, Any]) -> dict[str, Any]:
+    """Same task_id: repair admission, unlock dispatch, authorize headless respawn."""
+    from inneros_core_runtime import ops_deploy_execution_pause as odep
+    from inneros_core_runtime import ops_task_admission as ota
+    from inneros_core_runtime import ops_task_review_cycle as otrc
+
+    tid = str(task.get("task_id") or "")
+    db = mongo_store.get_db()
+    live = db[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or task
+    repair = ota.repair_misclassified_task(live)
+    if repair:
+        db[OPS_TASKS_COL].update_one({"task_id": tid}, {"$set": repair, "$inc": {"revision": 1}})
+        live = db[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or live
+    unlock = odep.unlock_owner_autonomous_dispatch(tid)
+    out = otrc.authorize_review_continue(
+        tid,
+        actor="AG-61",
+        scope="remediation_only",
+        spawn_headless=True,
+    )
+    return {
+        "ok": bool(out.get("ok")),
+        "task_id": tid,
+        "action": "review_redispatch",
+        "admission_repair": repair,
+        "dispatch_unlock": unlock,
+        "authorize": out,
+    }
 
 
 def _lifecycle_bundle(*, dry_run: bool, limit: int) -> dict[str, Any]:

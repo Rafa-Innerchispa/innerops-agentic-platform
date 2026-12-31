@@ -114,6 +114,18 @@ def submit_review_verdict(
         },
     )
     _notify_review_phase(task, verdict=v, entry=entry)
+    if v == VERDICT_CHANGES_REQUIRED and task.get("owner_authorized_at"):
+        try:
+            from inneros_core_runtime.ops_remediation_schedule import schedule_ops_remediation
+
+            schedule_ops_remediation(
+                tid,
+                "review_changes_required",
+                delay_seconds=8,
+                source="ops_task_review_cycle",
+            )
+        except Exception:
+            pass
     return {
         "ok": True,
         "task_id": tid,

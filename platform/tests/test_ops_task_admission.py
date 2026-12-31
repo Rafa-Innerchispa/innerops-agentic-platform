@@ -119,6 +119,43 @@ def test_backlog_bucket_device_fabric():
     assert dss.classify_coordination_backlog_task(task) == "needs_device_fabric_lane"
 
 
+def test_backlog_bucket_studio_cursor_not_device_fabric():
+    task = {
+        "task_id": "ops_studio1",
+        "status": "in_progress",
+        "title": "CreatorCore — producción bilingüe y certificación MCP",
+        "task_class": "operational",
+        "execution_policy": "read_only",
+        "execution_lane": "cursor_interactive",
+        "assignee": "cursor",
+        "repo": "Rafa-Innerchispa/inneros-local-studio",
+        "cleanup_bucket": "needs_device_fabric_lane",
+        "payload": {"studio_coding": True, "execution_profile": "coding"},
+    }
+    assert dss.classify_coordination_backlog_task(task) == "needs_admission_repair"
+    patch = ota.repair_misclassified_task(task)
+    assert patch is not None
+    assert patch["admission_repair_reason"] == "coordination_hygiene_agentic_hijack"
+    assert patch["task_class"] == "coding"
+    assert patch["execution_policy"] == "local_first"
+
+
+def test_remediation_review_redispatch_classifies_changes_required():
+    from inneros_core_runtime import ops_remediation_agent as ora
+
+    task = {
+        "task_id": "ops_retry1",
+        "status": "changes_required",
+        "review_verdict": "CHANGES_REQUIRED",
+        "owner_authorized_at": "2026-01-01T00:00:00+00:00",
+        "review_retry_generation": 0,
+        "payload": {"review_cycle_active": True},
+        "assignee": "cursor",
+        "execution_lane": "cursor_interactive",
+    }
+    assert ora.classify_remediation(task) == "review_redispatch"
+
+
 def test_local_swarm_probe_keeps_lane_despite_readonly_markers():
     task = {
         "task_id": "ops_probe1",
