@@ -290,10 +290,16 @@ def customer_search(
             break
         for row in batch:
             if _persona_matches(row, needle) or _persona_matches(row, query):
+                pid = _persona_id_from_api_row(row)
+                mongo_row: dict[str, Any] = {}
+                if not pid:
+                    mongo_row = _mongo_persona_for_ruc(str(row.get("ruc") or needle), entity_id=entity_id)
+                    pid = str(mongo_row.get("persona_id_native") or mongo_row.get("persona_id") or "").strip()
                 matches.append(
                     {
-                        "persona_id": row.get("id") or row.get("persona_id") or row.get("uuid"),
-                        "razon_social": row.get("razon_social") or row.get("nombre"),
+                        "persona_id": pid or None,
+                        "persona_id_synthetic": bool(mongo_row.get("persona_id_synthetic")) if mongo_row else False,
+                        "razon_social": row.get("razon_social") or row.get("nombre") or mongo_row.get("nombre"),
                         "cedula": row.get("cedula"),
                         "ruc": row.get("ruc"),
                         "email": row.get("email"),
@@ -866,6 +872,33 @@ def invoice_status(document_id: str, *, entity_id: str | None = None) -> dict[st
     }
 
 
+def _persona_id_from_api_row(row: dict[str, Any]) -> str:
+    for key in ("id", "persona_id", "uuid"):
+        val = str(row.get(key) or "").strip()
+        if val:
+            return val
+    return ""
+
+
+def _mongo_persona_for_ruc(ruc: str, *, entity_id: str | None = None) -> dict[str, Any]:
+    needle = (ruc or "").strip()
+    if not needle:
+        return {}
+    try:
+        from inneros_core_runtime.contifico_accounting_sync import PERSONAS_COL
+        from raphiia_openai import mongo_store
+
+        filt: dict[str, Any] = {"ruc": needle}
+        wanted = str(entity_id or "").strip().removeprefix("ent_")
+        if wanted:
+            filt["contifico_entity_id"] = wanted
+        db = mongo_store.get_db()
+        row = db[PERSONAS_COL].find_one(filt, {"_id": 0}) or {}
+        return row if isinstance(row, dict) else {}
+    except Exception:
+        return {}
+
+
 def search_documents_by_ruc(
     ruc: str,
     *,
@@ -876,38 +909,58 @@ def search_documents_by_ruc(
     needle = (ruc or "").strip()
     if not needle:
         return {"ok": False, "error": "ruc_required"}
+    from inneros_core_runtime.contifico_accounting_sync import PERSONAS_COL
     from inneros_core_runtime.contifico_bridge import DOCS_COL
     from raphiia_openai import mongo_store
 
     db = mongo_store.get_db()
-    filt: dict[str, Any] = {
-        "$or": [
-            {"ruc": needle},
-            {"persona.ruc": needle},
-            {"cliente.ruc": needle},
-            {"emisor.ruc": needle},
-            {"identificacion": needle},
-        ]
-    }
     wanted = str(entity_id or "").strip().removeprefix("ent_")
+    p_filt: dict[str, Any] = {"ruc": needle}
     if wanted:
-        filt = {"$and": [{"contifico_entity_id": wanted}, filt]}
-    cur = db[DOCS_COL].find(filt, {"_id": 0}).limit(int(limit))
-    docs = []
-    for row in cur:
-        docs.append(
+        p_filt["contifico_entity_id"] = wanted
+    personas = list(db[PERSONAS_COL].find(p_filt, {"_id": 0}).limit(20))
+    pids = []
+    for p in personas:
+        for key in ("persona_id_native", "persona_id"):
+            val = str(p.get(key) or "").strip()
+            if val and val not in pids:
+                pids.append(val)
+    docs: list[dict[str, Any]] = []
+    if pids:
+        d_filt: dict[str, Any] = {"persona_id": {"$in": pids}}
+        if wanted:
+            d_filt["contifico_entity_id"] = wanted
+        for row in db[DOCS_COL].find(d_filt, {"_id": 0}).limit(int(limit)):
+            docs.append(
+                {
+                    "document_id": row.get("id") or row.get("documento_id") or row.get("contifico_id"),
+                    "tipo_documento": row.get("tipo_documento"),
+                    "fecha": row.get("fecha") or row.get("fecha_emision"),
+                    "total": row.get("total") or row.get("monto"),
+                    "estado": row.get("estado"),
+                    "persona_id": row.get("persona_id"),
+                    "entity_id": row.get("contifico_entity_id"),
+                    "documento": row.get("documento"),
+                }
+            )
+    native_missing = bool(personas) and not any(p.get("persona_id_native") for p in personas)
+    return {
+        "ok": True,
+        "ruc": needle,
+        "count": len(docs),
+        "documents": docs,
+        "personas": [
             {
-                "document_id": row.get("id") or row.get("documento_id") or row.get("contifico_id"),
-                "tipo_documento": row.get("tipo_documento"),
-                "fecha": row.get("fecha") or row.get("fecha_emision"),
-                "total": row.get("total") or row.get("monto"),
-                "estado": row.get("estado"),
-                "ruc": row.get("ruc") or (row.get("persona") or {}).get("ruc"),
-                "razon_social": row.get("razon_social") or (row.get("persona") or {}).get("razon_social"),
-                "entity_id": row.get("contifico_entity_id"),
+                "persona_id": p.get("persona_id_native") or p.get("persona_id"),
+                "persona_id_synthetic": bool(p.get("persona_id_synthetic")),
+                "nombre": p.get("nombre") or p.get("razon_social") or p.get("nombre_comercial"),
+                "ruc": p.get("ruc"),
             }
-        )
-    return {"ok": True, "ruc": needle, "count": len(docs), "documents": docs, "source": "mongo_mirror"}
+            for p in personas
+        ],
+        "native_persona_id_missing": native_missing,
+        "source": "mongo_mirror",
+    }
 
 
 def payment_query(document_id: str, *, entity_id: str | None = None) -> dict[str, Any]:
