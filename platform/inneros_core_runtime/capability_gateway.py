@@ -151,13 +151,13 @@ def capability_search(
     """Search registered capabilities matching a text query or domain filter."""
     q_norm = (query or "").lower().strip()
     results = []
-    
+
     for cap_id, manifest in _CAPABILITY_REGISTRY.items():
         if domain and manifest.get("domain") != domain:
             continue
         if tenant_id and manifest.get("tenant_restriction") and tenant_id not in manifest.get("tenant_restriction", []):
             continue
-            
+
         # Match text in id, title, description, keywords
         search_corpus = f"{cap_id} {manifest.get('title', '')} {manifest.get('description', '')} {' '.join(manifest.get('keywords', []))}".lower()
         if _capability_query_matches(q_norm, search_corpus):
@@ -173,7 +173,7 @@ def capability_search(
             results.append(summary)
             if len(results) >= max_results:
                 break
-                
+
     return {
         "ok": True,
         "query": query,
@@ -219,7 +219,7 @@ def capability_invoke(
             "error": "CAPABILITY_NOT_FOUND",
             "capability_id": capability_id
         }
-        
+
     handler = _CAPABILITY_HANDLERS.get(capability_id)
     if not handler:
         return {
@@ -227,10 +227,10 @@ def capability_invoke(
             "error": "HANDLER_NOT_REGISTERED",
             "capability_id": capability_id
         }
-        
+
     ctx = context or {}
     mode = manifest.get("mode", "read_only")
-    
+
     # Enforce read-only constraint if running in strict read-only session
     if ctx.get("enforce_read_only") and mode == "mutation":
         return {
@@ -238,16 +238,16 @@ def capability_invoke(
             "error": "MUTATION_FORBIDDEN_IN_READ_ONLY_MODE",
             "capability_id": capability_id
         }
-        
+
     # Idempotency cache check (memory + Mongo)
     if idempotency_key:
         cached = _load_execution_record(idempotency_key) or _EXECUTIONS_STORE.get(idempotency_key)
         if cached:
             return cached
-        
+
     exec_id = f"exec_{uuid.uuid4().hex[:12]}"
     start_ts = datetime.now(timezone.utc).isoformat()
-    
+
     try:
         result_data = handler(parameters, ctx)
         # A handler returning {"ok": False} did not complete the operation.

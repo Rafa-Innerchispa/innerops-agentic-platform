@@ -1140,7 +1140,7 @@ async def activity_sync_mongo_mirror(envelope_dict: Dict[str, Any], status: str,
         col = db["ralfia_ops_tasks"]
         task_id = envelope_dict.get("task_id")
         now = datetime.now(timezone.utc).isoformat()
-        
+
         # Mirror projection update
         mirror_fields = {
             "status": status,

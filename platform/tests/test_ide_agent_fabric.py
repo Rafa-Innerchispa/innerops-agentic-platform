@@ -48,7 +48,7 @@ class IdeAgentFabricTests(unittest.TestCase):
         mock_log.assert_not_called()
 
     def test_register_strips_secretish_objective(self) -> None:
-        self.assertEqual(iaf._safe_text("api_key=sk-live-not-this", 100), "")
+        self.assertEqual(iaf._safe_text("api_key=not-a-real-key", 100), "")
         self.assertEqual(iaf._safe_text("arreglar Muse CLI", 100), "arreglar Muse CLI")
 
     @patch("inneros_core_runtime.ide_agent_fabric.log_project_activity")
