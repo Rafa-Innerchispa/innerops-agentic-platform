@@ -698,11 +698,22 @@ def _run_stage_assembly(p: dict[str, Any]) -> None:
         return
     narration = state.get("narration_result") or {}
     cues = []
+    demo_limit = 25.5 if plan.get("scope") == "demo_25s" else None
     for c in narration.get("cues") or []:
         try:
             st, en = float(c.get("start", 0)), float(c.get("end", 0))
-            if en > st and str(c.get("text") or "").strip():
-                cues.append({"start": st, "end": min(en, 25.5) if plan.get("scope") == "demo_25s" else en, "text": str(c["text"])[:180]})
+            if not (en > st) or not str(c.get("text") or "").strip():
+                continue
+            if demo_limit is not None:
+                # Demo scope truncates the picture; never forward a cue whose
+                # window starts after the limit (end<=start) or the Studio
+                # edit endpoint rejects the whole payload (HTTP 422).
+                if st >= demo_limit - 0.05:
+                    continue
+                en = min(en, demo_limit)
+                if en - st < 0.05:
+                    continue
+            cues.append({"start": st, "end": en, "text": str(c["text"])[:180]})
         except Exception:
             continue
     transition = plan.get("transition") or "fade"
