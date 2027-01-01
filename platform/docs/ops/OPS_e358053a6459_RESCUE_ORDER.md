@@ -47,3 +47,16 @@ PYTHONPATH=. pytest -q tests/test_dev_swarm_repo_inference.py::DevSwarmRepoInfer
 - `ops_0acba9c44dba`: `queued` o `awaiting_cursor_claim` con `repo=Rafa-Innerchispa/innerops-agentic-platform`, sin workflow RUNNING huérfano.
 - `ops_ce93759f7dbc`: `waiting_for_binding` con `coordination_bucket≠email_ops_backlog`, `execution_lane=local_dev_swarm`, registry `health-os` resoluble.
 - Notificaciones NTFY/créditos (`msg_fbb0b4deb3faba60`): backlog de seguimiento documentado, implementación diferida a fase explícita owner.
+
+## Seguimiento `msg_fbb0b4deb3faba60` (sin código nuevo en rescate)
+
+Inventario **reuse** — no abrir segunda implementación en paralelo a `msg_85a9831d908188af`:
+
+| Necesidad | Superficie existente en repo |
+|-----------|------------------------------|
+| Owner push / ntfy | `platform/docs/ECOSYSTEM_RESILIENCE_V1.md`, timers `inneros-ecosystem-self-heal`, unidad `inneros-ntfy.service` |
+| Grants y deep links aprobación | `inneros_core_runtime/ops_owner_approval_ha.py`, registry decisión owner |
+| Créditos / conservación IDE | `inneros_core_runtime/ops_credit_guard.py`, `inneros_store_cursor_api_key.py` |
+| Scripts notify canary | `platform/scripts/ralfia_notify.py`, `setup_notifications.py` |
+
+**Post-merge OPS:** tras merge de esta rama, ejecutar en Intel (Mongo + Temporal) recovery auditado de `ops_0acba9c44dba` con `coordination.ops.recover_task.v1`: `expected_revision=2`, `repo_override=Rafa-Innerchispa/innerops-agentic-platform`, `dry_run=true` → preflight debe mostrar `stale_temporal_shell=true` (caso `exec_a096f87c4218`); luego `dry_run=false`, `re_dispatch=false`, `idempotency_key` único. Hygiene admission para `ops_ce93759f7dbc` vía `repair_misclassified_task` en ciclo Dev Swarm (sin segundo dispatch manual).

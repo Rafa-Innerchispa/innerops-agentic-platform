@@ -80,3 +80,43 @@ def test_ghostbridge_video_not_home_runtime():
     out = ota.normalize_ops_admission(task)
     assert out.get("admission_normalized") != "home_runtime_ops_no_repo"
     assert out.get("payload", {}).get("bounded_verify_policy") == "skip_generic_pytest"
+
+
+def test_rescue_ops_0acba9c44dba_maps_coordination_slug_to_platform_repo():
+    """Regression: inneros-coordination slug on repo field must map to innerops-agentic-platform."""
+    task = {
+        "task_id": "ops_0acba9c44dba",
+        "status": "blocked",
+        "revision": 2,
+        "repo": "Rafa-Innerchispa/inneros-coordination",
+        "claim_error": "repo_not_allowlisted",
+        "correlation_id": "msg_85a9831d908188af",
+    }
+    patch = ota.repair_misclassified_task(task)
+    assert patch is not None
+    assert patch["repo"] == "Rafa-Innerchispa/innerops-agentic-platform"
+    assert patch["admission_repair_reason"] == "coordination_project_slug_maps_platform"
+    assert patch["claim_error"] == ""
+
+
+def test_rescue_ops_ce93759f7dbc_clears_email_ops_backlog_for_health_os():
+    task = {
+        "task_id": "ops_ce93759f7dbc",
+        "status": "waiting_for_binding",
+        "revision": 2,
+        "assignee": "dev_swarm",
+        "project_id": "health-os",
+        "repo": "Rafa-Innerchispa/health-os",
+        "coordination_bucket": "email_ops_backlog",
+        "task_class": "operational",
+        "admission_normalized": "agentic_coding_dev_swarm",
+        "title": "Health OS — MVP local e importador documental privado",
+        "checklist": ["Importador Outlook delegado solo lectura", "Bóveda cifrada exclusiva del propietario"],
+    }
+    assert oec.preserves_product_coding_despite_email_keywords(task, task["title"])
+    patch = ota.repair_misclassified_task(task)
+    assert patch is not None
+    assert patch["coordination_bucket"] == "admission_repaired"
+    assert patch["admission_repair_reason"] == "email_keyword_false_positive_product_coding"
+    assert patch["execution_lane"] == "local_dev_swarm"
+    assert patch["task_class"] == "coding"
