@@ -100,4 +100,5 @@ unavailable it reports the reason instead of failing the demo.
 ## Docs
 
 - MVP scope: `docs/MVP.md`
+- **Nexus + Cursor (reconectar en Windows):** `docs/NEXUS_CURSOR_RECONNECT.md` — scripts en `scripts/nexus-login-owner.bat` y `scripts/nexus-cursor-connect.bat`
 - Notion dossier: [Fireworks Ultra-fast Buildathon 2026 — InnerOS FlashOps](https://app.notion.com/p/437cb2deeb0f81169210fd1bb5930135)
