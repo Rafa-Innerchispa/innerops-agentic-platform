@@ -7,10 +7,44 @@ from typing import Any
 from inneros_core_runtime.capability_registry import catalog_fingerprint, log_routing_trace
 from inneros_core_runtime.mcp_catalog import tool_catalog
 
-PROFILES_VERSION = "1.4.19"
+PROFILES_VERSION = "1.4.20"
 
 # Toolsets pequeños — no reemplazan tools/list global
 PROFILES: dict[str, dict[str, Any]] = {
+
+    "access_one_read": {
+        "label": "Access One Buildings — lectura gobernada ChatGPT",
+        "model_minimum": "small",
+        "max_tools": 8,
+        "tools": [
+            "mcp_version",
+            "diagnose_mcp_session",
+            "bootstrap_context",
+            "capability_search",
+            "capability_describe",
+            "capability_invoke",
+            "get_coordination_live",
+            "list_mcp_tool_profiles",
+        ],
+    },
+
+    "device_fabric_read": {
+        "label": "Device Fabric AG-60 — inventario read-only",
+        "model_minimum": "small",
+        "max_tools": 10,
+        "tools": [
+            "mcp_version",
+            "diagnose_mcp_session",
+            "device_fabric_providers",
+            "device_fabric_inventory",
+            "device_fabric_get",
+            "device_fabric_health",
+            "device_fabric_discover",
+            "device_fabric_capabilities",
+            "capability_search",
+            "capability_invoke",
+        ],
+    },
 
     "chatgpt_compact": {
         "label": "ChatGPT bootstrap compacto — descubrir, coordinar y enrutar",
@@ -1636,6 +1670,15 @@ def list_profiles(*, for_model: str | None = None) -> dict[str, Any]:
                     "HEX #rrggbb permitido en color/steps. Sin canales DMX crudos. Perfil home: dmx_blackout."
                 ),
                 "orchestrator_observability": "get_coordination_live + list_ops_tasks (ralfia:read)",
+                "access_one_device_fabric_second_brain": (
+                    "capability_invoke governed.catalog.products.v1 | "
+                    "buildings.access_one.launch.v1 (tenant_id) | "
+                    "device.fabric.catalog.v1 | "
+                    "route_mcp_tools(requested_profile='device_fabric_read') | "
+                    "memory.second_brain.contract.v1 | memory.second_brain.status.v1 (live=false). "
+                    "Gateway público https://mcp.pcdoctor.ai/router/mcp; owner RAFAEL; "
+                    "Vultr tercer anillo mcp-cloud.pcdoctor.ai sin nuevo gateway."
+                ),
             }
         },
         "stale_client_guidance": {
