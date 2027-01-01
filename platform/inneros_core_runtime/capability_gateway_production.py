@@ -22,6 +22,8 @@ def _handler(parameters: dict[str, Any], context: dict[str, Any]) -> dict[str, A
         return pd.list_productions(limit=int(parameters.get("limit") or 30))
     if not pid:
         return {"ok": False, "error": "production_id_required"}
+    if action == "update":
+        return pd.update_production(pid, parameters)
     if action == "validate":
         return pd.validate_production(pid)
     if action == "status":
@@ -30,10 +32,6 @@ def _handler(parameters: dict[str, Any], context: dict[str, Any]) -> dict[str, A
         return pd.review_production(pid)
     if action == "export":
         return pd.export_production(pid)
-    if action == "continue_full":
-        if not parameters.get("owner_approved"):
-            return {"ok": False, "error": "owner_approved_required_for_production_control"}
-        return pd.continue_full(pid)
     if action in {"start", "pause", "resume", "retry", "cancel"}:
         if not parameters.get("owner_approved"):
             return {"ok": False, "error": "owner_approved_required_for_production_control"}
@@ -63,14 +61,28 @@ def register_production_capabilities(register_fn: Optional[Callable[..., Any]] =
         "parameters_schema": {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["create", "validate", "start", "status", "pause", "resume", "retry", "cancel", "review", "export", "continue_full", "list"], "default": "list"},
+                "action": {"type": "string", "enum": ["create", "update", "validate", "start", "status", "pause", "resume", "retry", "cancel", "review", "export", "list"], "default": "list"},
                 "production_id": {"type": "string"},
                 "project_id": {"type": "string"},
                 "manifest": {"type": "object"},
                 "scope": {"type": "string", "enum": ["demo_25s", "full"], "default": "demo_25s"},
                 "target_seconds": {"type": "number"},
+                "visual_profile": {"type": "string", "enum": ["express", "balanced_cinematic", "cinematic", "maximum"]},
+                "resolution": {"type": "object"},
+                "image_quality": {"type": "string", "enum": ["draft", "standard", "cinematic"], "default": "cinematic"},
+                "local_motion": {"type": "string"},
+                "transition": {"type": "string", "enum": ["cut", "fade", "fadeblack", "wipeleft", "smoothleft"]},
+                "transition_sec": {"type": "number"},
                 "voice_id": {"type": "string", "default": "kokoro:em_alex"},
-                "voice_speed": {"type": "number", "default": 1.05},
+                "voice_speed": {"type": "number", "default": 0.94},
+                "pause_ms": {"type": "integer"},
+                "paragraph_pause_ms": {"type": "integer"},
+                "lead_in_ms": {"type": "integer"},
+                "tail_ms": {"type": "integer"},
+                "language": {"type": "string", "enum": ["es", "en"]},
+                "chapters": {"type": "array", "items": {"type": "object"}},
+                "fit_to_narration": {"type": "boolean", "default": True},
+                "tail_padding_sec": {"type": "number", "default": 2.0},
                 "auto_start": {"type": "boolean", "default": False},
                 "owner_approved": {"type": "boolean", "default": False},
                 "limit": {"type": "integer", "default": 30},

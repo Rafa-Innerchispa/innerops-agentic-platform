@@ -155,6 +155,12 @@ def _documentary_handler(parameters: dict[str, Any], context: dict[str, Any]) ->
         body = parameters.get("project") if isinstance(parameters.get("project"), dict) else parameters
         body = {k: v for k, v in body.items() if k not in {"action", "owner_approved", "project"}}
         return _studio_result(_studio_http("POST", "/api/documentaries", body=body, timeout=30.0))
+    if action in {"update_project", "update"}:
+        if not project_id:
+            return {"ok": False, "error": "project_id_required"}
+        body = parameters.get("patch") if isinstance(parameters.get("patch"), dict) else parameters
+        body = {k: v for k, v in body.items() if k not in {"action", "project_id", "project", "patch", "owner_approved"}}
+        return _studio_result(_studio_http("PATCH", f"/api/documentaries/{project_id}", body=body, timeout=30.0))
     if action == "update_chapter":
         if not project_id or not chapter_id:
             return {"ok": False, "error": "project_id_and_chapter_id_required"}
@@ -184,6 +190,44 @@ def _documentary_handler(parameters: dict[str, Any], context: dict[str, Any]) ->
     return {"ok": False, "error": f"UNKNOWN_ACTION:{action}"}
 
 
+def _local_visuals_handler(parameters: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+    action = str(parameters.get("action") or "capabilities").strip().lower()
+    if action == "capabilities":
+        return _studio_result(_studio_http("GET", "/api/video/local-visuals/capabilities", timeout=20.0))
+    if action == "generate_image":
+        body = {
+            "prompt": parameters.get("prompt"),
+            "negative_prompt": parameters.get("negative_prompt") or "",
+            "art_style": parameters.get("art_style") or "cinematic",
+            "quality_profile": parameters.get("quality_profile") or "cinematic",
+            "aspect": parameters.get("aspect") or "16:9",
+            "seed": int(parameters.get("seed") or 42),
+            "project_id": parameters.get("project_id"),
+            "tenant_id": parameters.get("tenant_id") or context.get("tenant_id") or "innerchispa",
+            "filename": parameters.get("filename"),
+            "use_cache": bool(parameters.get("use_cache", True)),
+        }
+        if not body["prompt"]:
+            return {"ok": False, "error": "prompt_required"}
+        return _studio_result(_studio_http("POST", "/api/video/local-visuals/images/generate", body=body, timeout=650.0))
+    if action == "render_motion":
+        body = {
+            "image_asset_id": parameters.get("image_asset_id"),
+            "duration_sec": float(parameters.get("duration_sec") or 6.0),
+            "width": int(parameters.get("width") or 1920),
+            "height": int(parameters.get("height") or 1080),
+            "fps": int(parameters.get("fps") or 24),
+            "motion": parameters.get("motion") or "auto",
+            "project_id": parameters.get("project_id"),
+            "tenant_id": parameters.get("tenant_id") or context.get("tenant_id") or "innerchispa",
+            "filename": parameters.get("filename"),
+        }
+        if not body["image_asset_id"]:
+            return {"ok": False, "error": "image_asset_id_required"}
+        return _studio_result(_studio_http("POST", "/api/video/local-visuals/motion/render", body=body, timeout=650.0))
+    return {"ok": False, "error": f"UNKNOWN_ACTION:{action}"}
+
+
 def _voice_compare_handler(parameters: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
     action = str(parameters.get("action") or "list_samples").strip().lower()
     if action == "audit":
@@ -201,8 +245,8 @@ def _voice_compare_handler(parameters: dict[str, Any], context: dict[str, Any]) 
 
 
 def _assets_handler(parameters: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
-    _ = context
     action = str(parameters.get("action") or "list_brand").strip().lower()
+    tenant_id = str(parameters.get("tenant_id") or context.get("tenant_id") or "innerchispa").strip()
     if action in {"list_brand", "brand"}:
         return _studio_result(_studio_http("GET", "/api/assets"))
     if action == "list":
@@ -210,17 +254,91 @@ def _assets_handler(parameters: dict[str, Any], context: dict[str, Any]) -> dict
         if parameters.get("kind"):
             query = f"?kind={parameters.get('kind')}"
         return _studio_result(_studio_http("GET", f"/api/video/assets{query}", timeout=20.0))
+    if action in {"prepare_binary_upload", "prepare_signed_upload", "prepare_ingest"}:
+        body = {
+            "filename": parameters.get("filename"),
+            "mime": parameters.get("mime"),
+            "sha256_expected": parameters.get("sha256_expected"),
+            "tenant_id": tenant_id,
+            "kind": parameters.get("kind") or "image",
+            "project_id": parameters.get("project_id"),
+            "metadata": parameters.get("metadata") if isinstance(parameters.get("metadata"), dict) else {},
+            "size_bytes_max": parameters.get("size_bytes_max"),
+        }
+        if not body.get("filename") or not body.get("mime") or not body.get("sha256_expected"):
+            return {"ok": False, "error": "filename_mime_sha256_expected_required"}
+        return _studio_result(_studio_http("POST", "/api/video/assets/ingest/prepare", body=body, timeout=30.0))
+    if action in {"commit_binary_upload", "commit_signed_upload", "commit_ingest"}:
+        body = {
+            "ingest_id": parameters.get("ingest_id"),
+            "tenant_id": tenant_id,
+            "sha256_expected": parameters.get("sha256_expected"),
+            "asset_id": parameters.get("asset_id"),
+            "signed_token": parameters.get("signed_token"),
+        }
+        if not body.get("ingest_id") or not body.get("sha256_expected"):
+            return {"ok": False, "error": "ingest_id_and_sha256_expected_required"}
+        return _studio_result(_studio_http("POST", "/api/video/assets/ingest/commit", body=body, timeout=60.0))
     if action == "register":
         body = parameters.get("payload") if isinstance(parameters.get("payload"), dict) else {}
         body = dict(body)
-        for key in ("filename", "kind", "mime", "content_base64", "source_url", "project_id", "metadata", "sha256_expected"):
+        for key in (
+            "filename",
+            "kind",
+            "mime",
+            "content_base64",
+            "source_url",
+            "project_id",
+            "metadata",
+            "sha256_expected",
+            "tenant_id",
+        ):
             if key not in body and key in parameters:
                 body[key] = parameters[key]
+        if "tenant_id" not in body:
+            body["tenant_id"] = tenant_id
         if not body.get("filename"):
             return {"ok": False, "error": "filename_required"}
         if bool(body.get("content_base64")) == bool(body.get("source_url")):
             return {"ok": False, "error": "content_base64_or_source_url_exactly_one_required"}
         return _studio_result(_studio_http("POST", "/api/video/assets", body=body, timeout=180.0))
+    if action in {"register_from_artifact", "import_artifact"}:
+        from inneros_core_runtime import universal_artifacts as ua
+
+        artifact_id = str(parameters.get("artifact_id") or "").strip()
+        sha_expected = str(parameters.get("sha256_expected") or "").strip().lower()
+        asset_id = str(parameters.get("asset_id") or "").strip()
+        if not artifact_id:
+            return {"ok": False, "error": "artifact_id_required"}
+        meta = ua.get_artifact(artifact_id=artifact_id, tenant_id=tenant_id)
+        if not meta.get("ok"):
+            return {"ok": False, "error": meta.get("error") or "artifact_not_found"}
+        art = meta.get("artifact") or {}
+        if sha_expected and str(art.get("sha256") or "").lower() != sha_expected:
+            return {"ok": False, "error": "sha256_expected_mismatch"}
+        mime = str(art.get("mime_type") or parameters.get("mime") or "image/png")
+        if not mime.startswith("image/"):
+            return {"ok": False, "error": "artifact_must_be_image"}
+        filename = str(parameters.get("filename") or art.get("download_filename") or art.get("original_filename") or "chatgpt_image.png")
+        reg_body = {
+            "filename": filename,
+            "kind": "image",
+            "mime": mime,
+            "source_url": meta.get("download_url") or meta.get("playback_url") or "",
+            "tenant_id": tenant_id,
+            "project_id": parameters.get("project_id") or art.get("project_id") or "",
+            "metadata": {
+                "artifact_id": artifact_id,
+                "source_app": "chatgpt",
+                **(parameters.get("metadata") if isinstance(parameters.get("metadata"), dict) else {}),
+            },
+            "sha256_expected": str(art.get("sha256") or sha_expected or ""),
+        }
+        if not reg_body["source_url"]:
+            return {"ok": False, "error": "artifact_delivery_url_missing"}
+        if asset_id:
+            reg_body["metadata"]["expected_asset_id"] = asset_id
+        return _studio_result(_studio_http("POST", "/api/video/assets", body=reg_body, timeout=180.0))
     if action == "get":
         asset_id = str(parameters.get("asset_id") or "").strip()
         if not asset_id:
@@ -370,6 +488,37 @@ def register_studio_creatorcore_capabilities(
     specs = [
         (
             _spec(
+                "studio.local_visuals.v1",
+                title="CreatorCore local visuals — ComfyUI Intel images + FFmpeg motion",
+                description="Capacidades de imágenes locales (RealVisXL/ComfyUI Intel), generación de imagen por prompt/seed y render de movimiento cinematográfico local (zoom/pan/parallax) sin Wan ni AMD.",
+                keywords=["local", "images", "comfyui", "realvisxl", "motion", "zoompan", "ffmpeg", "creatorcore"],
+                mode="mutation",
+                properties={
+                    "action": {"type": "string", "enum": ["capabilities", "generate_image", "render_motion"], "default": "capabilities"},
+                    "prompt": {"type": "string"},
+                    "negative_prompt": {"type": "string"},
+                    "art_style": {"type": "string"},
+                    "quality_profile": {"type": "string", "enum": ["draft", "standard", "cinematic"], "default": "cinematic"},
+                    "aspect": {"type": "string", "enum": ["16:9", "9:16"], "default": "16:9"},
+                    "seed": {"type": "integer"},
+                    "image_asset_id": {"type": "string"},
+                    "duration_sec": {"type": "number"},
+                    "width": {"type": "integer"},
+                    "height": {"type": "integer"},
+                    "fps": {"type": "integer"},
+                    "motion": {"type": "string", "enum": ["auto", "zoom_in", "zoom_out", "pan_left", "pan_right", "tilt_up", "tilt_down", "diagonal", "parallax"]},
+                    "project_id": {"type": "string"},
+                    "tenant_id": {"type": "string"},
+                    "filename": {"type": "string"},
+                    "use_cache": {"type": "boolean", "default": True},
+                },
+                required=[],
+                required_scopes=["ralfia:read"],
+            ),
+            _local_visuals_handler,
+        ),
+        (
+            _spec(
                 "studio.storyboard.v1",
                 title="CreatorCore storyboard & Scene Director",
                 description="List, propose, edit, and (with approval) render storyboards via inneros-local-studio.",
@@ -475,7 +624,7 @@ def register_studio_creatorcore_capabilities(
                 properties={
                     "action": {
                         "type": "string",
-                        "enum": ["list", "create", "import_project", "update_chapter", "render_chapter"],
+                        "enum": ["list", "create", "import_project", "update_project", "update_chapter", "render_chapter"],
                         "default": "list",
                     },
                     "project_id": {"type": "string"},
@@ -486,6 +635,15 @@ def register_studio_creatorcore_capabilities(
                     "visual_mode": {"type": "string"},
                     "style": {"type": "string"},
                     "visual_node": {"type": "string"},
+                    "title": {"type": "string"},
+                    "subtitle": {"type": "string"},
+                    "brand": {"type": "string"},
+                    "format": {"type": "string"},
+                    "target_seconds": {"type": "number"},
+                    "duration_sec": {"type": "number"},
+                    "target_minutes": {"type": "number"},
+                    "language": {"type": "string", "enum": ["es", "en"]},
+                    "chapters": {"type": "array", "items": {"type": "object"}},
                     "owner_approved": {"type": "boolean", "default": False},
                 },
                 required=[],
@@ -523,8 +681,23 @@ def register_studio_creatorcore_capabilities(
                 keywords=["assets", "library", "brands", "creatorcore", "upload", "sha256", "asset_id", "ingest"],
                 mode="mutation",
                 properties={
-                    "action": {"type": "string", "enum": ["list_brand", "list", "register", "get"], "default": "list_brand"},
+                    "action": {
+                        "type": "string",
+                        "enum": [
+                            "list_brand",
+                            "list",
+                            "register",
+                            "get",
+                            "prepare_binary_upload",
+                            "commit_binary_upload",
+                            "register_from_artifact",
+                        ],
+                        "default": "list_brand",
+                    },
                     "asset_id": {"type": "string"},
+                    "artifact_id": {"type": "string"},
+                    "ingest_id": {"type": "string"},
+                    "tenant_id": {"type": "string"},
                     "kind": {"type": "string", "enum": ["auto", "image", "audio", "video", "script", "manifest", "brand", "binary"], "default": "auto"},
                     "filename": {"type": "string"},
                     "mime": {"type": "string"},
@@ -533,6 +706,8 @@ def register_studio_creatorcore_capabilities(
                     "project_id": {"type": "string"},
                     "metadata": {"type": "object"},
                     "sha256_expected": {"type": "string"},
+                    "signed_token": {"type": "string"},
+                    "size_bytes_max": {"type": "integer"},
                     "payload": {"type": "object"},
                 },
                 required=[],
