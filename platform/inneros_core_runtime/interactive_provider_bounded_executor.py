@@ -691,7 +691,14 @@ def execute_claimed_task(task_id: str, provider: str) -> dict[str, Any]:
             status=terminal_status,
             evidence=fail_evidence,
         )
-        pause = ocg.pause_patch_after_failure(task, error_code=str(runner_result.get("error") or "bounded_failed"))
+        pause = ocg.pause_patch_after_failure(
+            task,
+            error_code=str(
+                runner_result.get("error")
+                or test_results.get("reason")
+                or "bounded_failed"
+            ),
+        )
         db[OPS_TASKS_COL].update_one({"task_id": tid}, {"$set": pause})
         return {
             "ok": terminal_status == "partial" and bool(complete.get("ok")),

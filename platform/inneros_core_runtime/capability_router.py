@@ -228,6 +228,76 @@ def route_tools(
     if any(
         token in hay
         for token in (
+            "access one",
+            "accessone",
+            "buildings",
+            "baires",
+            "visitas",
+            "edificio",
+        )
+    ):
+        recommended_capabilities.extend(
+            [
+                {
+                    "capability_id": "governed.catalog.products.v1",
+                    "invoke_via": "capability_invoke",
+                    "note": "Certified ChatGPT catalog for Access One / Device Fabric / Second Brain.",
+                },
+                {
+                    "capability_id": "buildings.access_one.launch.v1",
+                    "invoke_via": "capability_invoke",
+                    "note": "Read-only tenant handoff; does not claim IDE/OPS sessions.",
+                },
+            ]
+        )
+    if any(
+        token in hay
+        for token in (
+            "device fabric",
+            "ag-60",
+            "ag60",
+            "inventario físico",
+            "inventario fisico",
+            "gwn",
+            "proveedores físicos",
+        )
+    ):
+        recommended_capabilities.extend(
+            [
+                {
+                    "capability_id": "device.fabric.catalog.v1",
+                    "invoke_via": "capability_invoke",
+                    "note": "AG-60 providers/health; expand with route_mcp_tools(device_fabric_read).",
+                },
+            ]
+        )
+    if any(
+        token in hay
+        for token in (
+            "second brain",
+            "second_brain",
+            "cognee",
+            "memoria comercial",
+            "enterprise brain",
+        )
+    ):
+        recommended_capabilities.extend(
+            [
+                {
+                    "capability_id": "memory.second_brain.contract.v1",
+                    "invoke_via": "capability_invoke",
+                    "note": "Extensible capability contract (reserved search/remember IDs).",
+                },
+                {
+                    "capability_id": "memory.second_brain.status.v1",
+                    "invoke_via": "capability_invoke",
+                    "note": "Provider presence only; live recall requires owner approval.",
+                },
+            ]
+        )
+    if any(
+        token in hay
+        for token in (
             "network audit",
             "auditoría de red",
             "auditoria de red",

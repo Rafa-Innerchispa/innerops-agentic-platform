@@ -70,8 +70,9 @@ def reopen_ops_temporal_execution(
         return {"ok": False, "error": "task_not_found", "task_id": tid}
 
     from inneros_core_runtime import ops_deploy_execution_pause as odep
+    from inneros_core_runtime.ops_execution_coherence import interactive_claim_overrides_freeze
 
-    if odep.execution_automation_frozen(task):
+    if odep.execution_automation_frozen(task) and not interactive_claim_overrides_freeze(task):
         return {
             "ok": False,
             "error": "temporal_reopen_blocked_deploy_pause",
@@ -94,7 +95,17 @@ def reopen_ops_temporal_execution(
 
     gen = int(task.get("workflow_generation") or 0) + 1
     new_wf = f"{canonical}:g{gen}"
-    envelope = {**task, "workflow_id": new_wf, "workflow_generation": gen, "temporal_reopen_reason": reason}
+    token = str(task.get("claim_token") or "").strip()
+    live_status = "in_progress" if token else str(task.get("status") or "claimed")
+    if live_status.lower() in {"failed", "blocked", "changes_required", "completed", "cancelled", "canceled"}:
+        live_status = "in_progress" if token else "queued"
+    envelope = {
+        **task,
+        "workflow_id": new_wf,
+        "workflow_generation": gen,
+        "temporal_reopen_reason": reason,
+        "status": live_status,
+    }
 
     started = spine.start_task_workflow(envelope)
     if not started.get("ok"):
@@ -110,6 +121,7 @@ def reopen_ops_temporal_execution(
                 "temporal_run_id": started.get("run_id"),
                 "temporal_reopened_at": now,
                 "temporal_reopen_reason": reason,
+                "status": live_status,
                 "updated_at": now,
                 "lease_until": _lease_until(),
             },
@@ -118,6 +130,8 @@ def reopen_ops_temporal_execution(
                 "headless_execution_finished_at": "",
                 "headless_execution_pid": "",
                 "completion_submitted_at": "",
+                "verification_error": "",
+                "claim_error": "",
             },
             "$inc": {"revision": 1},
         },

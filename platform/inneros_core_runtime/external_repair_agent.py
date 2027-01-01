@@ -1166,6 +1166,7 @@ def external_repair_agent_reconcile(provider: str = "codex", auto_claim: bool = 
 
         from inneros_core_runtime.ops_canary_fence import fence_over_budget_synthetic_canaries
         from inneros_core_runtime.ops_create_binding_validate import repair_stale_binding_validations
+        from inneros_core_runtime.ops_execution_coherence import repair_incoherent_executors
         from inneros_core_runtime.ops_interactive_recovery import recover_orphan_interactive_ops_tasks
 
         canary_fence = (
@@ -1177,6 +1178,11 @@ def external_repair_agent_reconcile(provider: str = "codex", auto_claim: bool = 
             {"ok": True, "repaired": [], "scanned": 0, "dry_run": True}
             if dry_run
             else repair_stale_binding_validations(limit=20)
+        )
+        coherence_repair = (
+            {"ok": True, "aligned": [], "aligned_count": 0, "dry_run": True}
+            if dry_run
+            else repair_incoherent_executors(limit=40)
         )
         orphan = recover_orphan_interactive_ops_tasks(limit=10)
         if dry_run:
@@ -1192,6 +1198,7 @@ def external_repair_agent_reconcile(provider: str = "codex", auto_claim: bool = 
         lifecycle["expired_lease_interactive"] = expired
         lifecycle["synthetic_canary_fence"] = canary_fence
         lifecycle["stale_binding_repair"] = binding_repair
+        lifecycle["executor_coherence_repair"] = coherence_repair
     except Exception as exc:
         lifecycle = {"ok": False, "error": str(exc)[:200]}
     return {

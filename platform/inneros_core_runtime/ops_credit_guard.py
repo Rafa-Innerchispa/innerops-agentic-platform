@@ -88,20 +88,29 @@ def preflight_bounded_execution(task: dict[str, Any]) -> dict[str, Any]:
 
 def pause_patch_after_failure(task: dict[str, Any], *, error_code: str) -> dict[str, Any]:
     """Mongo fields to set when bounded run fails — cooling period before auto retry."""
+    from inneros_core_runtime.ops_execution_coherence import is_preflight_no_spend
+
     payload = dict(task.get("payload") if isinstance(task.get("payload"), dict) else {})
-    attempts = int(task.get("bounded_model_attempts") or payload.get("bounded_model_attempts") or 0) + 1
-    minutes = 30 if odp.task_forbids_paid_cloud(task) else 60
-    pause_until = (_now() + timedelta(minutes=minutes)).isoformat()
+    code = (error_code or "bounded_failed")[:200]
+    attempts = int(task.get("bounded_model_attempts") or payload.get("bounded_model_attempts") or 0)
+    if not is_preflight_no_spend(code):
+        attempts += 1
     payload["bounded_model_attempts"] = attempts
-    payload["credit_pause_until"] = pause_until
-    payload["last_credit_stop_reason"] = (error_code or "bounded_failed")[:200]
+    payload["last_credit_stop_reason"] = code
     payload["do_not_auto_dispatch"] = True
     patch: dict[str, Any] = {
         "bounded_model_attempts": attempts,
-        "credit_pause_until": pause_until,
         "do_not_auto_dispatch": True,
         "payload": payload,
+        "claim_error": code,
     }
+    if is_preflight_no_spend(code):
+        return patch
+    minutes = 30 if odp.task_forbids_paid_cloud(task) else 60
+    pause_until = (_now() + timedelta(minutes=minutes)).isoformat()
+    payload["credit_pause_until"] = pause_until
+    patch["credit_pause_until"] = pause_until
+    patch["payload"] = payload
     if attempts >= max_bounded_attempts(task):
         patch["status"] = "blocked"
         patch["claim_error"] = "credit_guard_max_attempts"

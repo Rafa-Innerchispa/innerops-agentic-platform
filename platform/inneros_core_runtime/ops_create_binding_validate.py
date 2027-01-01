@@ -93,6 +93,20 @@ def validate_ops_binding(task: dict[str, Any]) -> dict[str, Any]:
 
     repo = str(doc.get("repo") or "").strip()
     if not repo:
+        try:
+            from inneros_core_runtime.ops_execution_coherence import infer_coordination_repo
+
+            inferred = infer_coordination_repo(doc)
+        except Exception:
+            inferred = None
+        if inferred:
+            doc["repo"] = inferred
+            payload = dict(doc.get("payload") or {})
+            payload["canonical_repo"] = inferred
+            payload["repo_inferred_reason"] = "inneros_coordination_default"
+            doc["payload"] = payload
+            repo = inferred
+    if not repo:
         blockers.append({"code": "missing_repo_binding", "detail": "coding/worktree task without repo"})
     elif "/" not in repo:
         blockers.append({"code": "repo_must_be_owner_name", "repo": repo})

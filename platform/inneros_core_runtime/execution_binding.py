@@ -133,6 +133,12 @@ def resolve_execution_binding(envelope_dict: dict[str, Any]) -> dict[str, Any]:
         env.get("preferred_provider") or env.get("assignee") or env.get("assigned_to")
     )
     lane = str(env.get("execution_lane") or "").strip().lower()
+    try:
+        from inneros_core_runtime.ops_execution_coherence import coerce_lane_to_provider
+
+        lane = coerce_lane_to_provider(provider, lane)
+    except Exception:
+        pass
     dispatch_mode = str(env.get("dispatch_mode") or "").strip().lower()
     do_not_auto = bool(env.get("do_not_auto_dispatch"))
     model_preflight = bool(env.get("model_preflight_required"))
@@ -473,6 +479,8 @@ _IDE_CLAIM_ERRORS = frozenset(
         "antigravity_claim_required",
         "gemini_claim_required",
         "chatgpt_claim_required",
+        "meta_claim_required",
+        "kiro_claim_required",
     }
 )
 
@@ -628,6 +636,13 @@ def overlay_live_binding(task: dict[str, Any]) -> dict[str, Any]:
         val = ocbv.validate_ops_binding(row)
     except Exception:
         return row
+    val_task = val.get("task") if isinstance(val.get("task"), dict) else {}
+    if val_task.get("repo"):
+        row["repo"] = val_task["repo"]
+        inferred_payload = val_task.get("payload") if isinstance(val_task.get("payload"), dict) else {}
+        for key in ("canonical_repo", "repo_inferred_reason"):
+            if inferred_payload.get(key):
+                payload[key] = inferred_payload[key]
     blockers = list(val.get("blockers") or [])
     payload["binding_validation"] = {
         "ok": bool(val.get("ok")),
@@ -652,14 +667,21 @@ _BINDING_RECOVERABLE_CLAIM_ERRORS = frozenset({
 
 def live_claim_projection_updates(task: dict[str, Any]) -> dict[str, Any]:
     """Mongo $set/$unset so list/resume match an active IDE claim (not create-time preview)."""
-    preview = resolve_execution_binding(task)
-    summary = owner_execution_summary(task, preview)
     overlaid = overlay_live_binding(task)
+    preview = resolve_execution_binding(overlaid)
+    summary = owner_execution_summary(overlaid, preview)
     val = (overlaid.get("payload") or {}).get("binding_validation")
     set_doc: dict[str, Any] = {
         "execution_binding_preview": preview,
         "owner_execution_summary": summary,
     }
+    if str(overlaid.get("repo") or "").strip() and str(overlaid.get("repo") or "") != str(task.get("repo") or ""):
+        set_doc["repo"] = overlaid["repo"]
+        payload_over = overlaid.get("payload") if isinstance(overlaid.get("payload"), dict) else {}
+        if payload_over.get("canonical_repo"):
+            set_doc["payload.canonical_repo"] = payload_over["canonical_repo"]
+        if payload_over.get("repo_inferred_reason"):
+            set_doc["payload.repo_inferred_reason"] = payload_over["repo_inferred_reason"]
     unset_doc: dict[str, Any] = {}
     if isinstance(val, dict):
         set_doc["payload.binding_validation"] = {

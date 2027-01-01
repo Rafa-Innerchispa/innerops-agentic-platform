@@ -710,3 +710,7 @@ register_cloudflare_read_capabilities()
 from inneros_core_runtime.capability_gateway_perplexity import register_perplexity_capabilities
 
 register_perplexity_capabilities()
+
+from inneros_core_runtime.capability_gateway_chatgpt_products import register_chatgpt_product_capabilities
+
+register_chatgpt_product_capabilities()
