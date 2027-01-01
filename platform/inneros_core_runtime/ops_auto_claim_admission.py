@@ -60,7 +60,13 @@ def claim_admission(
     if status in PAUSED:
         return denied("execution_paused_awaiting_owner")
     from inneros_core_runtime import ops_deploy_execution_pause as odep
-    from inneros_core_runtime.ops_headless_execution_policy import PAID_HEADLESS_PROVIDERS, headless_denial
+    from inneros_core_runtime.ops_headless_execution_policy import (
+        OWNER_RUN_USED,
+        PAID_HEADLESS_PROVIDERS,
+        headless_denial,
+        owner_run_grant,
+        owner_run_used,
+    )
     from inneros_core_runtime.ops_local_execution_policy import local_execution_denial
 
     manual_only = bool(task.get("do_not_auto_dispatch")) or bool(payload.get("do_not_auto_dispatch"))
@@ -71,6 +77,10 @@ def claim_admission(
         return denied("execution_automation_frozen")
     if task.get("execution_stop") or task.get("superseded_by"):
         return denied("task_stopped_or_superseded")
+    # Without this the autopilot would re-claim a spent approval, fail to spawn
+    # and release it on every tick.
+    if target in PAID_HEADLESS_PROVIDERS and owner_run_used(task):
+        return denied(OWNER_RUN_USED)
     local_block = local_execution_denial(task, provider=target)
     if local_block:
         return denied(local_block)
@@ -111,7 +121,10 @@ def claim_admission(
         err_norm = claim_err
         while err_norm.startswith("queue_reconcile:"):
             err_norm = err_norm[len("queue_reconcile:") :].strip()
-        if err_norm in _always_park_claim_errors:
+        _binding_errors = {"execution_binding_unresolved", "missing_repo_binding"}
+        if err_norm in _always_park_claim_errors and (
+            err_norm in _binding_errors or not owner_run_grant(task)
+        ):
             return denied(err_norm)
         if err_norm in _park_claim_errors or err_norm.startswith("zombie:"):
             try:

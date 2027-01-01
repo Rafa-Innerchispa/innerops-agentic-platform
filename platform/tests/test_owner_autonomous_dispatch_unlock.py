@@ -7,6 +7,7 @@ def _autonomous_blocked():
         "task_id": "ops_test",
         "status": "claimed",
         "owner_authorized_at": "2026-01-01T00:00:00+00:00",
+        "owner_authorization_channel": "inneros_push",
         "do_not_auto_dispatch": True,
         "assignee": "antigravity",
         "claim_token": "abc",

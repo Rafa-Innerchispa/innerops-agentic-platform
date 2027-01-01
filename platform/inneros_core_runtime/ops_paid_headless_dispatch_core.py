@@ -11,6 +11,7 @@ from inneros_core_runtime import headless_worker_runtime as hwr
 from inneros_core_runtime.ops_headless_execution_policy import (
     MAX_AUTOMATIC_DISPATCHES,
     headless_denial,
+    owner_run_reservation,
 )
 from raphiia_openai import mongo_store
 
@@ -109,6 +110,10 @@ def spawn_paid_headless(
     if not _odep.owner_autonomous_dispatch_unlocked(task):
         reserve_filter["do_not_auto_dispatch"] = {"$ne": True}
         reserve_filter["payload.do_not_auto_dispatch"] = {"$ne": True}
+
+    grant_filter, grant_set = owner_run_reservation(task, now=_now())
+    reserve_filter.update(grant_filter)
+    reserve_set.update(grant_set)
 
     reserved = db[OPS_TASKS_COL].find_one_and_update(
         {

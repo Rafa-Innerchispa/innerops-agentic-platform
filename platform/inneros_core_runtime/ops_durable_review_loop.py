@@ -250,7 +250,31 @@ def authorize_review_retry(
         "updated_by": owner_actor,
         "last_heartbeat_at": now,
     }
-    change = db[OPS_TASKS_COL].update_one(filt, {"$set": patch, "$inc": {"revision": 1}})
+    update: dict[str, Any] = {"$set": patch, "$inc": {"revision": 1}}
+    from inneros_core_runtime.ops_headless_execution_policy import PHONE_APPROVAL_CHANNELS
+
+    if decision_id and str(scope or "").strip().lower() in PHONE_APPROVAL_CHANNELS:
+        # A consumed owner decision buys exactly one more run of the same task.
+        # Clear the finished run's markers or nothing would ever pick it up.
+        patch["owner_retry_grant_at"] = now
+        patch["do_not_auto_dispatch"] = False
+        patch["payload.do_not_auto_dispatch"] = False
+        patch["headless_dispatch_attempts"] = 0
+        update["$unset"] = {
+            key: ""
+            for key in (
+                "headless_execution_started_at",
+                "headless_execution_finished_at",
+                "headless_execution_pid",
+                "headless_execution_unit",
+                "provider_execution_started_at",
+                "provider_execution_finished_at",
+                "headless_last_result",
+                "resource_guard",
+                "claim_error",
+            )
+        }
+    change = db[OPS_TASKS_COL].update_one(filt, update)
     if getattr(change, "modified_count", 0) != 1:
         return {"ok": False, "error": "concurrent_retry_authorization_race"}
 

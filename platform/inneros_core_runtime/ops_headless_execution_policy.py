@@ -10,6 +10,47 @@ PAID_HEADLESS_PROVIDERS = frozenset({"cursor", "codex", "antigravity", "gemini"}
 # so the autopilot re-claimed and released it indefinitely.
 EXECUTABLE_STATUSES = frozenset({"claimed", "in_progress", "running"})
 MAX_AUTOMATIC_DISPATCHES = 3
+# Channels where the owner answers away from an IDE. One approval there buys one
+# paid run; approvals typed inside an IDE session never start headless.
+PHONE_APPROVAL_CHANNELS = frozenset({"inneros_push", "whatsapp", "alexa", "pwa", "telegram", "ha"})
+OWNER_RUN_USED = "owner_run_already_used"
+
+
+def owner_run_grant(task: dict[str, Any]) -> str:
+    """Identity of the owner's latest phone approval, or "" when there is none.
+
+    review_retry_authorized_at is deliberately ignored: AG-61 writes it too, and
+    an agent must not be able to mint a new paid run.
+    """
+    grants = [str(task.get("owner_retry_grant_at") or "").strip()]
+    if str(task.get("owner_authorization_channel") or "").strip().lower() in PHONE_APPROVAL_CHANNELS:
+        grants.append(str(task.get("owner_authorized_at") or "").strip())
+    return max(grants)
+
+
+def owner_run_used(task: dict[str, Any]) -> bool:
+    grant = owner_run_grant(task)
+    if not grant:
+        return False
+    spent = str(task.get("headless_grant_consumed") or "")
+    if spent:
+        return spent == grant
+    # Runs older than this marker: an execution after the approval already used it.
+    return any(
+        str(task.get(key) or "") > grant
+        for key in ("headless_execution_started_at", "headless_execution_finished_at")
+    )
+
+
+def owner_run_reservation(task: dict[str, Any], *, now: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Mongo (filter, $set) fragments that spend the approval atomically with the spawn."""
+    grant = owner_run_grant(task)
+    if not grant:
+        return {}, {}
+    return (
+        {"headless_grant_consumed": {"$ne": grant}},
+        {"headless_grant_consumed": grant, "headless_grant_consumed_at": now},
+    )
 
 
 def _awaiting_provider_claim(status: str, provider: str) -> bool:
@@ -54,7 +95,9 @@ def headless_denial(
         return "task_not_executable"
     if task.get("superseded_by"):
         return "task_superseded"
-    if not odep.owner_autonomous_dispatch_unlocked(task):
+    grant = owner_run_grant(task)
+    unlocked = odep.owner_autonomous_dispatch_unlocked(task) or bool(grant)
+    if not unlocked:
         if task.get("do_not_auto_dispatch") or payload.get("do_not_auto_dispatch"):
             return "manual_dispatch_only"
     if task.get("execution_paused_for_deploy") or payload.get("execution_paused_for_deploy"):
@@ -73,10 +116,13 @@ def headless_denial(
         "chatgpt",
         "kiro",
     }:
-        if not payload.get("allow_paid_headless"):
+        if not payload.get("allow_paid_headless") and not grant:
             return "interactive_lane"
-    if interactive and not odep.owner_autonomous_dispatch_unlocked(task):
+    if interactive and not unlocked:
         return "interactive_lane"
+    # check_budget=False is the worker re-checking the run that spent the grant.
+    if check_budget and owner_run_used(task):
+        return OWNER_RUN_USED
     if task_provider(task) != expected:
         return "different_assignee"
     if expected in PAID_HEADLESS_PROVIDERS:
@@ -91,7 +137,8 @@ def headless_denial(
     if last.get("completion_submitted") or last.get("completion_policy_blocked"):
         return "awaiting_completion_verification"
     last_err = str(last.get("error") or task.get("claim_error") or "")
-    if last_err in {
+    # A new phone approval is the owner's answer to the previous stop.
+    if not grant and last_err in {
         "resource_provider_allowance_exhausted",
         "resource_budget_exhausted_or_execution_active",
         "credit_guard_max_attempts",

@@ -213,7 +213,13 @@ def reconcile_ops_queue(*, limit: int = 30) -> dict[str, Any]:
     """Entrada única del autopiloto / timer."""
     stale = reconcile_stale_claims(limit=limit)
     auth = reconcile_owner_authorized_queue(limit=limit)
-    return {"ok": True, "stale_claims": stale, "owner_authorized": auth}
+    try:
+        from inneros_core_runtime.ops_execution_coherence import notify_stopped_phone_runs
+
+        stopped = notify_stopped_phone_runs(limit=limit)
+    except Exception as exc:
+        stopped = {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:200]}
+    return {"ok": True, "stale_claims": stale, "owner_authorized": auth, "stopped_phone_runs": stopped}
 
 
 def resolve_coding_claim_node(task: dict[str, Any], *, default_provider: str = "antigravity") -> str | None:

@@ -112,6 +112,11 @@ def spawn_headless_execute(task_id: str, *, force_retry: bool = False) -> dict[s
         cursor_filter["do_not_auto_dispatch"] = {"$ne": True}
         cursor_filter["payload.do_not_auto_dispatch"] = {"$ne": True}
 
+    from inneros_core_runtime.ops_headless_execution_policy import owner_run_reservation
+
+    grant_filter, grant_set = owner_run_reservation(task, now=_now())
+    cursor_filter.update(grant_filter)
+
     reserved = db[OPS_TASKS_COL].find_one_and_update(
         cursor_filter,
         {
@@ -121,6 +126,7 @@ def spawn_headless_execute(task_id: str, *, force_retry: bool = False) -> dict[s
                 "cursor_execution_host": host,
                 "cursor_execution_role": lanes.node_role(),
                 "updated_at": _now(),
+                **grant_set,
             },
             "$inc": {"revision": 1, "headless_dispatch_attempts": 1},
         },

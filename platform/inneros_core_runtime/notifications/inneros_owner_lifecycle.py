@@ -27,6 +27,7 @@ EVENT_LABELS = {
     "failed_pipeline": ("Falló (pipeline)", "high", ["wrench"]),
     "blocked": ("Bloqueada", "high", ["no_entry"]),
     "blocked_owner_action": ("Pendiente de ti", "max", ["raising_hand"]),
+    "run_stopped": ("Se detuvo - decide tú", "high", ["raising_hand"]),
     "cancelled": ("Cancelada", "low", ["no_entry_sign"]),
     "stalled": ("Atascada / sin avance", "high", ["warning"]),
     "verification": ("En verificación", "default", ["mag"]),

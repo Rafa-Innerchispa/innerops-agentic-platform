@@ -304,6 +304,91 @@ def reassign_waiting_executor(
     }
 
 
+# The worker's own deadline is capped at 30 minutes; past this it is not running.
+_PHONE_RUN_MAX_MINUTES = 35
+_PHONE_RUN_ACTIVE = frozenset({"claimed", "in_progress", "running"})
+_PHONE_RUN_STOPPED = frozenset({"failed", "blocked", "partial", "queued"})
+
+
+def phone_run_stopped(task: dict[str, Any], *, now: datetime | None = None) -> bool:
+    """True when a phone-approved run was spent and ended without submitting work."""
+    from inneros_core_runtime.ops_headless_execution_policy import owner_run_grant, owner_run_used
+
+    if not owner_run_used(task):
+        return False
+    if str(task.get("headless_stop_notified_grant") or "") == owner_run_grant(task):
+        return False
+    if (task.get("headless_last_result") or {}).get("completion_submitted"):
+        return False
+    status = str(task.get("status") or "").lower()
+    if status in _PHONE_RUN_STOPPED:
+        return True
+    if status not in _PHONE_RUN_ACTIVE and not (
+        status.startswith("awaiting_") and status.endswith("_claim")
+    ):
+        return False
+    if task.get("headless_execution_finished_at") or not task.get("headless_execution_started_at"):
+        return True
+    try:
+        spent = datetime.fromisoformat(str(task.get("headless_grant_consumed_at")).replace("Z", "+00:00"))
+    except ValueError:
+        return True
+    return ((now or datetime.now(timezone.utc)) - spent).total_seconds() > _PHONE_RUN_MAX_MINUTES * 60
+
+
+def notify_stopped_phone_runs(*, limit: int = 20, db: Any | None = None) -> dict[str, Any]:
+    """Tell the owner once per approval that the run stopped and will not retry alone.
+
+    A sweep instead of a hook in each worker: a killed worker, a failed spawn and
+    an exhausted quota never reach the worker's own notification code.
+    """
+    from inneros_core_runtime.coordination_live import OPS_TASKS_COL
+    from inneros_core_runtime.notifications import inneros_owner_lifecycle as life
+    from inneros_core_runtime.ops_headless_execution_policy import owner_run_grant
+
+    if db is None:
+        from raphiia_openai import mongo_store
+
+        db = mongo_store.get_db()
+    coll = db[OPS_TASKS_COL]
+    rows = coll.find(
+        {
+            "headless_grant_consumed": {"$exists": True},
+            "status": {"$nin": ["completed", "done", "cancelled", "canceled", "superseded", "archived"]},
+        },
+        {"_id": 0},
+    ).sort("headless_grant_consumed_at", -1).limit(max(1, min(int(limit), 100)))
+    notified: list[str] = []
+    failed: list[str] = []
+    for task in rows:
+        if not phone_run_stopped(task):
+            continue
+        tid = str(task.get("task_id") or "")
+        last = task.get("headless_last_result") or {}
+        spawn = task.get("headless_spawn_last") or {}
+        cause = str(last.get("error") or task.get("claim_error") or spawn.get("error") or "sin causa registrada")
+        # Both nodes run this sweep: whoever takes the marker sends the notice.
+        grant = owner_run_grant(task)
+        mine = coll.update_one(
+            {"task_id": tid, "headless_stop_notified_grant": {"$ne": grant}},
+            {"$set": {"headless_stop_notified_grant": grant}},
+        )
+        if not mine.modified_count:
+            continue
+        out = life.notify_lifecycle(
+            task,
+            event="run_stopped",
+            detail=f"Se ejecut\u00f3 una vez y se detuvo: {cause[:200]}. No se repetir\u00e1 sola; necesita tu decisi\u00f3n.",
+            force=True,
+        )
+        if not out.get("publish_ok"):
+            coll.update_one({"task_id": tid}, {"$unset": {"headless_stop_notified_grant": ""}})
+            failed.append(tid)
+            continue
+        notified.append(tid)
+    return {"ok": not failed, "notified": notified, "failed": failed}
+
+
 def repair_incoherent_executors(*, limit: int = 40, db: Any | None = None) -> dict[str, Any]:
     """Fix live stalls: provider/lane mismatch and InnerOS repo inference."""
     from raphiia_openai import mongo_store
