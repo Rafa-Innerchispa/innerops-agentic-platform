@@ -94,3 +94,54 @@ def test_apply_rejects_dirty_tracked_release_sources(staging):
     assert "uncommitted tracked changes" in result.stderr
     assert "VERSION = 1" in (runtime / "scripts" / "inneros_coordination_cycle.py").read_text()
     assert not backup.exists()
+
+
+@pytest.fixture
+def fleet(staging, tmp_path: Path):
+    """Deploy clone + runtime already at main, with the AMD peer unreachable."""
+    repo, _ws, _runtime, backup, sha, env = staging
+    clone = tmp_path / "clones" / "main"
+    clone.parent.mkdir()
+    assert _cmd(["git", "clone", "-q", str(repo), str(clone)], cwd=tmp_path).returncode == 0
+    for sub in ("deploy", "tests"):  # git does not carry the fixture's empty directories
+        (clone / "platform" / sub).mkdir(exist_ok=True)
+    shutil.copy2(SCRIPT, clone / "platform" / "scripts" / SCRIPT.name)
+    runtime = tmp_path / "fleet_runtime"
+    shutil.copytree(clone / "platform", runtime)
+    (runtime / ".runtime_git_sha").write_text(sha + "\n")
+    (clone.parent / ".fleet_services_sha").write_text(sha + "\n")
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    for name in ("ssh", "systemctl"):
+        (stubs / name).write_text(f"#!/bin/sh\necho {name} >> {tmp_path}/calls\nexit 255\n")
+        (stubs / name).chmod(0o755)
+    env = {
+        **env,
+        "PATH": f"{stubs}:{env['PATH']}",
+        "INNEROS_PLATFORM_ROOT": str(runtime),
+        "INNEROS_PLATFORM_DEPLOY_CLONE": str(clone),
+    }
+    script = SCRIPT.with_name("sync_platform_fleet_from_main.sh")
+    return lambda: _cmd(["bash", str(script)], cwd=tmp_path, env=env), runtime, clone, backup, tmp_path / "calls"
+
+
+def test_unchanged_fleet_is_a_noop(fleet):
+    run, _runtime, _clone, backup, calls = fleet
+    res = run()
+    assert res.returncode == 0, res.stderr
+    assert "FLEET_NOOP" in res.stdout
+    assert not backup.exists()
+    assert "systemctl" not in calls.read_text()
+
+
+@pytest.mark.parametrize("drift", ["runtime_file", "services_sha"])
+def test_drift_or_stale_services_still_sync(fleet, drift):
+    run, runtime, clone, _backup, _calls = fleet
+    if drift == "runtime_file":
+        (runtime / "inneros_core_runtime" / "dev_swarm_scheduler.py").write_text("SOURCE = 'old'\n")
+    else:
+        (clone.parent / ".fleet_services_sha").unlink()
+    res = run()
+    # The fixture's origin is a local path, so the guarded apply refuses it: proof it was reached.
+    assert "FLEET_NOOP" not in res.stdout
+    assert "not the InnerOS canonical repository" in res.stderr
