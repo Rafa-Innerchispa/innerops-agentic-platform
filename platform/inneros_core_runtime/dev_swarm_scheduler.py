@@ -37,6 +37,47 @@ MAX_MODEL_OUTPUT_ATTEMPTS = 2
 MODEL_OUTPUT_MAX_TOKENS = 1536
 MODEL_OUTPUT_MAX_FILES = 2
 MODEL_OUTPUT_MAX_TOTAL_CHARS = 2_800
+
+
+def _effective_model_output_max_tokens() -> int:
+    """Return runtime output token cap for local code generation.
+
+    Preserves MODEL_OUTPUT_MAX_TOKENS (1536) as the guardrail floor while giving
+    large local models (e.g. AMD Qwen3-Coder-30B with 32K context) enough room
+    (default 3072) to close multi-file JSON responses without mid-string truncation.
+    """
+    raw = os.getenv("DEV_SWARM_MODEL_MAX_TOKENS", "3072")
+    try:
+        parsed = int(raw)
+    except (TypeError, ValueError):
+        parsed = 3072
+    return max(MODEL_OUTPUT_MAX_TOKENS, min(parsed, 4096))
+
+
+def _build_repair_prompt(
+    *,
+    task_id: str,
+    repo: str,
+    objective: str,
+    path_contract: str,
+    repair_instructions: str,
+    architecture_context: str = "",
+) -> str:
+    """Build a bounded repair prompt that retains repo, objective, and path scope."""
+    arch_block = f"\nARCHITECTURE CONTEXT:\n{architecture_context[:700]}\n" if architecture_context.strip() else ""
+    return (
+        f"Your previous code generation attempt for task '{task_id}' in repository '{repo}' "
+        "could not be parsed into valid file writes.\n"
+        f"TASK:\n{objective[:1000]}\n\n"
+        f"PATH CONTRACT:\n{path_contract}\n"
+        f"{arch_block}\n"
+        f"REQUIRED FIX:\n{repair_instructions}\n\n"
+        f"Keep the JSON compact and complete: at most {MODEL_OUTPUT_MAX_FILES} files "
+        f"(1 concise product module + 1 focused unittest file) and under {MODEL_OUTPUT_MAX_TOTAL_CHARS} "
+        "total content characters so the JSON closes cleanly without truncation.\n"
+        "Return ONLY a single raw JSON object matching this exact schema (no markdown formatting, no conversational text):\n"
+        '{\n  "summary": "Brief explanation",\n  "files": [\n    {"path": "repo/relative/path.ext", "content": "full source code"}\n  ]\n}'
+    )
 MAX_AUTONOMOUS_DELETIONS_PER_FILE = 800
 MAX_AUTONOMOUS_DELETION_RATIO = 3.0
 MAX_FIXTURE_CONTROL_PLANE_DELETIONS = 50
@@ -3360,6 +3401,7 @@ def _execute_existing_worker_generic(worker: dict[str, Any], run_tests: bool = T
     )
     for attempt in range(1, MAX_MODEL_OUTPUT_ATTEMPTS + 1):
         _set_worker_phase(task_id, "inference", attempt_count=attempt, blocker=None)
+        arch_context = _repo_architecture_context(repo, worktree, objective, max_chars=1400)
         prompt = (
             "You are an autonomous LOCAL software implementation worker. IMPLEMENT the task now. "
             "For Python tests, prefer unittest-compatible tests unless pytest is declared by the repository. "
@@ -3379,13 +3421,14 @@ def _execute_existing_worker_generic(worker: dict[str, Any], run_tests: bool = T
             "Modify/reuse the existing architecture shown below. Do not invent parallel Express/NestJS/Mongoose routes or undeclared dependencies when the repo is Next.js/Firebase or another stack. "
             "Include tests under tests/ when behavior is testable. No secrets, no cloud apply, no production deploy, no markdown-only result.\n\n"
             f"TASK:\n{objective[:1600]}\n\nPREVIOUS FAILURES:\n{failures[:600]}\n\n"
-            f"ARCHITECTURE CONTEXT:\n{_repo_architecture_context(repo, worktree, objective, max_chars=1400)}\n\n"
+            f"ARCHITECTURE CONTEXT:\n{arch_context}\n\n"
             f"REPOSITORY SNAPSHOT:\n{_fanout_repo_snapshot(worktree, max_chars=1400)}"
         )
+        effective_max_tokens = _effective_model_output_max_tokens()
         model = local_model_router.run_local_model(
             task_type="coding",
             prompt=prompt,
-            max_tokens=MODEL_OUTPUT_MAX_TOKENS,
+            max_tokens=effective_max_tokens,
             preferred_node=executor_inference_node,
         )
         local_model_ok = local_model_ok or bool(model.get("ok"))
@@ -3422,16 +3465,18 @@ def _execute_existing_worker_generic(worker: dict[str, Any], run_tests: bool = T
             gate_early = _quality_gate_guidance(repo=repo, product_root=product_root, rejected_files=rejected_files)
             repair_instructions = "\n".join(gate_early.get("repair_instructions") or ["Return valid JSON matching {summary, files}."])
             for repair_pass in range(1, 3):
-                repair_prompt = (
-                    f"Your previous code generation attempt for task '{task_id}' could not be parsed into valid file writes.\n"
-                    f"Required Fix:\n{repair_instructions}\n\n"
-                    "Return ONLY a single raw JSON object matching this exact schema (no markdown formatting, no conversational text):\n"
-                    '{\n  "summary": "Brief explanation",\n  "files": [\n    {"path": "repo/relative/path.ext", "content": "full source code"}\n  ]\n}'
+                repair_prompt = _build_repair_prompt(
+                    task_id=task_id,
+                    repo=repo,
+                    objective=objective,
+                    path_contract=path_contract,
+                    repair_instructions=repair_instructions,
+                    architecture_context=arch_context,
                 )
                 repair_model = local_model_router.run_local_model(
                     task_type="coding",
                     prompt=repair_prompt,
-                    max_tokens=MODEL_OUTPUT_MAX_TOKENS,
+                    max_tokens=effective_max_tokens,
                     preferred_node=last_model_route.get("selected_node"),
                     preferred_model=last_model_route.get("selected_model"),
                 )

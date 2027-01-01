@@ -65,3 +65,29 @@ def test_lep_run_adds_src_directory_to_pythonpath_for_src_layout_repos(tmp_path:
     res = lep._run(["python3", "-m", "unittest", "discover", "-s", "tests", "-v"], tmp_path)
     assert res["ok"] is True, res
     assert res["returncode"] == 0
+
+
+def test_effective_model_output_max_tokens_preserves_floor_and_expands_budget(monkeypatch) -> None:
+    monkeypatch.delenv("DEV_SWARM_MODEL_MAX_TOKENS", raising=False)
+    assert dss.MODEL_OUTPUT_MAX_TOKENS == 1536
+    assert dss._effective_model_output_max_tokens() == 3072
+    monkeypatch.setenv("DEV_SWARM_MODEL_MAX_TOKENS", "500")
+    assert dss._effective_model_output_max_tokens() == 1536
+    monkeypatch.setenv("DEV_SWARM_MODEL_MAX_TOKENS", "99999")
+    assert dss._effective_model_output_max_tokens() == 4096
+
+
+def test_build_repair_prompt_includes_repo_objective_and_path_contract() -> None:
+    prompt = dss._build_repair_prompt(
+        task_id="ops_ce93759f7dbc",
+        repo="Rafa-Innerchispa/health-os",
+        objective="Implement synthetic-only Health OS document vault",
+        path_contract="Return repo-relative file paths under src/ or tests/.",
+        repair_instructions="Return valid JSON.",
+        architecture_context="RELEVANT EXISTING PATHS:\nsrc/health_os/__init__.py",
+    )
+    assert "Rafa-Innerchispa/health-os" in prompt
+    assert "Implement synthetic-only Health OS document vault" in prompt
+    assert "Return repo-relative file paths under src/ or tests/." in prompt
+    assert "src/health_os/__init__.py" in prompt
+
