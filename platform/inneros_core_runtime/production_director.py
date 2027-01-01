@@ -36,6 +36,36 @@ LEASE_BATCH_MAX_SEC = float(os.getenv("INNEROS_PRODUCTION_LEASE_BATCH_MAX_SEC", 
 LEASE_BATCH_TTL_SEC = int(os.getenv("INNEROS_PRODUCTION_LEASE_BATCH_TTL_SEC", "900"))
 
 STAGES = ["VALIDATING", "PLANNING", "NARRATION", "VISUALS", "ASSEMBLY", "QUALITY_CHECK", "EXPORT", "PRIVATE_REVIEW"]
+
+# Visual profiles requested by the capability gateway.  The current build has a
+# single generative path (Wan 2.2 per shot, or reused clips for demo scope), so
+# any profile is accepted and recorded, and the effective engine plus an
+# explicit degradation note are reported by validate_production.  Nothing is
+# silently ignored: a requested profile that this build cannot fully honour
+# shows up as DEGRADED with the reason.
+VISUAL_PROFILES = ("express", "balanced_cinematic", "cinematic", "maximum")
+VISUAL_PROFILE_NOTES = {
+    "express": "Perfil express: en este build el scope demo reutiliza clips y el scope full genera Wan; no hay stills locales con movimiento de camara dedicados.",
+    "balanced_cinematic": "Perfil balanced_cinematic: este build NO implementa la combinacion stills + movimiento generativo selectivo; genera Wan 2.2 por plano (o reutiliza clips en demo).",
+    "cinematic": "Perfil cinematic: este build genera Wan 2.2 por plano, sin politica diferenciada de proporcion de clips generativos ni continuidad visual.",
+    "maximum": "Perfil maximum: este build usa el preset Wan configurado; no hay modelos avanzados ni politica de maxima calidad separada.",
+}
+
+
+def _visual_profile_decision(cfg: dict[str, Any]) -> dict[str, Any]:
+    requested = str(cfg.get("visual_profile") or "balanced_cinematic").strip().lower()
+    if requested not in VISUAL_PROFILES:
+        requested = "balanced_cinematic"
+    demo = str(cfg.get("scope") or "").startswith("demo")
+    effective = "reused_existing_clips" if demo else "wan22_ti2v_5b"
+    degraded = requested in {"express", "balanced_cinematic", "cinematic", "maximum"}
+    return {
+        "requested": requested,
+        "effective_engine": effective,
+        "status": "DEGRADED" if degraded else "OK",
+        "note": VISUAL_PROFILE_NOTES.get(requested, ""),
+        "implemented_profiles": list(VISUAL_PROFILES),
+    }
 ACTIVE_STATUSES = {"queued", "validating", "planning", "narration", "visuals", "assembly", "quality_check", "export"}
 
 
@@ -256,6 +286,9 @@ def create_production(payload: dict[str, Any]) -> dict[str, Any]:
         "wan_frames": payload.get("wan_frames"),
         "clip_seconds": payload.get("clip_seconds"),
         "wan_seed_base": payload.get("wan_seed_base") or 101,
+        "visual_profile": (str(payload.get("visual_profile") or "balanced_cinematic").strip().lower()
+                           if str(payload.get("visual_profile") or "balanced_cinematic").strip().lower() in VISUAL_PROFILES
+                           else "balanced_cinematic"),
         "chapters": chapters,
         "reuse_clip_job": payload.get("reuse_clip_job") or "1c0a3cba1876bf62560eb370",
         "reuse_clip_artifact": payload.get("reuse_clip_artifact") or "art_9c30e10c6b314dc8",
@@ -299,6 +332,7 @@ def validate_production(pid: str) -> dict[str, Any]:
     checks["editing"] = {"ok": bool((caps.get("editing") or {}).get("available")), "features": (caps.get("editing") or {}).get("features")}
     checks["gpu"] = {"ok": bool(gpu.get("ok")), "active_profile": gpu.get("active_profile"), "amd_vllm": (gpu.get("amd") or {}).get("vllm_ok"), "intel_comfyui": (gpu.get("intel") or {}).get("comfyui_ok")}
     checks["chapters"] = {"ok": len(cfg.get("chapters") or []) >= 1, "count": len(cfg.get("chapters") or []), "target_seconds": sum(float(c.get("target_seconds") or 0) for c in (cfg.get("chapters") or []))}
+    checks["visual_profile"] = {"ok": True, **_visual_profile_decision(cfg)}
     reuse_ok = True
     reuse_errors = []
     if cfg["scope"].startswith("demo"):
@@ -470,7 +504,7 @@ def _run_stage_planning(p: dict[str, Any]) -> None:
             "note": "Full production plan; Wan on-demand per shot, reusing existing clips where possible.",
         }
     state["plan"] = plan
-    state.setdefault("stages", {})["PLANNING"] = {"status": "done", "at": _now(), "clips": len(plan.get("clips") or []), "shots": len(plan.get("shots") or [])}
+    state.setdefault("stages", {})["PLANNING"] = {"status": "done", "at": _now(), "clips": len(plan.get("clips") or []), "shots": len(plan.get("shots") or []), "visual_profile": _visual_profile_decision(p["config"])}
     _update(p["id"], state=state, progress=20)
     _event(p["id"], "planned", stage="PLANNING", data={"scope": cfg["scope"], "clips": len(plan.get("clips") or []), "shots": len(plan.get("shots") or [])})
 
