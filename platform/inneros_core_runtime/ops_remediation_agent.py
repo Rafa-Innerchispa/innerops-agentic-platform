@@ -319,8 +319,22 @@ def _apply_action(task: dict[str, Any], action: str, *, dry_run: bool) -> dict[s
     return {"ok": False, "skipped": "unknown_action", "action": action, "task_id": tid}
 
 
+def _admission_repair_skipped(task: dict[str, Any]) -> bool:
+    """Dev Swarm admission repair is owned by ops_0acba9c44dba — do not duplicate here."""
+    prov = str(task.get("assignee") or task.get("preferred_provider") or "").lower()
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    if prov == "dev_swarm":
+        return True
+    if payload.get("dev_swarm_plan") or payload.get("dev_swarm_rescue"):
+        return True
+    if str(payload.get("admission_repair_owner") or "").strip() == "ops_0acba9c44dba":
+        return True
+    return False
+
+
 def _review_redispatch(task: dict[str, Any]) -> dict[str, Any]:
-    """Same task_id: repair admission, unlock dispatch, authorize headless respawn."""
+    """Same task_id: refresh executor context, unlock dispatch, authorize headless respawn."""
+    from inneros_core_runtime import agent_context_bootstrap as acb
     from inneros_core_runtime import ops_deploy_execution_pause as odep
     from inneros_core_runtime import ops_task_admission as ota
     from inneros_core_runtime import ops_task_review_cycle as otrc
@@ -328,10 +342,14 @@ def _review_redispatch(task: dict[str, Any]) -> dict[str, Any]:
     tid = str(task.get("task_id") or "")
     db = mongo_store.get_db()
     live = db[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or task
-    repair = ota.repair_misclassified_task(live)
-    if repair:
-        db[OPS_TASKS_COL].update_one({"task_id": tid}, {"$set": repair, "$inc": {"revision": 1}})
-        live = db[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or live
+    repair = None
+    admission_skipped = _admission_repair_skipped(live)
+    if not admission_skipped:
+        repair = ota.repair_misclassified_task(live)
+        if repair:
+            db[OPS_TASKS_COL].update_one({"task_id": tid}, {"$set": repair, "$inc": {"revision": 1}})
+            live = db[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or live
+    context_refresh = acb.refresh_ops_task_context(live, reason="review_redispatch")
     unlock = odep.unlock_owner_autonomous_dispatch(tid)
     out = otrc.authorize_review_continue(
         tid,
@@ -344,6 +362,8 @@ def _review_redispatch(task: dict[str, Any]) -> dict[str, Any]:
         "task_id": tid,
         "action": "review_redispatch",
         "admission_repair": repair,
+        "admission_repair_skipped": admission_skipped,
+        "context_refresh": context_refresh,
         "dispatch_unlock": unlock,
         "authorize": out,
     }

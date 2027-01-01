@@ -21,6 +21,7 @@ No crea bases nuevas. Usa:
 
 ```text
 agent_context_bootstrap(agent_id, task_id?, project_id?, repo?, context_budget_chars=12000)
+agent_context_update(agent_id, task_id?, reason?, persist_ops?, sync_ide_session?)
 agent_context_checkpoint(agent_id, task_id, phase, status, next_action, ...)
 ```
 

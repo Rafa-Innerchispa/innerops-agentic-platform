@@ -176,6 +176,33 @@ def register_context_engine_capabilities() -> int:
         ),
         (
             _manifest(
+                acb.UPDATE_CAPABILITY_ID,
+                title="Agent context update (mid-session)",
+                description=(
+                    "Refresh task-scoped context for active IDE/OPS sessions. "
+                    "Same as MCP agent_context_update; persists payload.agent_context_markdown."
+                ),
+                keywords=["agent_context_update", "context", "refresh", "review", "ide"],
+                mode="mutation",
+                risk_class="low",
+                properties={
+                    "agent_id": {"type": "string"},
+                    "task_id": {"type": "string"},
+                    "project_id": {"type": "string"},
+                    "repo": {"type": "string"},
+                    "session_ref": {"type": "string"},
+                    "reason": {"type": "string"},
+                    "persist_ops": {"type": "boolean"},
+                    "sync_ide_session": {"type": "boolean"},
+                    "context_budget_chars": {"type": "integer"},
+                },
+                required=["agent_id"],
+                required_scopes=["ralfia:read", "ralfia:write"],
+            ),
+            acb.update_session_context,
+        ),
+        (
+            _manifest(
                 "agent.context.checkpoint.v1",
                 title="Agent context checkpoint",
                 description="Incremental phase checkpoint. Same as MCP agent_context_checkpoint.",

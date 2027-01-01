@@ -18,6 +18,7 @@ from typing import Any
 from raphiia_openai import mongo_store
 
 CAPABILITY_ID = "agent.context.bootstrap.v1"
+UPDATE_CAPABILITY_ID = "agent.context.update.v1"
 CHECKPOINT_COL = "inneros_agent_context_checkpoints"
 OPS_TASKS_COL = "ralfia_ops_tasks"
 COORD_ROOT = Path(os.getenv("RALFIA_COORDINATION_ROOT", "/home/rlopez/data/ai_coordination"))
@@ -31,8 +32,9 @@ GLOBAL_AGENT_BOOTSTRAP_INSTRUCTIONS = """
 2. **Estado vivo:** `get_coordination_live()` — campo `universal_memory`; detalle: capability `inneros.universal_memory.snapshot.v1`.
 3. **Tarea OPS:** reutiliza `task_id`/correlación; verifica lease/worktree antes de escribir.
 4. **Secretos:** solo `owner_vault_*` — nunca en markdown de bootstrap ni en AGENTS.md.
-5. **Al cerrar fase:** `agent_context_checkpoint` con `next_action`, archivos y bloqueos.
-6. **Créditos:** si `no_external_spend` / local-first → IDE handoff, no headless cloud.
+5. **Mitad de sesión:** `agent_context_update` tras revisión CHANGES_REQUIRED o cambio de lease/worktree.
+6. **Al cerrar fase:** `agent_context_checkpoint` con `next_action`, archivos y bloqueos.
+7. **Créditos:** si `no_external_spend` / local-first → IDE handoff, no headless cloud.
 """.strip()
 
 _DEFAULT_BUDGET = 12_000
@@ -458,3 +460,199 @@ def inject_bootstrap_envelope(task: dict[str, Any], *, agent_id: str) -> dict[st
         env["agent_context_bootstrap_v1"] = pack.get("package_structured")
         env["agent_context_markdown"] = pack.get("package_markdown")
     return env
+
+
+def _review_remediation_section(task: dict[str, Any]) -> str:
+    if not task:
+        return ""
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    lines = ["## Ciclo de revisión / corrección"]
+    if payload.get("review_cycle_active"):
+        lines.append("- review_cycle_active: true")
+    sha = str(
+        payload.get("preserved_baseline_commit_sha")
+        or (task.get("candidate_evidence") or {}).get("commit_sha")
+        or ""
+    ).strip()
+    if sha:
+        lines.append(f"- preserved_commit_sha: `{sha[:40]}`")
+    verdict = str(task.get("review_verdict") or "").strip()
+    if verdict:
+        lines.append(f"- review_verdict: {verdict}")
+    findings = str(task.get("review_findings") or "").strip()
+    if findings:
+        lines.append(f"- findings:\n{findings[:3500]}")
+    checklist = payload.get("review_checklist_pending")
+    if isinstance(checklist, list) and checklist:
+        lines.append("- checklist_pending: " + ", ".join(str(x) for x in checklist[:20]))
+    gen = task.get("review_retry_generation")
+    if gen is not None:
+        lines.append(f"- review_retry_generation: {gen}")
+    lines.append(
+        "- Usar la misma task_id y commits existentes; `ops_authorize_review_continue` antes de headless."
+    )
+    return "\n".join(lines)
+
+
+def _attach_update_to_ops_payload(
+    payload: dict[str, Any],
+    pack: dict[str, Any],
+    *,
+    reason: str,
+    agent_id: str,
+) -> dict[str, Any]:
+    out = dict(payload)
+    now = _now()
+    history = list(out.get("agent_context_update_history") or [])
+    history.append(
+        {
+            "at": now,
+            "reason": (reason or "mid_session_refresh")[:120],
+            "agent_id": _agent_slug(agent_id),
+            "digest": pack.get("package_digest"),
+        }
+    )
+    out["agent_context_update_history"] = history[-12:]
+    out["agent_context_last_update_at"] = now
+    out["agent_context_last_update_reason"] = (reason or "mid_session_refresh")[:120]
+    if pack.get("ok"):
+        out["agent_context_bootstrap_v1"] = {
+            "digest": pack.get("package_digest"),
+            "structured": pack.get("package_structured"),
+            "updated_via": UPDATE_CAPABILITY_ID,
+        }
+        out["agent_context_markdown"] = pack.get("package_markdown")
+    return out
+
+
+def update_session_context(
+    *,
+    agent_id: str,
+    task_id: str = "",
+    project_id: str = "",
+    repo: str = "",
+    session_ref: str = "",
+    reason: str = "mid_session_refresh",
+    persist_ops: bool = True,
+    sync_ide_session: bool = True,
+    context_budget_chars: int = _DEFAULT_BUDGET,
+    include_review_directives: bool = True,
+) -> dict[str, Any]:
+    """Mid-session refresh for IDE and OPS — re-bootstrap + optional Mongo/IDE session sync."""
+    agent = _agent_slug(agent_id)
+    tid = (task_id or "").strip()
+    task = _load_ops_task(tid) if tid else None
+    if task:
+        project_id = project_id or str(task.get("project_id") or task.get("related_project") or "")
+        repo = repo or str(task.get("repo") or "")
+
+    pack = bootstrap(
+        agent_id=agent,
+        task_id=tid,
+        project_id=project_id,
+        repo=repo,
+        context_budget_chars=context_budget_chars,
+        include_global_instructions=False,
+    )
+    if not pack.get("ok"):
+        return {"ok": False, "error": "bootstrap_failed", "capability": UPDATE_CAPABILITY_ID}
+
+    extra_sections: list[str] = [
+        f"## Context update ({UPDATE_CAPABILITY_ID})\n"
+        f"- reason: {reason}\n"
+        f"- at: {_now()}\n"
+        f"- agent_id: {agent}"
+    ]
+    if include_review_directives and task:
+        review_md = _review_remediation_section(task)
+        if review_md:
+            extra_sections.append(review_md)
+
+    base_md = str(pack.get("package_markdown") or "")
+    merged_md, truncated = _truncate_budget([base_md, *extra_sections], context_budget_chars)
+    pack = {
+        **pack,
+        "package_markdown": merged_md,
+        "capability": UPDATE_CAPABILITY_ID,
+    }
+    structured = dict(pack.get("package_structured") or {})
+    structured["capability"] = UPDATE_CAPABILITY_ID
+    structured["update_reason"] = reason
+    metrics = dict(structured.get("metrics") or {})
+    metrics["truncated"] = truncated
+    metrics["package_chars"] = len(merged_md)
+    structured["metrics"] = metrics
+    pack["package_structured"] = structured
+
+    digest = hashlib.sha256(merged_md.encode("utf-8")).hexdigest()[:16]
+    pack["package_digest"] = digest
+
+    ops_patch: dict[str, Any] | None = None
+    if persist_ops and tid and task:
+        db = mongo_store.get_db()
+        payload = _attach_update_to_ops_payload(
+            dict(task.get("payload") or {}),
+            pack,
+            reason=reason,
+            agent_id=agent,
+        )
+        ops_patch = {"payload": payload, "updated_at": _now()}
+        db[OPS_TASKS_COL].update_one({"task_id": tid}, {"$set": ops_patch, "$inc": {"revision": 1}})
+
+    ide_session: dict[str, Any] | None = None
+    if sync_ide_session:
+        try:
+            from inneros_core_runtime import ide_agent_fabric as iaf
+
+            reg = iaf.register_ide_work_session(
+                agent_id=agent,
+                project_id=project_id,
+                task_id=tid,
+                repo=repo,
+                session_ref=session_ref,
+                checkpoint=digest,
+                next_action=f"context_update:{reason}"[:400],
+                objective=(task.get("objective") or task.get("title") or "")[:500] if task else "",
+            )
+            ide_session = reg.get("session")
+        except Exception:
+            ide_session = None
+
+    return {
+        "ok": True,
+        "capability": UPDATE_CAPABILITY_ID,
+        "task_id": tid or None,
+        "agent_id": agent,
+        "reason": reason,
+        "package_digest": digest,
+        "package_markdown": merged_md,
+        "package_structured": structured,
+        "ops_persisted": bool(ops_patch),
+        "ide_session": ide_session,
+        "resume_hint": (
+            f"Contexto actualizado — aplica `package_markdown` sin repasar chat "
+            f"(digest `{digest}`)."
+        ),
+    }
+
+
+def refresh_ops_task_context(
+    task: dict[str, Any],
+    *,
+    agent_id: str = "",
+    reason: str = "review_cycle",
+    persist_ops: bool = True,
+    sync_ide_session: bool = True,
+) -> dict[str, Any]:
+    """Convenience for review/remediation: same task_id, fresh executor context."""
+    tid = str(task.get("task_id") or "").strip()
+    prov = agent_id or str(task.get("assignee") or task.get("preferred_provider") or "cursor")
+    return update_session_context(
+        agent_id=prov,
+        task_id=tid,
+        project_id=str(task.get("project_id") or task.get("related_project") or ""),
+        repo=str(task.get("repo") or ""),
+        reason=reason,
+        persist_ops=persist_ops,
+        sync_ide_session=sync_ide_session,
+    )

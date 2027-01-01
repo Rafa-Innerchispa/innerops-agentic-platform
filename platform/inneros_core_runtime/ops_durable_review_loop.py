@@ -153,6 +153,15 @@ def record_supervisor_review(
     if getattr(change, "modified_count", 0) != 1:
         return {"ok": False, "error": "concurrent_review_race", "task_id": tid}
 
+    context_refresh: dict[str, Any] | None = None
+    try:
+        from inneros_core_runtime import agent_context_bootstrap as acb
+
+        refreshed = db[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or task
+        context_refresh = acb.refresh_ops_task_context(refreshed, reason="durable_supervisor_review")
+    except Exception:
+        context_refresh = {"ok": False, "skipped": "context_refresh_failed"}
+
     from inneros_core_runtime import durable_coordination_spine as spine
 
     spine.publish_event(
@@ -174,7 +183,14 @@ def record_supervisor_review(
             )
         except Exception:
             pass
-    return {"ok": True, "task_id": tid, "status": "changes_required", "review": review, "event_id": eid}
+    return {
+        "ok": True,
+        "task_id": tid,
+        "status": "changes_required",
+        "review": review,
+        "event_id": eid,
+        "context_refresh": context_refresh,
+    }
 
 
 def _iso_after(seconds: int) -> str:
@@ -254,6 +270,15 @@ def authorize_review_retry(
     if getattr(change, "modified_count", 0) != 1:
         return {"ok": False, "error": "concurrent_retry_authorization_race"}
 
+    context_refresh: dict[str, Any] | None = None
+    try:
+        from inneros_core_runtime import agent_context_bootstrap as acb
+
+        refreshed = db[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or task
+        context_refresh = acb.refresh_ops_task_context(refreshed, reason="durable_review_retry_authorized")
+    except Exception:
+        context_refresh = {"ok": False, "skipped": "context_refresh_failed"}
+
     from inneros_core_runtime import durable_coordination_spine as spine
 
     temporal = spine.signal_task_workflow(
@@ -268,6 +293,7 @@ def authorize_review_retry(
         "resume_token": token,
         "temporal": temporal,
         "event_id": eid,
+        "context_refresh": context_refresh,
     }
 
 

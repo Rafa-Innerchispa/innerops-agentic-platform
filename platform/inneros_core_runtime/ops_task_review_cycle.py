@@ -137,6 +137,18 @@ def submit_review_verdict(
         },
     )
     _notify_review_phase(task, verdict=v, entry=entry)
+    context_refresh: dict[str, Any] | None = None
+    if v == VERDICT_CHANGES_REQUIRED:
+        try:
+            from inneros_core_runtime import agent_context_bootstrap as acb
+
+            refreshed = db[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or task
+            context_refresh = acb.refresh_ops_task_context(
+                refreshed,
+                reason="review_changes_required",
+            )
+        except Exception:
+            context_refresh = {"ok": False, "skipped": "context_refresh_failed"}
     if v == VERDICT_CHANGES_REQUIRED and task.get("owner_authorized_at"):
         try:
             from inneros_core_runtime.ops_remediation_schedule import schedule_ops_remediation
@@ -160,6 +172,7 @@ def submit_review_verdict(
             f"Revisión {v} en la misma OPS {tid}. Commit conservado: {sha or 'sin SHA'}. "
             "Autoriza reintento técnico cuando quieras continuar (sin nueva ops_)."
         ),
+        "context_refresh": context_refresh,
     }
 
 
@@ -252,6 +265,13 @@ def authorize_review_continue(
     )
 
     task = db[OPS_TASKS_COL].find_one({"task_id": tid}, {"_id": 0}) or {}
+    context_refresh: dict[str, Any] | None = None
+    try:
+        from inneros_core_runtime import agent_context_bootstrap as acb
+
+        context_refresh = acb.refresh_ops_task_context(task, reason="authorize_review_continue")
+    except Exception:
+        context_refresh = {"ok": False, "skipped": "context_refresh_failed"}
     if not task.get("claim_token") and task.get("owner_authorized_at"):
         from inneros_core_runtime import interactive_ops_runner as ior
 
@@ -306,6 +326,7 @@ def authorize_review_continue(
         "spawn": spawn_out,
         "temporal": temporal_out,
         "owner_say_to_user_es": f"Reintento {gen} autorizado en la misma OPS {tid}. Sin nueva orden.",
+        "context_refresh": context_refresh,
     }
 
 

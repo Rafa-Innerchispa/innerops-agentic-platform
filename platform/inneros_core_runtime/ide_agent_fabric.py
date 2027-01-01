@@ -269,6 +269,7 @@ def resume_ops_task(
         f"1. Contexto cargado (digest `{pack.get('package_digest')}`).",
         f"2. Ejecutar MCP `{claim_tool}` con task_id=`{tid}` (y owner_approved si aplica).",
         "3. Trabajar con `package_markdown` / worktree indicado — no repasar chat.",
+        "3b. Si hay CHANGES_REQUIRED: `agent_context_update` antes de seguir (misma task_id).",
         "4. Cerrar fase: `agent_context_checkpoint` + evidencia en `complete_ops_task`.",
     ]
     if local_first or odp.task_forbids_paid_cloud(task):
