@@ -84,6 +84,13 @@ MAX_FIXTURE_CONTROL_PLANE_DELETIONS = 50
 CAPACITY_STATE_KEY = "dev_swarm_capacity_governor"
 ELIGIBLE_STATUSES = ("proposed",)
 OPS_TERMINAL_STATUSES = frozenset({"blocked", "completed", "cancelled", "failed"})
+_IN_FLIGHT_NON_INVALID_REASONS = frozenset(
+    {
+        "dev_swarm_dispatch_budget_exhausted",
+        "status_not_proposed",
+        "coordination_liveness_cooldown_active",
+    }
+)
 PRIORITY_ORDER = {"critical": 0, "p0": 1, "p1": 2, "normal": 3, "p2": 4, "low": 5}
 SAFE_INNEROS_REPO = "Rafa-Innerchispa/innerops-agentic-platform"
 ALLOWED_ASSIGNEES = {"codex", "chatgpt", "antigravity", "cursor", "ralfia", "gemini", "dev_swarm", "inneros_orchestrator"}
@@ -1300,6 +1307,16 @@ def reconcile_capacity_state(reason: str = "scheduler_tick") -> dict[str, Any]:
                 ok = False
             if ok:
                 continue
+            # An actively running worker may have incremented attempt_count to the
+            # dispatch budget cap or transitioned the ops_task to in_progress as
+            # part of its own in-flight run. Never invalidate/block an active
+            # worker for those non-routing reasons while it is still executing.
+            if (
+                str(worker.get("status") or "").lower() in {"starting", "running"}
+                and ops_status not in OPS_TERMINAL_STATUSES
+                and invalid_reason in _IN_FLIGHT_NON_INVALID_REASONS
+            ):
+                continue
             if invalid_reason == "repo_not_inferred" and worker_repo:
                 policy = local_execution_plane.repo_policy_status(worker_repo)
                 if policy.get("ok") and policy.get("write_scope") not in {"none", "read_only"}:
@@ -1501,6 +1518,9 @@ def _eligible_reason(task: dict[str, Any]) -> tuple[bool, str, str | None]:
         return False, "execution_lane_required_for_dev_swarm", None
     if not repo:
         return False, "blocked_missing_task_binding", None
+    dep_id = _task_dependency_id(task)
+    if dep_id and not _task_dependency_satisfied(dep_id):
+        return False, f"waiting_on_dependency:{dep_id}", repo
     policy = local_execution_plane.repo_policy_status(repo)
     if not policy.get("ok"):
         return False, f"repo_policy_denied:{policy.get('error')}", repo
@@ -2072,6 +2092,17 @@ def _executor_pick_workers(db: Any, limit: int) -> tuple[list[dict[str, Any]], l
             {
                 "status": {"$in": ["running", "blocked"]},
                 "task_id": {"$regex": r"^ops_"},
+                "$or": [
+                    {"executor.status": {"$exists": False}},
+                    {"executor.status": {"$in": ["", "pending", "failed_retryable"]}},
+                    {"executor.status": "running", "executor.phase": "queued"},
+                    {
+                        "executor.status": "running",
+                        "executor.phase": {
+                            "$in": ["launch_pending_worker", "hydrating", "inference", "apply", "test"]
+                        },
+                    },
+                ],
             },
             {"_id": 0},
         )
@@ -2967,10 +2998,13 @@ def _quality_gate_guidance(
     if "missing_files_array" in reasons or "json_parse_failed_or_missing_json_object" in reasons:
         instructions.append("Return only a single JSON object with summary and files; do not wrap it in Markdown.")
     if any(reason in reasons for reason in ("path_not_allowed_for_repo_profile", "path_outside_product_root", "path_traversal_denied")):
-        if product_root:
-            instructions.append(f"Use paths under {product_root}/src, {product_root}/app, {product_root}/lib, {product_root}/components, {product_root}/infra, or {product_root}/tests.")
+        allowed_product_roots = _allowed_product_roots_for_guidance(repo, product_root)
+        if allowed_product_roots:
+            instructions.append(f"Use paths under {', '.join(allowed_product_roots)}.")
+        elif product_root:
+            instructions.append(f"Use paths under {product_root}/src, {product_root}/app, {product_root}/lib, {product_root}/components, or {product_root}/infra.")
         else:
-            instructions.append("Use repo-relative paths under src, app, lib, components, infra, modules, or tests.")
+            instructions.append("Use repo-relative paths under src, app, lib, components, infra, or modules.")
     if "undeclared_imports_denied" in reasons:
         instructions.append("Do not add imports for packages that are absent from the existing package manifests.")
     if not product_writes:
@@ -3682,9 +3716,10 @@ def _execute_existing_worker_generic(worker: dict[str, Any], run_tests: bool = T
             "test_suite_skipped": False,
         }
         report = local_execution_plane.report_evidence(repo, branch, "dev_swarm", task_id, correlation_id, "PASS", evidence)
+        pass_now = _now()
         db[WORKERS_COL].update_one({"task_id": task_id}, {"$set": {
             "status": "verification",
-            "updated_at": _now(),
+            "updated_at": pass_now,
             "executor": {
                 "version": EXECUTOR_VERSION,
                 "status": "executed",
@@ -3697,9 +3732,27 @@ def _execute_existing_worker_generic(worker: dict[str, Any], run_tests: bool = T
                 "implementation_writes_diagnostic": _implementation_write_classes(repo, worktree, files_touched)["diagnostic"],
                 "test_status": "PASS",
                 "commit": commit,
+                "commit_head": _commit_sha,
                 "evidence": report,
             },
         }})
+        _sync_ops_task_on_worker_pass(
+            db,
+            task_id=task_id,
+            branch=branch,
+            commit_sha=_commit_sha,
+            files_touched=sorted(set(files_touched)),
+            now_iso=pass_now,
+        )
+        pr_handoff: dict[str, Any] | None = None
+        if bool((task or {}).get("auto_publish_draft_pr") or ((task or {}).get("payload") or {}).get("auto_publish_draft_pr")):
+            pr_handoff = publish_worker_branch_for_review(
+                task_id,
+                create_draft_pr=True,
+                dry_run=False,
+                actor="dev_swarm",
+                base_branch=str((task or {}).get("base_ref") or "main"),
+            )
         coordination_live.heartbeat_ops_task(task_id, "dev_swarm", next_action="PASS: ready for Integration Guardian", blocker=None, files_touched=sorted(set(files_touched)))
         _publish_dev_swarm_event(
             "provider.evidence_recorded",
@@ -3714,6 +3767,7 @@ def _execute_existing_worker_generic(worker: dict[str, Any], run_tests: bool = T
                 "files_touched": sorted(set(files_touched)),
                 "commit_head": (commit or {}).get("head"),
                 "evidence_ok": bool(report.get("ok")) if isinstance(report, dict) else bool(report),
+                "pr_handoff": pr_handoff,
             },
         )
         try:
@@ -3729,7 +3783,10 @@ def _execute_existing_worker_generic(worker: dict[str, Any], run_tests: bool = T
             )
         except Exception:
             pass
-        return {"ok": True, "task_id": task_id, "repo": repo, "branch": branch, "outcome": "PASS", "attempts": attempt, "implementation_writes": sorted(set(files_touched)), "implementation_writes_product": _implementation_write_classes(repo, worktree, files_touched)["product"], "files_touched": sorted(set(files_touched)), "commit_head": commit.get("head"), "commands_ok": True, "local_model_ok": local_model_ok, "model_route": last_model_route}
+        result_payload = {"ok": True, "task_id": task_id, "repo": repo, "branch": branch, "outcome": "PASS", "attempts": attempt, "implementation_writes": sorted(set(files_touched)), "implementation_writes_product": _implementation_write_classes(repo, worktree, files_touched)["product"], "files_touched": sorted(set(files_touched)), "commit_head": _commit_sha or commit.get("head"), "commands_ok": True, "local_model_ok": local_model_ok, "model_route": last_model_route}
+        if pr_handoff is not None:
+            result_payload["pr_handoff"] = pr_handoff
+        return result_payload
 
     evidence = {
         "executor": EXECUTOR_VERSION,
@@ -3899,6 +3956,7 @@ def _fanout_create_worktree_from_base(
     correlation_id: str,
     objective: str,
     base_snapshot: dict[str, Any],
+    reuse_existing_branch: bool = False,
 ) -> dict[str, Any]:
     source = Path(str(base_snapshot.get("source_path") or "")).expanduser()
     worktrees = Path(str(base_snapshot.get("worktrees_path") or "")).expanduser()
@@ -3913,6 +3971,7 @@ def _fanout_create_worktree_from_base(
         "resolved_base_ref": base_snapshot.get("resolved_base_ref") or base_sha,
         "base_ref_explicit": bool(base_snapshot.get("base_ref_explicit")),
         "work_branch": branch,
+        "reuse_existing_branch": bool(reuse_existing_branch),
         "actor": "dev_swarm",
         "task_id": task_id,
         "correlation_id": correlation_id,
@@ -3936,7 +3995,24 @@ def _fanout_create_worktree_from_base(
         status = local_execution_plane._run(["git", "status", "--short", "--branch"], worktree, timeout_seconds=30)
         head = local_execution_plane._run(["git", "rev-parse", "HEAD"], worktree, timeout_seconds=30)
         head_sha = str(head.get("stdout") or "").strip()
-        if head_sha and base_sha and head_sha != base_sha:
+        cur_branch = str(
+            local_execution_plane._run(["git", "rev-parse", "--abbrev-ref", "HEAD"], worktree, timeout_seconds=30).get("stdout")
+            or ""
+        ).strip()
+        if reuse_existing_branch and cur_branch == branch and head_sha:
+            worktree_result = {
+                "ok": True,
+                "idempotent": True,
+                "reused_branch": True,
+                "repo": repo,
+                "base_sha": head_sha,
+                "requested_base_ref": base_snapshot.get("requested_base_ref"),
+                "resolved_base_ref": branch,
+                "work_branch": branch,
+                "worktree": str(worktree),
+                "status": status,
+            }
+        elif head_sha and base_sha and head_sha != base_sha:
             worktree_result = {
                 "ok": False,
                 "error": "worktree_base_sha_mismatch",
@@ -3952,8 +4028,20 @@ def _fanout_create_worktree_from_base(
         else:
             worktree_result = {"ok": True, "idempotent": True, "repo": repo, "base_sha": base_sha, "requested_base_ref": base_snapshot.get("requested_base_ref"), "resolved_base_ref": base_snapshot.get("resolved_base_ref"), "work_branch": branch, "worktree": str(worktree), "status": status}
     else:
-        result = local_execution_plane._run(["git", "worktree", "add", "-b", branch, str(worktree), base_sha], source, timeout_seconds=120)
-        worktree_result = {"ok": result.get("ok"), "repo": repo, "base_sha": base_sha, "work_branch": branch, "worktree": str(worktree), "result": result}
+        branch_exists = False
+        if reuse_existing_branch:
+            ref_check = local_execution_plane._run(
+                ["git", "show-ref", "--verify", "--quiet", f"refs/heads/{branch}"],
+                source,
+                timeout_seconds=30,
+            )
+            branch_exists = bool(ref_check.get("ok"))
+        if reuse_existing_branch and branch_exists:
+            result = local_execution_plane._run(["git", "worktree", "add", str(worktree), branch], source, timeout_seconds=120)
+            worktree_result = {"ok": result.get("ok"), "reused_branch": True, "repo": repo, "base_sha": base_sha, "work_branch": branch, "worktree": str(worktree), "result": result}
+        else:
+            result = local_execution_plane._run(["git", "worktree", "add", "-b", branch, str(worktree), base_sha], source, timeout_seconds=120)
+            worktree_result = {"ok": result.get("ok"), "repo": repo, "base_sha": base_sha, "work_branch": branch, "worktree": str(worktree), "result": result}
     evidence = {
         "launcher": "fanout_base_once",
         "fail_closed_base_sha": True,
@@ -4024,7 +4112,8 @@ def _fanout_execute_one(repo: str, task_id: str, base_snapshot: dict[str, Any] |
         }
     objective = f"{task.get('title') or task_id}\n\n" + "\n".join(str(x) for x in task.get("checklist") or [])
     correlation_id = str(task.get("correlation_id") or f"fanout-{task_id}")
-    branch = f"local-agent/{task_id}-{secrets.token_hex(3)}"
+    shared_target_branch = _task_target_branch(task)
+    branch = shared_target_branch or f"local-agent/{task_id}-{secrets.token_hex(3)}"
 
     # Claim task if still proposed.
     if str(task.get("status") or "").lower() == "proposed":
@@ -4045,6 +4134,7 @@ def _fanout_execute_one(repo: str, task_id: str, base_snapshot: dict[str, Any] |
         task_id=task_id,
         correlation_id=correlation_id,
         base_snapshot=base_snapshot,
+        reuse_existing_branch=bool(shared_target_branch),
     )
     if not launch.get("ok"):
         failed = _fail_worker_early(task_id, "launch_failed")
@@ -4081,9 +4171,11 @@ def _fanout_execute_one(repo: str, task_id: str, base_snapshot: dict[str, Any] |
             "$set": {
                 "status": "in_progress",
                 "owner": "dev_swarm",
+                "work_branch": branch,
                 "dev_swarm_worker_id": worker.get("worker_id"),
                 "dev_swarm_worker_started_at": _now(),
                 "evidence.phase": "worker_running",
+                "evidence.work_branch": branch,
                 "updated_at": _now(),
             }
         },
@@ -4396,4 +4488,435 @@ def task_executability_preflight(task: dict[str, Any]) -> dict[str, Any]:
             "runtime_profile": runtime_profile or "python-tests",
             "execution_policy": execution_policy,
         },
+    }
+
+
+def _allowed_product_roots_for_guidance(repo: str, product_root: str) -> list[str]:
+    """Extract real product-code roots from repo profile allowed_paths (excluding tests/docs/files)."""
+    try:
+        profile = local_execution_plane._repo_config(repo) or {}
+    except Exception:
+        profile = {}
+    raw_allowed = profile.get("allowed_paths") if isinstance(profile, dict) else None
+    if not isinstance(raw_allowed, list):
+        return []
+    excluded_leaf_names = {"tests", "test", "__tests__", "docs", "scripts"}
+    roots: list[str] = []
+    seen: set[str] = set()
+    scoped_prefix = f"{product_root.strip('/')}/" if str(product_root or "").strip("/") else ""
+    for raw in raw_allowed:
+        cleaned = str(raw or "").replace("\\", "/").strip("/")
+        if not cleaned or cleaned in seen:
+            continue
+        leaf = cleaned.split("/")[-1].lower()
+        if leaf in excluded_leaf_names or "." in leaf:
+            continue
+        if scoped_prefix and cleaned != product_root.strip("/") and not cleaned.startswith(scoped_prefix):
+            continue
+        seen.add(cleaned)
+        roots.append(cleaned)
+    return roots
+
+
+def _task_target_branch(task: dict[str, Any]) -> str | None:
+    """Return a validated shared work branch for chained subtasks, or None."""
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    raw = str(task.get("target_branch") or payload.get("target_branch") or "").strip()
+    if not raw:
+        return None
+    try:
+        return local_execution_plane._validate_branch(raw, require_work_branch=True)
+    except Exception:
+        return None
+
+
+def _task_dependency_id(task: dict[str, Any]) -> str | None:
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    raw = str(task.get("depends_on_task_id") or payload.get("depends_on_task_id") or "").strip()
+    return raw or None
+
+
+def _task_dependency_satisfied(dep_task_id: str) -> bool:
+    """Return True only when the prerequisite subtask has completed or passed with a commit."""
+    if not dep_task_id:
+        return True
+    try:
+        db = _db()
+        dep_task = db[coordination_live.OPS_TASKS_COL].find_one({"task_id": dep_task_id}, {"_id": 0}) or {}
+        dep_status = str(dep_task.get("status") or "").lower()
+        if dep_status == "completed":
+            return True
+        if str(dep_task.get("dev_swarm_last_outcome") or "").upper() == "PASS" and str(
+            dep_task.get("commit_head") or dep_task.get("dev_swarm_last_commit") or ""
+        ).strip():
+            return True
+        dep_worker = db[WORKERS_COL].find_one({"task_id": dep_task_id}, {"_id": 0}) or {}
+        ex = dep_worker.get("executor") if isinstance(dep_worker.get("executor"), dict) else {}
+        if str(ex.get("outcome") or "").upper() == "PASS":
+            commit = ex.get("commit") if isinstance(ex.get("commit"), dict) else {}
+            if str(ex.get("commit_head") or commit.get("head") or "").strip():
+                return True
+        return False
+    except Exception:
+        return False
+
+
+def _sync_ops_task_on_worker_pass(
+    db: Any,
+    *,
+    task_id: str,
+    branch: str,
+    commit_sha: str,
+    files_touched: list[str],
+    now_iso: str,
+) -> None:
+    """Persist verified work_branch/commit_head to ops_task and heal stale mid-run reconciler clobbers."""
+    if not task_id:
+        return
+    ops_col = db[coordination_live.OPS_TASKS_COL]
+    current = ops_col.find_one(
+        {"task_id": task_id},
+        {"_id": 0, "status": 1, "dev_swarm_last_skip_reason": 1},
+    ) or {}
+    set_fields: dict[str, Any] = {
+        "work_branch": branch,
+        "commit_head": commit_sha,
+        "dev_swarm_last_outcome": "PASS",
+        "dev_swarm_last_commit": commit_sha,
+        "dev_swarm_last_branch": branch,
+        "dev_swarm_last_pass_at": now_iso,
+        "files_touched": list(files_touched),
+        "dev_swarm_retry_requested": False,
+        "evidence.phase": "verification",
+        "evidence.work_branch": branch,
+        "evidence.commit_sha": commit_sha,
+        "updated_at": now_iso,
+        "updated_by": "dev_swarm",
+    }
+    unset_fields: dict[str, Any] = {}
+    cur_status = str(current.get("status") or "").lower()
+    skip_reason = str(current.get("dev_swarm_last_skip_reason") or "")
+    if cur_status == "blocked" and any(
+        skip_reason.startswith(f"invalid_dev_swarm_route:{r}") for r in _IN_FLIGHT_NON_INVALID_REASONS
+    ):
+        set_fields["status"] = "in_progress"
+        unset_fields = {
+            "blocker": "",
+            "dev_swarm_last_skip_reason": "",
+            "dev_swarm_last_skip_at": "",
+        }
+    update_doc: dict[str, Any] = {"$set": set_fields}
+    if unset_fields:
+        update_doc["$unset"] = unset_fields
+    ops_col.update_one({"task_id": task_id}, update_doc)
+
+
+def plan_atomic_subtasks(
+    *,
+    parent_task_id: str,
+    repo: str,
+    slices: list[dict[str, Any]],
+    target_branch: str | None = None,
+    base_ref: str = "main",
+    project_id: str | None = None,
+    auto_publish_draft_pr: bool = False,
+    dry_run: bool = True,
+) -> dict[str, Any]:
+    """Decompose an epic into ordered 1-2 file Dev Swarm subtasks sharing one validated work branch."""
+    parent_id = str(parent_task_id or "").strip()
+    repo_clean = str(repo or "").strip()
+    if not parent_id:
+        return {"ok": False, "error": "parent_task_id_required"}
+    if not repo_clean or "/" not in repo_clean:
+        return {"ok": False, "error": "repo_must_be_owner_name"}
+    if not isinstance(slices, list) or not slices:
+        return {"ok": False, "error": "slices_required"}
+    policy = local_execution_plane.repo_policy_status(repo_clean)
+    if not policy.get("ok") or policy.get("write_scope") in {"none", "read_only"}:
+        return {"ok": False, "error": "repo_not_write_authorized", "policy": policy}
+    safe_parent = re.sub(r"[^A-Za-z0-9_.-]+", "-", parent_id).strip("-")[:48] or "epic"
+    raw_branch = str(target_branch or f"local-agent/{safe_parent}-chain").strip()
+    try:
+        validated_branch = local_execution_plane._validate_branch(raw_branch, require_work_branch=True)
+    except Exception as exc:
+        return {"ok": False, "error": f"invalid_target_branch:{exc}"}
+
+    planned: list[dict[str, Any]] = []
+    prev_ref: str | None = None
+    total = len(slices)
+    for idx, raw_slice in enumerate(slices, start=1):
+        if not isinstance(raw_slice, dict):
+            return {"ok": False, "error": f"slice_{idx}_must_be_dict"}
+        title = str(raw_slice.get("title") or "").strip()
+        checklist = [str(item).strip() for item in (raw_slice.get("checklist") or []) if str(item).strip()]
+        if not title or not checklist:
+            return {"ok": False, "error": f"slice_{idx}_title_and_checklist_required"}
+        target_files = [str(p).strip() for p in (raw_slice.get("target_files") or []) if str(p).strip()]
+        if len(target_files) > MODEL_OUTPUT_MAX_FILES:
+            return {
+                "ok": False,
+                "error": f"slice_{idx}_exceeds_max_files:{len(target_files)}>{MODEL_OUTPUT_MAX_FILES}",
+            }
+        is_last = idx == total
+        spec: dict[str, Any] = {
+            "sequence_index": idx,
+            "sequence_total": total,
+            "parent_task_id": parent_id,
+            "repo": repo_clean,
+            "base_ref": str(base_ref or "main").strip(),
+            "target_branch": validated_branch,
+            "depends_on_task_id": prev_ref,
+            "title": title,
+            "checklist": checklist,
+            "target_files": target_files,
+            "assignee": "dev_swarm",
+            "owner": "dev_swarm",
+            "task_class": "coding",
+            "execution_lane": LOCAL_DEV_SWARM_LANE,
+            "project_id": project_id,
+            "auto_publish_draft_pr": bool(auto_publish_draft_pr and is_last),
+        }
+        if dry_run:
+            planned_id = f"{parent_id}_slice_{idx}"
+            spec["planned_id"] = planned_id
+            planned.append(spec)
+            prev_ref = planned_id
+            continue
+
+        created = coordination_live.create_ops_task(
+            assignee="dev_swarm",
+            title=title,
+            checklist=checklist,
+            repo=repo_clean,
+            base_ref=str(base_ref or "main").strip(),
+            project_id=project_id,
+            task_class="coding",
+            execution_lane=LOCAL_DEV_SWARM_LANE,
+            correlation_id=parent_id,
+            payload={
+                "parent_task_id": parent_id,
+                "sequence_index": idx,
+                "sequence_total": total,
+                "target_branch": validated_branch,
+                "depends_on_task_id": prev_ref,
+                "target_files": target_files,
+                "auto_publish_draft_pr": bool(auto_publish_draft_pr and is_last),
+                "execution_node": "amd",
+            },
+        )
+        if not created.get("ok"):
+            return {
+                "ok": False,
+                "error": f"slice_{idx}_create_failed",
+                "details": created,
+                "created_so_far": planned,
+                "target_branch": validated_branch,
+            }
+        child_id = str(created.get("task_id") or "")
+        _db()[coordination_live.OPS_TASKS_COL].update_one(
+            {"task_id": child_id},
+            {
+                "$set": {
+                    "parent_task_id": parent_id,
+                    "sequence_index": idx,
+                    "sequence_total": total,
+                    "target_branch": validated_branch,
+                    "depends_on_task_id": prev_ref,
+                    "auto_publish_draft_pr": bool(auto_publish_draft_pr and is_last),
+                    "do_not_auto_dispatch": False,
+                }
+            },
+        )
+        spec["task_id"] = child_id
+        planned.append(spec)
+        prev_ref = child_id
+
+    return {
+        "ok": True,
+        "dry_run": bool(dry_run),
+        "parent_task_id": parent_id,
+        "repo": repo_clean,
+        "target_branch": validated_branch,
+        "count": len(planned),
+        "subtasks": planned,
+    }
+
+
+def publish_worker_branch_for_review(
+    task_id: str,
+    *,
+    remote: str = "origin",
+    create_draft_pr: bool = True,
+    dry_run: bool = True,
+    actor: str = "dev_swarm",
+    base_branch: str = "main",
+) -> dict[str, Any]:
+    """Governed, fail-closed push + idempotent Draft PR handoff for a verified PASS Dev Swarm worker."""
+    tid = str(task_id or "").strip()
+    if not tid:
+        return {"ok": False, "error": "task_id_required"}
+    db = _db()
+    worker = db[WORKERS_COL].find_one({"task_id": tid}, {"_id": 0}) or {}
+    task = _task_doc(tid) or {}
+    if not worker:
+        return {"ok": False, "task_id": tid, "error": "worker_not_found"}
+    executor = worker.get("executor") if isinstance(worker.get("executor"), dict) else {}
+    outcome = str(executor.get("outcome") or "").upper()
+    if outcome != "PASS":
+        return {"ok": False, "task_id": tid, "error": f"worker_not_passed:{outcome or 'unknown'}"}
+    repo = str(worker.get("repo") or task.get("repo") or "").strip()
+    branch = str(worker.get("branch") or task.get("work_branch") or "").strip()
+    commit = executor.get("commit") if isinstance(executor.get("commit"), dict) else {}
+    commit_head = str(executor.get("commit_head") or commit.get("head") or task.get("commit_head") or "").strip()
+    if not repo or not branch or not commit_head:
+        return {"ok": False, "task_id": tid, "error": "missing_verified_repo_branch_or_commit"}
+    try:
+        validated_branch = local_execution_plane._validate_branch(branch, require_work_branch=True)
+    except Exception as exc:
+        return {"ok": False, "task_id": tid, "error": f"branch_not_allowed:{exc}"}
+
+    correlation_id = str(task.get("correlation_id") or tid)
+    push_res = local_execution_plane.push_branch(
+        repo=repo,
+        work_branch=validated_branch,
+        actor=actor,
+        task_id=tid,
+        correlation_id=correlation_id,
+        idempotency_key=f"devswarm-push-{tid}-{commit_head}",
+        remote=remote,
+        dry_run=dry_run,
+    )
+    if not push_res.get("ok"):
+        return {
+            "ok": False,
+            "task_id": tid,
+            "repo": repo,
+            "branch": validated_branch,
+            "commit_head": commit_head,
+            "error": "push_branch_failed",
+            "push": push_res,
+        }
+
+    base_ref = str(base_branch or task.get("base_ref") or "main").strip()
+    if dry_run:
+        return {
+            "ok": True,
+            "dry_run": True,
+            "task_id": tid,
+            "repo": repo,
+            "branch": validated_branch,
+            "base_branch": base_ref,
+            "commit_head": commit_head,
+            "would_create_draft_pr": bool(create_draft_pr),
+            "push": push_res,
+        }
+
+    pr_url: str | None = None
+    pr_number: int | None = None
+    pr_status = "pushed_no_pr"
+    pr_error: str | None = None
+    if create_draft_pr:
+        existing_cmd = [
+            "gh",
+            "pr",
+            "list",
+            "--repo",
+            repo,
+            "--head",
+            validated_branch,
+            "--json",
+            "url,number",
+            "--limit",
+            "1",
+        ]
+        existing = subprocess.run(existing_cmd, capture_output=True, text=True, timeout=60, check=False)
+        if existing.returncode == 0:
+            try:
+                rows = json.loads(existing.stdout or "[]")
+            except Exception:
+                rows = []
+            if isinstance(rows, list) and rows:
+                pr_url = str(rows[0].get("url") or "").strip() or None
+                pr_number = rows[0].get("number")
+                pr_status = "existing_pr_reused"
+        if not pr_url:
+            title = str(task.get("title") or f"Dev Swarm: {tid}").strip()[:120]
+            files_list = executor.get("files_touched") or task.get("files_touched") or []
+            files_md = "\n".join(f"- `{p}`" for p in files_list[:20]) or "- (see commit diff)"
+            body = (
+                f"Automated Draft PR created by InnerOS Dev Swarm for `{tid}`.\n\n"
+                f"- **Branch:** `{validated_branch}`\n"
+                f"- **Commit:** `{commit_head}`\n"
+                f"- **Outcome:** `PASS` (local tests verified before push)\n\n"
+                f"### Files touched\n{files_md}\n\n"
+                "Requires independent review (`ops_run_independent_review`) / owner approval before merge."
+            )
+            create_cmd = [
+                "gh",
+                "pr",
+                "create",
+                "--draft",
+                "--repo",
+                repo,
+                "--base",
+                base_ref,
+                "--head",
+                validated_branch,
+                "--title",
+                f"[Dev Swarm] {title}",
+                "--body",
+                body,
+            ]
+            created_pr = subprocess.run(create_cmd, capture_output=True, text=True, timeout=60, check=False)
+            if created_pr.returncode == 0:
+                pr_url = (created_pr.stdout or "").strip().splitlines()[-1].strip() if (created_pr.stdout or "").strip() else None
+                m = re.search(r"/pull/(\d+)\b", pr_url or "")
+                pr_number = int(m.group(1)) if m else None
+                pr_status = "draft_pr_created"
+            else:
+                pr_status = "draft_pr_failed"
+                pr_error = (created_pr.stderr or created_pr.stdout or "gh_pr_create_failed")[:500]
+
+    now_iso = _now()
+    handoff_set = {
+        "pushed_at": now_iso,
+        "pushed_remote": remote,
+        "pr_url": pr_url,
+        "pr_number": pr_number,
+        "pr_status": pr_status,
+        "review_status": "awaiting_independent_review" if pr_url else "pushed_pending_pr",
+        "updated_at": now_iso,
+    }
+    db[WORKERS_COL].update_one({"task_id": tid}, {"$set": handoff_set})
+    db[coordination_live.OPS_TASKS_COL].update_one(
+        {"task_id": tid},
+        {
+            "$set": {
+                "work_branch": validated_branch,
+                "commit_head": commit_head,
+                "pr_url": pr_url,
+                "pr_number": pr_number,
+                "review_status": handoff_set["review_status"],
+                "evidence.pr_url": pr_url,
+                "evidence.pr_number": pr_number,
+                "evidence.pushed_remote": remote,
+                "updated_at": now_iso,
+            }
+        },
+    )
+    return {
+        "ok": True if (not create_draft_pr or bool(pr_url)) else False,
+        "dry_run": False,
+        "task_id": tid,
+        "repo": repo,
+        "branch": validated_branch,
+        "base_branch": base_ref,
+        "commit_head": commit_head,
+        "remote": remote,
+        "pr_url": pr_url,
+        "pr_number": pr_number,
+        "pr_status": pr_status,
+        "pr_error": pr_error,
+        "review_status": handoff_set["review_status"],
+        "push": push_res,
     }

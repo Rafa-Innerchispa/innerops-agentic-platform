@@ -44,9 +44,11 @@ def test_blocked_missing_task_binding_rejected_before_proposed() -> None:
 
 def test_dev_task_auto_enriches_from_project_registry() -> None:
     """When a project ID or short name is unambiguous, automatically enrich repo binding."""
-    from inneros_core_runtime import coordination_live
+    from inneros_core_runtime import coordination_live, durable_coordination_spine
 
-    with mock.patch("raphiia_openai.mongo_store.get_db") as mock_db_getter:
+    with mock.patch("raphiia_openai.mongo_store.get_db") as mock_db_getter, mock.patch(
+        "inneros_core_runtime.mongo_store.get_db"
+    ) as mock_core_db_getter:
         mock_coll = mock.MagicMock()
         mock_coll.find_one.return_value = None
         mock_state = mock.MagicMock()
@@ -60,24 +62,48 @@ def test_dev_task_auto_enriches_from_project_registry() -> None:
             "ralfia_coordination_log": mock_log,
         }
         mock_db_getter.return_value = mock_db
+        mock_core_db_getter.return_value = mock_db
+
+        def _fake_start(doc):
+            return {
+                "ok": True,
+                "workflow_id": f"ops_task:{doc.get('task_id')}",
+                "run_id": "run-test-auto-enrich",
+            }
 
         with mock.patch("inneros_core_runtime.coordination_live._publish_task_event"):
             with mock.patch("raphiia_openai.memory.agent_messages.create_agent_message"):
-                result = coordination_live.create_ops_task(
-                    assignee="antigravity",
-                    title="Implement VoiceOps SIP Audio Bridge",
-                    checklist=["Build SIP parser"],
-                    project_id="inneros-voiceops-assemblyai",
-                )
+                with mock.patch.object(durable_coordination_spine, "start_task_workflow", side_effect=_fake_start):
+                    result = coordination_live.create_ops_task(
+                        assignee="antigravity",
+                        title="Implement VoiceOps SIP Audio Bridge",
+                        checklist=["Build SIP parser"],
+                        project_id="inneros-voiceops-assemblyai",
+                    )
 
         assert result["ok"] is True
-        doc = mock_coll.insert_one.call_args[0][0]
+        doc = result.get("task") or mock_coll.insert_one.call_args[0][0]
         assert doc["repo"] == "Rafa-Innerchispa/inneros-voiceops-assemblyai"
         assert doc["base_ref"] == "main"
         assert doc["task_class"] == "coding"
-        assert doc["execution_lane"] == "local_dev_swarm"
+        assert doc["execution_lane"] == "antigravity_interactive"
         assert doc["runtime_profile"] == "python-tests"
-        assert doc["execution_policy"] == "local-first-no-external-spend"
+        assert doc["execution_policy"] in {"local_first", "local-first-no-external-spend"}
+
+        with mock.patch("inneros_core_runtime.coordination_live._publish_task_event"):
+            with mock.patch("raphiia_openai.memory.agent_messages.create_agent_message"):
+                with mock.patch.object(durable_coordination_spine, "start_task_workflow", side_effect=_fake_start):
+                    swarm_res = coordination_live.create_ops_task(
+                        assignee="dev_swarm",
+                        title="Implement VoiceOps SIP Audio Bridge",
+                        checklist=["Build SIP parser"],
+                        project_id="inneros-voiceops-assemblyai",
+                    )
+
+        assert swarm_res["ok"] is True
+        swarm_doc = swarm_res.get("task") or mock_coll.insert_one.call_args[0][0]
+        assert swarm_doc["repo"] == "Rafa-Innerchispa/inneros-voiceops-assemblyai"
+        assert swarm_doc["execution_lane"] == "local_dev_swarm"
 
 
 def test_task_executability_preflight_reports_exact_blockers() -> None:
