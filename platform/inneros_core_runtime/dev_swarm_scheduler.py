@@ -2180,9 +2180,27 @@ def _repair_model_json(s: str) -> str:
     return s
 
 
+def _repair_invalid_json_escapes(s: str) -> str:
+    """Escape stray backslashes inside JSON strings (e.g. Python regex \\d, \\s, \\w)."""
+    import re
+
+    if "\\" not in s:
+        return s
+    # Replace backslashes NOT followed by a valid JSON escape char (\" \\ / b f n r t u)
+    return re.sub(r'\\(?!["\\/bfnrtu])', r'\\\\', s)
+
+
+def _strip_reasoning_blocks(raw_text: str) -> str:
+    """Remove Qwen3/DeepSeek <think>...</think> blocks before JSON extraction."""
+    import re
+
+    cleaned = re.sub(r"<think>.*?</think>", "", str(raw_text or ""), flags=re.DOTALL | re.IGNORECASE)
+    return cleaned.strip()
+
+
 def _extract_balanced_json_candidates(raw_text: str) -> list[str]:
     import re
-    raw = str(raw_text or "").strip()
+    raw = _strip_reasoning_blocks(raw_text)
     if not raw:
         return []
 
@@ -2191,8 +2209,19 @@ def _extract_balanced_json_candidates(raw_text: str) -> list[str]:
     fence_matches = re.finditer(pattern, raw, re.DOTALL | re.IGNORECASE)
     for m in fence_matches:
         fenced_blocks.append(m.group(1).strip())
+    if not fenced_blocks:
+        unclosed = re.search(r"```(?:json|javascript|js)?\s*\n(.*)$", raw, re.DOTALL | re.IGNORECASE)
+        if unclosed:
+            fenced_blocks.append(unclosed.group(1).strip())
 
     blocks_to_scan = fenced_blocks + [raw]
+    repaired_blocks: list[str] = []
+    for block in blocks_to_scan:
+        repaired_blocks.append(block)
+        if '"""' in block or "'''" in block:
+            rep = _repair_model_json(block)
+            if rep != block:
+                repaired_blocks.append(rep)
     extracted: list[str] = []
 
     def _scan(s: str):
@@ -2222,7 +2251,7 @@ def _extract_balanced_json_candidates(raw_text: str) -> list[str]:
                             yield s[start_idx : i + 1]
                             start_idx = -1
 
-    for block in blocks_to_scan:
+    for block in repaired_blocks:
         for obj_str in _scan(block):
             extracted.append(obj_str)
             cleaned = _clean_trailing_commas(obj_str)
@@ -2247,11 +2276,15 @@ def _fanout_parse_model_json(text: str) -> dict[str, Any] | None:
         candidate_stripped = candidate.strip()
         if not candidate_stripped:
             continue
+        repaired = _repair_model_json(candidate_stripped)
+        esc_repaired = _repair_invalid_json_escapes(repaired)
         for variant in [
             candidate_stripped,
             _clean_trailing_commas(candidate_stripped),
-            _repair_model_json(candidate_stripped),
-            _clean_trailing_commas(_repair_model_json(candidate_stripped)),
+            repaired,
+            _clean_trailing_commas(repaired),
+            esc_repaired,
+            _clean_trailing_commas(esc_repaired),
         ]:
             try:
                 obj = json.loads(variant, strict=False)

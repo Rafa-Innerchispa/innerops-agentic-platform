@@ -1018,6 +1018,14 @@ def _run(argv: list[str], cwd: Path, *, timeout_seconds: int = 120, max_output_b
                 except StopIteration:
                     pass
             run_argv = rewritten
+    elif _is_python_or_pytest_argv(run_argv):
+        src_subdir = cwd / "src"
+        if src_subdir.is_dir():
+            existing_pp = run_env.get("PYTHONPATH", "").strip()
+            src_str = str(src_subdir)
+            cwd_str = str(cwd)
+            parts = [p for p in existing_pp.split(os.pathsep) if p and p not in {src_str, cwd_str}]
+            run_env["PYTHONPATH"] = os.pathsep.join([src_str, cwd_str, *parts])
     proc = subprocess.run(
         run_argv,
         cwd=str(run_cwd),

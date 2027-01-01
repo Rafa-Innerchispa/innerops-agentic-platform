@@ -123,5 +123,9 @@ for file in \
   fi
 done
 printf '%s\n' "$HEAD" >"$RT/.runtime_git_sha"
+KEEP_BACKUPS="${INNEROS_RUNTIME_SYNC_KEEP_BACKUPS:-50}"
+if printf '%s' "$KEEP_BACKUPS" | grep -Eq '^[0-9]+$' && [ "$KEEP_BACKUPS" -ge 5 ]; then
+  ls -1t "$BACKUPS"/runtime-before-*.tar.gz 2>/dev/null | tail -n +"$((KEEP_BACKUPS + 1))" | xargs -r rm -f --
+fi
 echo "SYNC_OK SHA=$HEAD BACKUP=$ARCHIVE"
 echo "NEXT: validate runtime SHA + canaries; only then use separately approved service actions"
