@@ -642,6 +642,14 @@ def overlay_live_binding(task: dict[str, Any]) -> dict[str, Any]:
     return row
 
 
+_BINDING_RECOVERABLE_CLAIM_ERRORS = frozenset({
+    "missing_repo_binding",
+    "repo_not_allowlisted",
+    "repo_must_be_owner_name",
+    "binding_blocked",
+})
+
+
 def live_claim_projection_updates(task: dict[str, Any]) -> dict[str, Any]:
     """Mongo $set/$unset so list/resume match an active IDE claim (not create-time preview)."""
     preview = resolve_execution_binding(task)
@@ -661,6 +669,23 @@ def live_claim_projection_updates(task: dict[str, Any]) -> dict[str, Any]:
         }
         if val.get("ok"):
             unset_doc["binding_blockers"] = ""
+            claim_err = str(task.get("claim_error") or "").strip()
+            prior_codes = {
+                str((item or {}).get("code") or item)
+                for item in (task.get("binding_blockers") or [])
+            }
+            stored_val = (task.get("payload") or {}).get("binding_validation") or {}
+            for item in stored_val.get("blockers") or []:
+                prior_codes.add(str((item or {}).get("code") or item))
+            had_binding_blocker = bool(prior_codes & _BINDING_RECOVERABLE_CLAIM_ERRORS)
+            if claim_err in _BINDING_RECOVERABLE_CLAIM_ERRORS or had_binding_blocker:
+                set_doc["claim_error"] = ""
+                if task.get("do_not_auto_dispatch") is True:
+                    set_doc["do_not_auto_dispatch"] = False
+                payload = dict(task.get("payload") or {})
+                if payload.get("do_not_auto_dispatch") is True:
+                    payload["do_not_auto_dispatch"] = False
+                    set_doc["payload.do_not_auto_dispatch"] = False
         else:
             set_doc["binding_blockers"] = overlaid.get("binding_blockers") or val.get("blockers") or []
     out: dict[str, Any] = {"$set": set_doc}

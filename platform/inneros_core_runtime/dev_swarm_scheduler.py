@@ -625,6 +625,10 @@ def _task_search_text(task: dict[str, Any]) -> str:
 
 
 def _is_non_dev_ops_task(task: dict[str, Any], text: str | None = None) -> bool:
+    from inneros_core_runtime import ops_task_admission as ota
+
+    if ota.preserves_dev_swarm_development_intent(task):
+        return False
     haystack = text if text is not None else _task_search_text(task)
     tags = {str(item).lower() for item in task.get("tags") or []}
     kind = str(task.get("kind") or "").lower()
@@ -700,6 +704,8 @@ def classify_coordination_backlog_task(task: dict[str, Any]) -> str | None:
     repair_bucket = ota.coordination_backlog_repair_bucket(task)
     if repair_bucket:
         return repair_bucket
+    if ota.email_ops_backlog_hijack_repair_eligible(task):
+        return "needs_admission_repair"
     if _is_webmcp_readonly_noise(task, text):
         return "closed_watchdog_noise"
     if _is_non_dev_ops_task(task, text):

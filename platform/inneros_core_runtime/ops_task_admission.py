@@ -178,6 +178,84 @@ read-only work is not a physical-device read; canary v3 proved the same for
 every provider interactive lane). Unprotected lanes (e.g. "internal") keep
 the legacy normalize/repair behavior, covered by existing tests."""
 
+_WRITE_TASK_CLASSES = frozenset({
+    "coding",
+    "code_review",
+    "refactor",
+    "tests",
+    "build",
+    "deployment",
+    "implementation",
+})
+_DEV_SWARM_TRANSPORT_PROVIDERS = frozenset({"dev_swarm", "local-dev-swarm", "local-amd-5"})
+
+
+def _dev_swarm_transport(task: dict[str, Any]) -> bool:
+    lane = str(task.get("execution_lane") or "").strip().lower()
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    if not lane:
+        lane = str(payload.get("execution_lane") or "").strip().lower()
+    assignee = str(task.get("assignee") or "").strip().lower()
+    prov = str(task.get("preferred_provider") or "").strip().lower()
+    tags = {str(item).lower() for item in task.get("tags") or []}
+    return (
+        lane == "local_dev_swarm"
+        or assignee == "dev_swarm"
+        or prov in _DEV_SWARM_TRANSPORT_PROVIDERS
+        or "local_dev_swarm" in tags
+    )
+
+
+def preserves_dev_swarm_development_intent(task: dict[str, Any]) -> bool:
+    """Keyword filters for email/finance must not demote explicit Dev Swarm coding orders."""
+    from inneros_core_runtime import ops_execution_class as oec
+
+    if not _dev_swarm_transport(task):
+        return False
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    tclass = str(task.get("task_class") or "").strip().lower()
+    if tclass in _WRITE_TASK_CLASSES:
+        return True
+    if oec.is_explicit_coding_task(task):
+        return True
+    if str(payload.get("execution_profile") or "").strip().lower() == "coding":
+        return True
+    if payload.get("studio_coding") is True:
+        return True
+    if str(payload.get("admission_profile_override") or "").strip().lower() == "coding":
+        return True
+    if str(task.get("repo") or "").strip() and any(marker in _haystack(task) for marker in IMPLEMENTATION_MARKERS):
+        return True
+    return False
+
+
+def email_ops_backlog_hijack_repair_eligible(task: dict[str, Any]) -> bool:
+    """After hygiene forced agent_ops, recover tasks that were local Dev Swarm coding."""
+    bucket = task.get("cleanup_bucket") or task.get("coordination_bucket")
+    if bucket != "email_ops_backlog":
+        return False
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    assignee = str(task.get("assignee") or "").strip().lower()
+    prov = str(task.get("preferred_provider") or "").strip().lower()
+    tags = {str(item).lower() for item in task.get("tags") or []}
+    if (
+        assignee == "dev_swarm"
+        or prov in _DEV_SWARM_TRANSPORT_PROVIDERS
+        or "local_dev_swarm" in tags
+        or str(payload.get("execution_profile") or "").strip().lower() == "coding"
+        or payload.get("studio_coding") is True
+        or str(payload.get("admission_profile_override") or "").strip().lower() == "coding"
+        or bool(str(task.get("repo") or "").strip())
+    ):
+        return True
+    return preserves_dev_swarm_development_intent(
+        {
+            **task,
+            "execution_lane": "local_dev_swarm",
+            "task_class": task.get("task_class") or "coding",
+        }
+    )
+
 
 def normalize_ops_admission(task: dict[str, Any]) -> dict[str, Any]:
     """Apply admission defaults before Temporal/Mongo persist."""
@@ -266,6 +344,48 @@ def normalize_ops_admission(task: dict[str, Any]) -> dict[str, Any]:
     return odp.apply_dispatch_policy(doc)
 
 
+def _email_ops_backlog_hijack_patch(task: dict[str, Any]) -> dict[str, Any] | None:
+    """Undo coordination_backlog_hygiene forcing agent_ops on local Dev Swarm coding."""
+    if not email_ops_backlog_hijack_repair_eligible(task):
+        return None
+    from inneros_core_runtime import ops_dispatch_policy as odp
+
+    doc = dict(task)
+    doc["task_class"] = "coding"
+    doc["execution_lane"] = "local_dev_swarm"
+    doc["execution_policy"] = "local_first"
+    assignee = str(task.get("assignee") or "").strip().lower()
+    if assignee not in {"dev_swarm", "codex", "cursor"}:
+        doc["assignee"] = "dev_swarm"
+        doc["preferred_provider"] = "dev_swarm"
+    normalized = odp.apply_dispatch_policy(doc)
+    patch: dict[str, Any] = {}
+    for key in (
+        "task_class",
+        "execution_policy",
+        "execution_lane",
+        "runtime_profile",
+        "preferred_model",
+        "effective_model",
+        "do_not_auto_dispatch",
+        "payload",
+        "admission_normalized",
+        "dispatch_policy_revision",
+        "assignee",
+        "preferred_provider",
+    ):
+        if normalized.get(key) != task.get(key):
+            patch[key] = normalized.get(key)
+    patch["admission_repair_reason"] = "coordination_hygiene_email_ops_hijack"
+    patch["cleanup_bucket"] = "admission_repaired"
+    patch["coordination_bucket"] = "admission_repaired"
+    patch["claim_error"] = ""
+    patch["consecutive_claim_failures"] = 0
+    patch["claim_backoff_until"] = None
+    patch["dev_swarm_retry_requested"] = True
+    return patch
+
+
 def _agentic_hygiene_hijack_patch(task: dict[str, Any]) -> dict[str, Any] | None:
     """Undo coordination_backlog_hygiene forcing device_fabric on IDE/agentic lanes."""
     lane = str(task.get("execution_lane") or "").strip().lower()
@@ -343,6 +463,10 @@ def repair_misclassified_task(task: dict[str, Any]) -> dict[str, Any] | None:
     """Return Mongo $set patch when an existing task should be reclassified."""
     from inneros_core_runtime import ops_dispatch_policy as odp
     from inneros_core_runtime import ops_execution_class as oec
+
+    email_hijack = _email_ops_backlog_hijack_patch(task)
+    if email_hijack:
+        return email_hijack
 
     hijack = _agentic_hygiene_hijack_patch(task)
     if hijack:

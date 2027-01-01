@@ -116,6 +116,8 @@ class ExecutionBindingTests(unittest.TestCase):
             proj["$set"]["execution_binding_preview"]["status"],
             "awaiting_cursor_claim",
         )
+        self.assertEqual(proj["$set"]["do_not_auto_dispatch"], False)
+        self.assertEqual(proj["$set"]["claim_error"], "")
 
     def test_overlay_live_binding_clears_stale_missing_repo(self) -> None:
         overlaid = eb.overlay_live_binding(
