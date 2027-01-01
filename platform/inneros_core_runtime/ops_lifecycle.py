@@ -219,9 +219,10 @@ def submit_completion_with_temporal_fallback(
         "task_id": task_id
     }
     previous_status = str(task_before.get("status") or "in_progress")
-    if str(claim_token or "").strip():
-        from inneros_core_runtime import ops_temporal_authority as ota
+    from inneros_core_runtime import ops_temporal_authority as ota
 
+    wf_id = ota.workflow_id_for_task(task_before, task_id=task_id)
+    if str(claim_token or "").strip():
         claim_sig = ota.ensure_temporal_has_claim_token(
             {**task_before, "task_id": task_id},
             claim_token=str(claim_token),
@@ -233,11 +234,15 @@ def submit_completion_with_temporal_fallback(
                 "task_id": task_id,
                 "details": claim_sig,
             }
+        reloaded = db[OPS_TASKS_COL].find_one({"task_id": task_id, "claim_token": claim_token}, {"_id": 0})
+        if reloaded:
+            task_before = reloaded
+        wf_id = str(claim_sig.get("workflow_id") or ota.workflow_id_for_task(task_before, task_id=task_id))
     temporal = durable_coordination_spine.ensure_task_workflow_then_signal(
         {**task_before, "task_id": task_id},
         signal_name,
         payload,
-        workflow_id=str(task_before.get("workflow_id") or ""),
+        workflow_id=wf_id,
     )
 
     if normalized in EXECUTION_FAILURE or (

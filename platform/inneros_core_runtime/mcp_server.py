@@ -8249,6 +8249,34 @@ def agent_context_bootstrap(
 
 
 @mcp.tool
+def agent_context_update(
+    agent_id: str,
+    task_id: str = "",
+    project_id: str = "",
+    repo: str = "",
+    session_ref: str = "",
+    reason: str = "mid_session_refresh",
+    persist_ops: bool = True,
+    sync_ide_session: bool = True,
+    context_budget_chars: int = 12000,
+) -> dict[str, Any]:
+    """agent.context.update.v1 — refresco universal mid-session (IDE + OPS, misma task_id)."""
+    from inneros_core_runtime import agent_context_bootstrap as acb
+
+    return acb.update_session_context(
+        agent_id=agent_id,
+        task_id=task_id,
+        project_id=project_id,
+        repo=repo,
+        session_ref=session_ref,
+        reason=reason,
+        persist_ops=persist_ops,
+        sync_ide_session=sync_ide_session,
+        context_budget_chars=context_budget_chars,
+    )
+
+
+@mcp.tool
 def ops_submit_review_verdict(
     task_id: str,
     verdict: str,

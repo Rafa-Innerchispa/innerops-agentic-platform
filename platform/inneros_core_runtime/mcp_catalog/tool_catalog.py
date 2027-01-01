@@ -5587,6 +5587,7 @@ TOOL_DEFINITIONS.update(BELLINI_GUARDIAN_TOOL_DEFINITIONS)
 
 _CONTEXT_ENGINE_TOOL_NAMES = [
     "agent_context_bootstrap",
+    "agent_context_update",
     "agent_context_checkpoint",
     "get_coordination_topology",
     "get_project_handoff",

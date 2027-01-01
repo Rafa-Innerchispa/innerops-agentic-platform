@@ -13,7 +13,8 @@ Al iniciar sesión con MCP InnerOS:
 1. `get_coordination_live()` — campo `universal_memory`; detalle: capability `inneros.universal_memory.snapshot.v1`.
 2. Si hay `ops_…` → `inneros_resume_ops_task` / `agent_context_bootstrap` (`agent_id=cursor`).
 3. Cambio de ejecutor en la misma ops → `ops.executor.handoff.v1` (invalida `claim_token` anterior).
-4. Al cerrar fase → `agent_context_checkpoint` + cierre con evidencia.
+4. Mitad de sesión / tras revisión → `agent_context_update` (misma ops_, commits conservados).
+5. Al cerrar fase → `agent_context_checkpoint` + cierre con evidencia.
 
 Local-first / `no_external_spend` → handoff IDE, no bounded headless.
 

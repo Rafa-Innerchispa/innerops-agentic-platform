@@ -230,6 +230,44 @@ def maybe_refresh_dev_swarm_retry_budget(task_id: str) -> bool:
     return True
 
 
+def _parse_iso_ts(value: Any) -> datetime | None:
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    try:
+        return datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _review_retry_clears_prior_success(task: dict[str, Any], ledger: dict[str, Any]) -> bool:
+    """Allow an authorized AG-62/AG-61 remediation retry to replace a prior non-submitted success."""
+    if (task.get("headless_last_result") or {}).get("completion_submitted"):
+        return False
+    if str(task.get("review_verdict") or "").upper() != "RETRY_AUTHORIZED":
+        return False
+    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    if not payload.get("review_cycle_active"):
+        return False
+    try:
+        gen = int(task.get("review_retry_generation") or 0)
+    except (TypeError, ValueError):
+        return False
+    if gen <= 0 or gen > MAX_EXECUTIONS:
+        return False
+    retry_ts = (
+        _parse_iso_ts(task.get("remediation_scheduled_at"))
+        or _parse_iso_ts(task.get("review_retry_authorized_at"))
+        or _parse_iso_ts(payload.get("review_retry_authorized_at"))
+    )
+    if retry_ts is None:
+        return False
+    finished_ts = _parse_iso_ts(ledger.get("finished_at"))
+    if finished_ts is None:
+        return True
+    return retry_ts > finished_ts
+
+
 def reserve(task_id: str, provider: str) -> dict[str, Any]:
     """Atomically spend one attempt before executing; never reset on restart."""
     db = mongo_store.get_db()
@@ -282,7 +320,15 @@ def reserve(task_id: str, provider: str) -> dict[str, Any]:
     token = secrets.token_hex(16)
     ledger = task.get("resource_guard") or {}
     if ledger.get("last_outcome") == "success":
-        return denied("resource_success_already_submitted")
+        if _review_retry_clears_prior_success(task, ledger):
+            db[TASKS].update_one(
+                {"task_id": task_id, "resource_guard.last_outcome": "success"},
+                {"$unset": {"resource_guard.last_outcome": ""}},
+            )
+            ledger = dict(ledger)
+            ledger.pop("last_outcome", None)
+        else:
+            return denied("resource_success_already_submitted")
     # Match lifecycle and stop fields again at reservation to reject racing cancels.
     query = {
         "task_id": task_id, "status": task["status"],

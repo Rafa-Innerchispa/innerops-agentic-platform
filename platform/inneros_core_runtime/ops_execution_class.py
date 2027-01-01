@@ -115,6 +115,40 @@ def is_explicit_coding_task(task: dict[str, Any]) -> bool:
     return False
 
 
+_PRODUCT_CODING_EMAIL_KEYWORD_MARKERS = (
+    "health os",
+    "health-os",
+    "inneros health",
+    "product core",
+    "importador documental",
+    "bóveda cifrada",
+    "boveda cifrada",
+    "dashboard cronolog",
+)
+
+
+def preserves_product_coding_despite_email_keywords(task: dict[str, Any], haystack: str) -> bool:
+    """Coding/product orders that mention Outlook/email must not become email_ops_backlog."""
+    low = (haystack or "").lower()
+    corr = str(task.get("correlation_id") or "").lower()
+    if corr.startswith("email:"):
+        return False
+    adm = str(task.get("admission_normalized") or "")
+    if adm.startswith("agentic_coding"):
+        return True
+    project = str(task.get("project_id") or "").lower()
+    if project in {"health-os", "inneros-coordination"}:
+        return True
+    if any(m in low for m in _PRODUCT_CODING_EMAIL_KEYWORD_MARKERS):
+        return True
+    tclass = str(task.get("task_class") or "").lower()
+    if tclass in {"coding", "implementation"} and corr.startswith(("msg_", "ops_", "coordination:")):
+        return True
+    if is_explicit_coding_task(task) and corr.startswith(("msg_", "ops_", "coordination:")):
+        return True
+    return False
+
+
 def is_agentic_spend_task(task: dict[str, Any]) -> bool:
     lane = task_lane(task)
     if lane in _AGENTIC_LANES:

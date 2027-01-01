@@ -289,6 +289,7 @@ TOOL_SCOPES = {
     "get_project_handoff": ["ralfia:read"],
     "get_coordination_topology": ["ralfia:read"],
     "agent_context_bootstrap": ["ralfia:read"],
+    "agent_context_update": ["ralfia:read", "ralfia:write"],
     "agent_context_checkpoint": ["ralfia:write", "ralfia:admin"],
     "inneros_resume_ops_task": ["ralfia:read", "ralfia:agents"],
     "register_ide_work_session": ["ralfia:agents", "ralfia:write"],

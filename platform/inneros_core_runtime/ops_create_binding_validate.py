@@ -9,6 +9,8 @@ DEFAULT_OWNER = "Rafa-Innerchispa"
 # Bare slugs ChatGPT often sends without Owner/
 _KNOWN_REPO_SLUGS: dict[str, str] = {
     "innerops-agentic-platform": f"{DEFAULT_OWNER}/innerops-agentic-platform",
+    "inneros-coordination": f"{DEFAULT_OWNER}/innerops-agentic-platform",
+    "health-os": f"{DEFAULT_OWNER}/health-os",
     "inneros-autonomous-msp": f"{DEFAULT_OWNER}/inneros-autonomous-msp",
     "inneros-buildings-access-one": f"{DEFAULT_OWNER}/inneros-buildings-access-one",
     "ghostbridge-kiroween-2026": f"{DEFAULT_OWNER}/ghostbridge-kiroween-2026",

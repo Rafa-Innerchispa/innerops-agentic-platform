@@ -316,6 +316,8 @@ def _worker_objective(worker: dict[str, Any], task: dict[str, Any] | None) -> st
 
 CANONICAL_REPO_HINTS = {
     "innerops-agentic-platform": SAFE_INNEROS_REPO,
+    "inneros-coordination": SAFE_INNEROS_REPO,
+    "health-os": "Rafa-Innerchispa/health-os",
     "innerspark-workforce-ai": "Rafa-Innerchispa/innerspark-workforce-ai",
     "hyperloom-r9700-experimental": "Rafa-Innerchispa/hyperloom-r9700-experimental",
     "inneros-webmcp": "Rafa-Innerchispa/inneros-webmcp",
@@ -625,7 +627,15 @@ def _task_search_text(task: dict[str, Any]) -> str:
 
 
 def _is_non_dev_ops_task(task: dict[str, Any], text: str | None = None) -> bool:
+    from inneros_core_runtime import ops_task_admission as ota
+
+    if ota.preserves_dev_swarm_development_intent(task):
+        return False
     haystack = text if text is not None else _task_search_text(task)
+    from inneros_core_runtime import ops_execution_class as oec
+
+    if oec.preserves_product_coding_despite_email_keywords(task, haystack):
+        return False
     tags = {str(item).lower() for item in task.get("tags") or []}
     kind = str(task.get("kind") or "").lower()
     source = str(task.get("source") or "").lower()
@@ -700,6 +710,8 @@ def classify_coordination_backlog_task(task: dict[str, Any]) -> str | None:
     repair_bucket = ota.coordination_backlog_repair_bucket(task)
     if repair_bucket:
         return repair_bucket
+    if ota.email_ops_backlog_hijack_repair_eligible(task):
+        return "needs_admission_repair"
     if _is_webmcp_readonly_noise(task, text):
         return "closed_watchdog_noise"
     if _is_non_dev_ops_task(task, text):

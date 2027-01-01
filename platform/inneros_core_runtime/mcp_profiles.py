@@ -49,7 +49,7 @@ PROFILES: dict[str, dict[str, Any]] = {
     "ide_ops": {
         "label": "IDE externos",
         "model_minimum": "medium",
-        "max_tools": 44,
+        "max_tools": 45,
         "tools": [
             "mcp_version",
             "diagnose_mcp_session",
@@ -57,6 +57,7 @@ PROFILES: dict[str, dict[str, Any]] = {
             "get_coordination_live",
             "get_project_handoff",
             "agent_context_bootstrap",
+            "agent_context_update",
             "agent_context_checkpoint",
             "inneros_resume_ops_task",
             "ops_submit_review_verdict",
