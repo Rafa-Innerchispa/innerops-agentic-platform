@@ -823,7 +823,6 @@ def complete_ops_task(
         "actor": "cursor",
         "at": now,
     }
-    wf_id = str(task.get("workflow_id") or "")
     from inneros_core_runtime import ops_temporal_authority as ota
 
     claim_sig = ota.ensure_temporal_has_claim_token(task, claim_token=tok)
@@ -835,6 +834,8 @@ def complete_ops_task(
             "details": claim_sig,
             "hint": "Temporal sigue en awaiting_cursor_claim: el complete se ignora hasta cursor_claim_handoff.",
         }
+    task = db[OPS_TASKS_COL].find_one({"task_id": tid, "claim_token": tok}) or task
+    wf_id = str(claim_sig.get("workflow_id") or ota.workflow_id_for_task(task, task_id=tid))
     temporal = durable_coordination_spine.ensure_task_workflow_then_signal(
         task,
         "cursor_execution_complete",

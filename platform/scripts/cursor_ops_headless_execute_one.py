@@ -69,7 +69,8 @@ def _enrich_completion_evidence(
     from inneros_core_runtime import ops_coordination_evidence_routing as ocer
 
     ev = dict(evidence or {})
-    verify_run = ocer.run_bounded_verify_if_required(task, worktree)
+    obj_paths = ev.get("objective_paths") if isinstance(ev.get("objective_paths"), list) else None
+    verify_run = ocer.run_bounded_verify_if_required(task, worktree, objective_paths=obj_paths)
     if verify_run:
         ev = receipts.attach_runner_test_results(ev, verify_run)
     if not (isinstance(ev.get("test_results"), dict) and ev["test_results"].get("exit_code") is not None):

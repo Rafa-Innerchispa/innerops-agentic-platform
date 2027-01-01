@@ -127,9 +127,12 @@ def ensure_temporal_has_claim_token(
             return {**(out or {}), "reopen": reopened}
         wf = str(reopened.get("workflow_id") or wf)
         row["workflow_id"] = wf
-        return durable_coordination_spine.signal_task_workflow(
+        sig = durable_coordination_spine.signal_task_workflow(
             tid, "cursor_claim_handoff", payload, workflow_id=wf
         )
+        if isinstance(sig, dict):
+            sig.setdefault("workflow_id", wf)
+        return sig
     out = signal_fn(row, "cursor_claim_handoff", payload)
     return dict(out or {}) if isinstance(out, dict) else {"ok": False, "error": "signal_fn_invalid"}
 

@@ -309,7 +309,58 @@ def node_mismatch_blocks_completion(task: dict[str, Any], evidence: dict[str, An
     return None
 
 
-def _resolve_worktree_verify_command(task: dict[str, Any], worktree: Path) -> list[str] | None:
+def _resolve_verify_python(worktree: Path) -> str:
+    """Prefer platform venv Python with pytest when available, falling back to sys.executable."""
+    candidates = [
+        worktree / "platform" / "venv" / "bin" / "python",
+        Path("/home/rlopez/inneros/inneros_core/platform/venv/bin/python"),
+    ]
+    for cand in candidates:
+        if cand.is_file():
+            return str(cand)
+    return sys.executable
+
+
+def _committed_platform_test_files(worktree: Path, objective_paths: list[str] | None = None) -> list[str]:
+    """Return relative test paths (under platform/) touched by HEAD or objective_paths."""
+    wt = worktree.resolve()
+    raw_paths: list[str] = [str(p).strip() for p in (objective_paths or []) if str(p or "").strip()]
+    if not raw_paths and (wt / ".git").exists():
+        try:
+            proc = subprocess.run(
+                ["git", "-C", str(wt), "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            if proc.returncode == 0:
+                raw_paths = [line.strip() for line in (proc.stdout or "").splitlines() if line.strip()]
+        except (OSError, subprocess.TimeoutExpired):
+            raw_paths = []
+    tests: list[str] = []
+    seen: set[str] = set()
+    for rel in raw_paths:
+        norm = rel.replace("\\", "/").lstrip("./")
+        if norm.startswith("platform/tests/test_") and norm.endswith(".py"):
+            if (wt / norm).is_file():
+                sub = norm[len("platform/"):]
+                if sub not in seen:
+                    seen.add(sub)
+                    tests.append(sub)
+        elif norm.startswith("tests/test_") and norm.endswith(".py"):
+            if (wt / "platform" / norm).is_file() and norm not in seen:
+                seen.add(norm)
+                tests.append(norm)
+    return tests[:12]
+
+
+def _resolve_worktree_verify_command(
+    task: dict[str, Any],
+    worktree: Path,
+    *,
+    objective_paths: list[str] | None = None,
+) -> list[str] | None:
     text = " ".join(
         [
             str(task.get("title") or ""),
@@ -317,7 +368,7 @@ def _resolve_worktree_verify_command(task: dict[str, Any], worktree: Path) -> li
             str((task.get("payload") or {}).get("intent") or ""),
         ]
     ).lower()
-    python = sys.executable
+    python = _resolve_verify_python(worktree)
     candidates: list[str] = []
     if "flashops" in text or "nexus" in text or "qwen" in text:
         candidates.append("flashops/tests")
@@ -333,7 +384,13 @@ def _resolve_worktree_verify_command(task: dict[str, Any], worktree: Path) -> li
     if platform_tests.is_dir() and task_requires_structured_test_results(task):
         marker = (task.get("payload") or {}).get("verify_test_path")
         if marker and (wt / str(marker)).is_file():
-            return [python, "-m", "pytest", "-q", "--import-mode=importlib", str(marker)]
+            rel_marker = str(marker).replace("\\", "/")
+            if rel_marker.startswith("platform/"):
+                rel_marker = rel_marker[len("platform/"):]
+            return [python, "-m", "pytest", "-q", "--import-mode=importlib", rel_marker]
+        touched = _committed_platform_test_files(wt, objective_paths=objective_paths)
+        if touched:
+            return [python, "-m", "pytest", "-q", "--import-mode=importlib", *touched]
     return None
 
 
@@ -342,15 +399,16 @@ def run_bounded_verify_if_required(
     worktree: Path,
     *,
     timeout_seconds: int = 900,
+    objective_paths: list[str] | None = None,
 ) -> dict[str, Any] | None:
     """Run pinned verify when structured test evidence is required; never invent pass."""
     if not task_requires_structured_test_results(task):
         return None
     from inneros_core_runtime import ops_bounded_verify as obv
 
-    cmd = _resolve_worktree_verify_command(task, worktree)
+    cmd = _resolve_worktree_verify_command(task, worktree, objective_paths=objective_paths)
     if not cmd:
-        cmd = obv.resolve_bounded_verify_command(task, platform_python=sys.executable)
+        cmd = obv.resolve_bounded_verify_command(task, platform_python=_resolve_verify_python(worktree))
     if not cmd:
         return None
     cwd = worktree
@@ -365,8 +423,10 @@ def run_bounded_verify_if_required(
         env["PYTHONPATH"] = ":".join(extra + ([env["PYTHONPATH"]] if env.get("PYTHONPATH") else []))
     elif (worktree / "platform" / "inneros_core_runtime").is_dir() and "flashops" not in joined:
         cwd = worktree / "platform"
+        env["PYTHONPATH"] = ":".join([str(cwd)] + ([env["PYTHONPATH"]] if env.get("PYTHONPATH") else []))
     elif (worktree / "inneros_core_runtime").is_dir():
         cwd = worktree
+        env["PYTHONPATH"] = ":".join([str(cwd)] + ([env["PYTHONPATH"]] if env.get("PYTHONPATH") else []))
     try:
         proc = subprocess.run(
             cmd,
