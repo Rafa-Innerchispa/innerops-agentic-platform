@@ -400,6 +400,71 @@
       "updated_at": "2026-10-19T19:20:00+00:00",
       "updated_by": "chatgpt",
       "write_scope": "worktree_branch_only"
+    },
+    "health-os": {
+      "allowed_commands_profile": "python-tests",
+      "allowed_paths": [
+        "src",
+        "app",
+        "tests",
+        "docs",
+        "scripts",
+        "pyproject.toml",
+        "requirements.txt",
+        "README.md"
+      ],
+      "created_at": "2027-01-01T08:45:00+00:00",
+      "package_roots": [
+        "src",
+        "."
+      ],
+      "paths": {
+        "amd": "/home/rlopez/inneros/inneros_core/var/local_execution/repos/Rafa-Innerchispa__health-os",
+        "primary": "/home/rlopez/inneros/inneros_core/var/local_execution/repos/Rafa-Innerchispa__health-os"
+      },
+      "policy_class": "product-app",
+      "project_id": "health-os",
+      "repo": "Rafa-Innerchispa/health-os",
+      "source": "ops_e358053a6459_controlled_register",
+      "trusted_roots": {
+        "amd": [
+          "/home/rlopez/inneros/inneros_core/workspaces",
+          "/home/rlopez/inneros/inneros_core/var/local_execution/repos",
+          "/home/rlopez/inneros/inneros_core/var/local_execution/worktrees"
+        ],
+        "primary": [
+          "/home/rlopez/inneros/inneros_core/workspaces",
+          "/home/rlopez/inneros/inneros_core/var/local_execution/repos",
+          "/home/rlopez/inneros/inneros_core/var/local_execution/worktrees"
+        ]
+      },
+      "updated_at": "2027-01-01T08:45:00+00:00",
+      "updated_by": "cursor",
+      "write_scope": "worktree_branch_only"
+    },
+    "inneros-coordination": {
+      "created_at": "2027-01-01T08:45:00+00:00",
+      "paths": {
+        "amd": "/home/rlopez/inneros/inneros_core/workspaces/innerops-agentic-platform",
+        "primary": "/home/rlopez/inneros/inneros_core/workspaces/innerops-agentic-platform"
+      },
+      "policy_class": "product-app",
+      "project_id": "inneros-coordination",
+      "repo": "Rafa-Innerchispa/innerops-agentic-platform",
+      "source": "ops_e358053a6459_coordination_slug_alias",
+      "trusted_roots": {
+        "amd": [
+          "/home/rlopez/inneros/inneros_core/workspaces",
+          "/home/rlopez/inneros/inneros_core/var/local_execution/worktrees"
+        ],
+        "primary": [
+          "/home/rlopez/inneros/inneros_core/workspaces",
+          "/home/rlopez/inneros/inneros_core/var/local_execution/worktrees"
+        ]
+      },
+      "updated_at": "2027-01-01T08:45:00+00:00",
+      "updated_by": "cursor",
+      "write_scope": "worktree"
     }
   },
   "version": "1.0.0"

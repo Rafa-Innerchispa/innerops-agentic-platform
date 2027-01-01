@@ -459,14 +459,61 @@ def coordination_backlog_repair_bucket(task: dict[str, Any]) -> str | None:
     return "needs_admission_repair"
 
 
+def _repair_false_platform_repo_slug(task: dict[str, Any]) -> dict[str, Any] | None:
+    repo = str(task.get("repo") or "").strip()
+    slug = repo.rsplit("/", 1)[-1].lower() if repo else ""
+    if slug not in {"inneros-coordination"}:
+        return None
+    return {
+        "repo": "Rafa-Innerchispa/innerops-agentic-platform",
+        "admission_repair_reason": "coordination_project_slug_maps_platform",
+        "claim_error": "",
+        "consecutive_claim_failures": 0,
+        "claim_backoff_until": None,
+    }
+
+
+def _repair_email_ops_backlog_false_positive(task: dict[str, Any]) -> dict[str, Any] | None:
+    bucket = str(task.get("coordination_bucket") or task.get("cleanup_bucket") or "")
+    if bucket != "email_ops_backlog":
+        return None
+    haystack = _haystack(task)
+    checklist = " ".join(str(item) for item in task.get("checklist") or [])
+    from inneros_core_runtime import ops_execution_class as oec
+
+    if not oec.preserves_product_coding_despite_email_keywords(task, f"{haystack} {checklist}"):
+        return None
+    patch: dict[str, Any] = {
+        "coordination_bucket": "admission_repaired",
+        "cleanup_bucket": "admission_repaired",
+        "task_class": "coding",
+        "admission_repair_reason": "email_keyword_false_positive_product_coding",
+        "dev_swarm_last_skip_reason": None,
+        "dev_swarm_last_skip_at": None,
+        "claim_error": "",
+        "consecutive_claim_failures": 0,
+        "claim_backoff_until": None,
+    }
+    assignee = str(task.get("assignee") or task.get("owner") or "").lower()
+    if assignee == "dev_swarm":
+        patch["execution_lane"] = "local_dev_swarm"
+    return patch
+
+
 def repair_misclassified_task(task: dict[str, Any]) -> dict[str, Any] | None:
     """Return Mongo $set patch when an existing task should be reclassified."""
     from inneros_core_runtime import ops_dispatch_policy as odp
     from inneros_core_runtime import ops_execution_class as oec
 
+    slug_repair = _repair_false_platform_repo_slug(task)
+    if slug_repair:
+        return slug_repair
     email_hijack = _email_ops_backlog_hijack_patch(task)
     if email_hijack:
         return email_hijack
+    email_repair = _repair_email_ops_backlog_false_positive(task)
+    if email_repair:
+        return email_repair
 
     hijack = _agentic_hygiene_hijack_patch(task)
     if hijack:

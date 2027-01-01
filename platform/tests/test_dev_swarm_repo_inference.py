@@ -663,6 +663,23 @@ class DevSwarmRepoInferenceTests(unittest.TestCase):
         }
         self.assertIsNone(scheduler.classify_coordination_backlog_task(task))
 
+    def test_health_os_outlook_importer_stays_dev_coding_not_email_backlog(self) -> None:
+        task = {
+            "task_id": "ops_ce93759f7dbc",
+            "status": "waiting_for_binding",
+            "assignee": "dev_swarm",
+            "owner": "dev_swarm",
+            "task_class": "operational",
+            "project_id": "health-os",
+            "repo": "Rafa-Innerchispa/health-os",
+            "admission_normalized": "agentic_coding_dev_swarm",
+            "correlation_id": "ops_ce93759f7dbc",
+            "title": "Health OS — MVP local e importador documental privado",
+            "checklist": ["Importador Outlook delegado solo lectura", "Bóveda cifrada exclusiva del propietario"],
+        }
+        self.assertIsNone(scheduler.classify_coordination_backlog_task(task))
+        self.assertFalse(scheduler._is_non_dev_ops_task(task))
+
     def test_classifies_email_with_coding_metadata_as_operational_backlog(self) -> None:
         task = {
             "task_id": "ops_email",

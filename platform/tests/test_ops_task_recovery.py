@@ -166,6 +166,19 @@ def test_rejects_revision_mismatch_running_workflow_and_terminal_task() -> None:
     )
     assert running_err["ok"] is False and running_err["error"] == "WORKFLOW_STILL_RUNNING"
 
+    blocked_shell = {**_orphan_task(), "status": "blocked", "claim_error": "repo_not_allowlisted"}
+    db_shell = _FakeDB({otr.OPS_TASKS_COL: [blocked_shell]})
+    shell_ok = otr.recover_single_ops_task(
+        task_id="ops_1ecfd620b613",
+        expected_revision=3,
+        dry_run=True,
+        repo_override="Rafa-Innerchispa/innerops-agentic-platform",
+        db=db_shell,
+        temporal_probe_fn=lambda wf: {"checked": True, "status_name": "RUNNING", "is_running": True},
+    )
+    assert shell_ok["ok"] is True
+    assert shell_ok["preflight"]["stale_temporal_shell"] is True
+
     db_done = _FakeDB({otr.OPS_TASKS_COL: [{**_orphan_task(), "status": "completed"}]})
     term_err = otr.recover_single_ops_task(
         task_id="ops_1ecfd620b613",

@@ -37,6 +37,19 @@ RECOVERABLE_ORPHAN_STATUSES = frozenset(
         "queued",
         "in_progress",
         "running",
+        "waiting_for_binding",
+        "awaiting_cursor_claim",
+    }
+)
+
+# Mongo already parked on binding/block while Temporal still shows RUNNING (no active lease).
+_STALE_TEMPORAL_MONGO_STATUSES = frozenset(
+    {
+        "blocked",
+        "blocked_with_cause",
+        "waiting_for_binding",
+        "awaiting_cursor_claim",
+        "failed",
     }
 )
 
@@ -119,6 +132,54 @@ def _inspect_temporal_workflow(workflow_id: str) -> dict[str, Any]:
             "is_running": False,
             "workflow_id": workflow_id,
         }
+
+
+def _is_stale_running_temporal_shell(
+    task: dict[str, Any],
+    temporal_info: dict[str, Any],
+    active_lease: dict[str, Any] | None,
+) -> bool:
+    if not temporal_info.get("is_running"):
+        return False
+    if active_lease:
+        return False
+    status = str(task.get("status") or "").strip().lower()
+    if status in _STALE_TEMPORAL_MONGO_STATUSES:
+        return True
+    if status == "blocked" and str(task.get("claim_error") or "").strip():
+        return True
+    return False
+
+
+def _terminate_temporal_workflow(workflow_id: str, run_id: str | None, *, reason: str) -> dict[str, Any]:
+    if os.getenv("PYTEST_CURRENT_TEST"):
+        return {"ok": True, "skipped": "pytest", "workflow_id": workflow_id}
+    try:
+        from temporalio.client import Client
+
+        addr = os.getenv("TEMPORAL_ADDRESS") or os.getenv("TEMPORAL_HOST") or "127.0.0.1:7233"
+        ns = os.getenv("INNEROS_TEMPORAL_NAMESPACE") or os.getenv("TEMPORAL_NAMESPACE") or "default"
+
+        async def _term() -> dict[str, Any]:
+            client = await Client.connect(addr, namespace=ns)
+            handle = (
+                client.get_workflow_handle(workflow_id, run_id=run_id)
+                if run_id
+                else client.get_workflow_handle(workflow_id)
+            )
+            await handle.terminate(reason=reason[:200])
+            return {"ok": True, "workflow_id": workflow_id, "run_id": run_id, "terminated": True}
+
+        try:
+            asyncio.get_running_loop()
+            import concurrent.futures
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                return pool.submit(lambda: asyncio.run(_term())).result(timeout=15)
+        except RuntimeError:
+            return asyncio.run(_term())
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)[:300], "workflow_id": workflow_id}
 
 
 def _active_lease_info(db: Any, task_id: str) -> dict[str, Any] | None:
@@ -282,6 +343,7 @@ def recover_single_ops_task(
     probe_fn = temporal_probe_fn or _inspect_temporal_workflow
     temporal_info = probe_fn(workflow_id)
     active_lease = _active_lease_info(db_conn, tid)
+    stale_temporal_shell = _is_stale_running_temporal_shell(task, temporal_info, active_lease)
 
     # Determine target repo
     target_repo = current_repo
@@ -310,6 +372,7 @@ def recover_single_ops_task(
         "workflow_id": workflow_id,
         "previous_run_id": task.get("run_id"),
         "temporal": temporal_info,
+        "stale_temporal_shell": stale_temporal_shell,
         "active_lease": active_lease,
         "current_repo": current_repo,
         "target_repo": target_repo,
@@ -334,7 +397,7 @@ def recover_single_ops_task(
             "message": f"Expected revision {expected_revision}, but task '{tid}' is at revision {current_rev}.",
             "preflight": preflight,
         }
-    if temporal_info.get("is_running"):
+    if temporal_info.get("is_running") and not stale_temporal_shell:
         return {
             "ok": False,
             "status": 409,
@@ -449,6 +512,23 @@ def recover_single_ops_task(
             }
         updated_doc.pop("_id", None)
 
+        temporal_terminate: dict[str, Any] = {"skipped": not stale_temporal_shell}
+        if stale_temporal_shell:
+            temporal_terminate = _terminate_temporal_workflow(
+                workflow_id,
+                str(task.get("run_id") or temporal_info.get("run_id") or "") or None,
+                reason=f"stale_shell_recovery:{audit_id}",
+            )
+            if not temporal_terminate.get("ok"):
+                return {
+                    "ok": False,
+                    "status": 409,
+                    "error": "STALE_TEMPORAL_TERMINATE_FAILED",
+                    "message": temporal_terminate.get("error", "terminate_failed"),
+                    "preflight": preflight,
+                    "temporal_terminate": temporal_terminate,
+                }
+
         temporal_dispatch: dict[str, Any] = {"skipped": not re_dispatch}
         if re_dispatch:
             if temporal_start_fn is not None:
@@ -484,6 +564,7 @@ def recover_single_ops_task(
             "previous_run_id": task.get("run_id"),
             "new_run_id": temporal_dispatch.get("run_id"),
             "workflow_id": temporal_dispatch.get("workflow_id") or workflow_id,
+            "temporal_terminate": temporal_terminate,
             "temporal_dispatch": temporal_dispatch,
             "recovered_at": now_iso,
             "recovered_by": actor,
