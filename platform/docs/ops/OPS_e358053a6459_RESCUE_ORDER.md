@@ -25,6 +25,15 @@
 | Mongo `ops_0acba9c44dba` | `repo` erróneo `Rafa-Innerchispa/inneros-coordination`, `claim_error=repo_not_allowlisted` |
 | Mongo `ops_ce93759f7dbc` | `email_ops_backlog` por keywords Outlook; lane `agent_ops` degradado |
 
+## Reconciliación explícita (OPS originales, una sola ejecución)
+
+| `task_id` | Síntoma Mongo | Reparación en esta rama (código/registry) | Post-merge Intel (**no** duplicar worker) |
+|-----------|---------------|-------------------------------------------|-------------------------------------------|
+| `ops_0acba9c44dba` (rev 2, `blocked`) | Slug `inneros-coordination` no allowlisted; Temporal RUNNING huérfano (`exec_a096f87c4218`) | `repair_misclassified_task` → `innerops-agentic-platform`; `recover_single_ops_task` acepta `stale_temporal_shell` sin lease; alias registry `inneros-coordination` | `recover_task.v1`: `dry_run=true` → `stale_temporal_shell=true`; luego `dry_run=false`, `re_dispatch=false`, `repo_override` canónico |
+| `ops_ce93759f7dbc` (rev 2, `waiting_for_binding`) | `email_ops_backlog` falso positivo (Outlook en checklist) | `preserves_product_coding_despite_email_keywords` + hygiene `repair_misclassified_task`; registry `health-os` | Dev Swarm `repair_misclassified_task` en ciclo hygiene; binding `health-os` antes de dispatch AMD |
+
+**Correlación mensajes:** `msg_85a9831d908188af` posee la implementación (filas anteriores). `msg_fbb0b4deb3faba60` queda en inventario reuse-only (ver abajo); **no** abre segunda rama ni segundo dispatch.
+
 ## Acciones canónicas (sin ejecución duplicada)
 
 | Paso | Acción | Duplica ejecución |
@@ -39,8 +48,11 @@
 ```bash
 cd platform
 PYTHONPATH=. pytest -q tests/test_dev_swarm_repo_inference.py::DevSwarmRepoInferenceTests::test_health_os_outlook_importer_stays_dev_coding_not_email_backlog \
-  tests/test_ops_task_recovery.py -k 'revision_mismatch_running_workflow or stale'
+  tests/test_ops_task_recovery.py -k 'revision_mismatch_running_workflow or stale' \
+  tests/test_ops_execution_class_admission.py -k rescue
 ```
+
+**Validación sesión (`composer-2.5-fast`, worktree `cursor/ops-e358053a6459`):** `test_ops_execution_class_admission.py -k rescue` → 2 passed (hygiene `ops_0acba9c44dba` + `ops_ce93759f7dbc`). Recovery stale-shell cubierto en `test_rejects_revision_mismatch_running_workflow_and_terminal_task` (requiere deps `platform/requirements.txt`).
 
 ## Estado objetivo post-merge
 
