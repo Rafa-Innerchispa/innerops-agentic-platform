@@ -1,7 +1,7 @@
 # OPS ops_e358053a6459 — orden de rescate canónica
 
-**Modelo:** `composer-2.5-fast`  
-**Rama worktree:** `cursor/ops-e358053a6459`  
+**Modelo:** `composer-2.5-fast`
+**Rama worktree:** `cursor/ops-e358053a6459`
 **Repo validado:** `Rafa-Innerchispa/innerops-agentic-platform`
 
 ## Alcance consolidado (mensajes)
