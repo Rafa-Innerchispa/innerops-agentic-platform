@@ -39,12 +39,33 @@ LEASE_BATCH_TTL_SEC = int(os.getenv("INNEROS_PRODUCTION_LEASE_BATCH_TTL_SEC", "9
 STAGES = ["VALIDATING", "PLANNING", "NARRATION", "VISUALS", "ASSEMBLY", "QUALITY_CHECK", "EXPORT", "PRIVATE_REVIEW"]
 ACTIVE_STATUSES = {"queued", "validating", "planning", "narration", "visuals", "assembly", "quality_check", "export"}
 
+# Per-profile visual policy.  image_quality drives the ComfyUI still profile
+# (draft = SDXL Turbo 4 steps; standard = RealVisXL 14 steps; cinematic =
+# RealVisXL 22 steps + real upscale pass to 1080p).  local_motion selects the
+# FFmpeg camera move for stills-based profiles.
 VISUAL_PROFILES = {
-    "express": {"label": "Express", "engine": "local_stills", "uses_wan": False, "uses_amd": False, "default_resolution": {"width": 1920, "height": 1080}},
-    "balanced_cinematic": {"label": "Balanced Cinematic", "engine": "local_stills", "uses_wan": False, "uses_amd": False, "default_resolution": {"width": 1920, "height": 1080}},
-    "cinematic": {"label": "Cinematic", "engine": "hybrid", "uses_wan": True, "uses_amd": True, "default_resolution": {"width": 1280, "height": 704}},
-    "maximum": {"label": "Maximum", "engine": "wan22", "uses_wan": True, "uses_amd": True, "default_resolution": {"width": 1280, "height": 704}},
+    "express": {
+        "label": "Express", "engine": "local_stills", "uses_wan": False, "uses_amd": False,
+        "default_resolution": {"width": 1920, "height": 1080},
+        "image_quality": "draft", "local_motion": "zoom_in", "clip_seconds": 3.5,
+    },
+    "balanced_cinematic": {
+        "label": "Balanced Cinematic", "engine": "local_stills", "uses_wan": False, "uses_amd": False,
+        "default_resolution": {"width": 1920, "height": 1080},
+        "image_quality": "standard", "local_motion": "auto", "clip_seconds": 5.04,
+    },
+    "cinematic": {
+        "label": "Cinematic", "engine": "hybrid", "uses_wan": True, "uses_amd": True,
+        "default_resolution": {"width": 1280, "height": 704},
+        "image_quality": "standard", "local_motion": "auto", "clip_seconds": 5.04,
+    },
+    "maximum": {
+        "label": "Maximum", "engine": "wan22", "uses_wan": True, "uses_amd": True,
+        "default_resolution": {"width": 1280, "height": 704},
+        "image_quality": "cinematic", "local_motion": "auto", "clip_seconds": 5.04,
+    },
 }
+PROFILE_IMAGE_QUALITY = {k: v["image_quality"] for k, v in VISUAL_PROFILES.items()}
 LOCAL_VISUAL_PROFILES = {"express", "balanced_cinematic"}
 _VISUAL_PROFILE_ALIASES = {
     "express": "express",
@@ -346,14 +367,14 @@ def create_production(payload: dict[str, Any]) -> dict[str, Any]:
         "fps": int(payload.get("fps") or 24),
         "transition": transition,
         "transition_sec": transition_sec,
-        "image_quality": payload.get("image_quality") or "cinematic",
-        "local_motion": payload.get("local_motion") or "auto",
+        "image_quality": payload.get("image_quality") or profile_meta.get("image_quality") or "standard",
+        "local_motion": payload.get("local_motion") or profile_meta.get("local_motion") or "auto",
         "fit_to_narration": bool(payload.get("fit_to_narration", True)),
         "tail_padding_sec": float(payload.get("tail_padding_sec") if payload.get("tail_padding_sec") is not None else 2.0),
         "wan_preset": payload.get("wan_preset") or "alto",
         "wan_steps": payload.get("wan_steps"),
         "wan_frames": payload.get("wan_frames"),
-        "clip_seconds": payload.get("clip_seconds"),
+        "clip_seconds": payload.get("clip_seconds") or profile_meta.get("clip_seconds"),
         "wan_seed_base": payload.get("wan_seed_base") or 101,
         "chapters": chapters,
         "reuse_clip_job": payload.get("reuse_clip_job") or "1c0a3cba1876bf62560eb370",
