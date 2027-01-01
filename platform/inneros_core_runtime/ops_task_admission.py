@@ -508,12 +508,20 @@ def repair_misclassified_task(task: dict[str, Any]) -> dict[str, Any] | None:
     slug_repair = _repair_false_platform_repo_slug(task)
     if slug_repair:
         return slug_repair
-    email_hijack = _email_ops_backlog_hijack_patch(task)
-    if email_hijack:
-        return email_hijack
-    email_repair = _repair_email_ops_backlog_false_positive(task)
-    if email_repair:
-        return email_repair
+    if str(task.get("execution_lane") or "").strip().lower() == "agent_ops":
+        email_hijack = _email_ops_backlog_hijack_patch(task)
+        if email_hijack:
+            return email_hijack
+        email_repair = _repair_email_ops_backlog_false_positive(task)
+        if email_repair:
+            return email_repair
+    else:
+        email_repair = _repair_email_ops_backlog_false_positive(task)
+        if email_repair:
+            return email_repair
+        email_hijack = _email_ops_backlog_hijack_patch(task)
+        if email_hijack:
+            return email_hijack
 
     hijack = _agentic_hygiene_hijack_patch(task)
     if hijack:
