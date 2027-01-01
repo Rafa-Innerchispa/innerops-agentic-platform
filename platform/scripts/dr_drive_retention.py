@@ -154,17 +154,41 @@ def main() -> int:
     plan["dry_run"] = not (args.apply_trash_only and args.confirm_trash == "MOVE_DR_CANDIDATES_TO_TRASH")
     plan["trashed"] = []
 
-    if not plan["dry_run"]:
-        for name in plan["prune_candidates"]:
-            target = f"{args.remote.rstrip('/')}/{name}"
+    if not plan["dry_run"] and plan["prune_candidates"]:
+        import tempfile
+        from pathlib import Path
+
+        keep_names = set(plan["keep"]["daily"] + plan["keep"]["weekly"] + plan["keep"]["monthly"])
+        prune_unique = sorted({n for n in plan["prune_candidates"] if n not in keep_names})
+        with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8") as tf:
+            tf.write("\n".join(prune_unique) + "\n")
+            list_path = tf.name
+        try:
             res = subprocess.run(
-                ["rclone", "deletefile", target, "--drive-use-trash=true"],
+                [
+                    "rclone",
+                    "delete",
+                    args.remote,
+                    "--files-from",
+                    list_path,
+                    "--drive-use-trash=true",
+                    "--transfers=8",
+                    "--checkers=8",
+                ],
                 capture_output=True,
                 text=True,
-                timeout=30,
+                timeout=240,
                 check=False,
             )
-            plan["trashed"].append({"name": name, "ok": res.returncode == 0})
+            plan["batch_trash"] = {
+                "ok": res.returncode == 0,
+                "returncode": res.returncode,
+                "unique_candidates": len(prune_unique),
+                "stderr_tail": (res.stderr or "")[-400:],
+            }
+            plan["trashed"] = [{"name": n, "ok": res.returncode == 0} for n in prune_unique]
+        finally:
+            Path(list_path).unlink(missing_ok=True)
     print(json.dumps(plan, indent=2, ensure_ascii=False))
     return 0
 
